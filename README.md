@@ -1,4 +1,40 @@
-Explorations into training LLMs to use clinical calculators from patient history, using open sourced models. Will start with Wells' Criteria
+Explorations into training LLMs with GRPO / S-GRPO to use clinical calculators from patient history and labs, using open-sourced models.
+
+## Install
+
+```bash
+$ pip install -e ".[train]"
+```
+
+## Usage
+
+```python
+from clinical_calculator_tooluse import wells_criteria_pe, fena, fib4
+
+pe = wells_criteria_pe(clinical_signs_dvt = True, heart_rate_over_100 = True)
+fe = fena(serum_sodium = 142, serum_creatinine = 3.2, urine_sodium = 8, urine_creatinine = 200)
+liver = fib4(age = 43, ast = 1111, alt = 1020, platelets = 217000, platelets_unit = '/uL')
+```
+
+## GRPO / S-GRPO Training
+
+Reproduce the best run on `ncbi/MedCalc-Bench-v1.2`:
+
+```bash
+$ python train_grpo.py \
+    --model_id Qwen/Qwen3-4B \
+    --total_steps 70 \
+    --enable_thinking True \
+    --early_exit_think_budget 384 \
+    --hard_calc_weight 2.0
+```
+
+Held-out `ncbi/MedCalc-Bench-v1.2` test (`n = 160`):
+
+| Model | Valid Calls | Tool Selection | Tool Score | Final Score | Final + Risk Labels |
+|---|---:|---:|---:|---:|---:|
+| `Qwen/Qwen3-4B` (zero-shot) | 100.0% | 100.0% | 75.0% | 70.0% | 63.7% |
+| `Qwen/Qwen3-4B` + GRPO / S-GRPO | **100.0%** | **100.0%** | **80.0%** | **79.4%** | **78.1%** |
 
 ## Citations
 
@@ -79,5 +115,31 @@ Explorations into training LLMs to use clinical calculators from patient history
     author  = {Taro Langner},
     year    = {2026},
     url     = {https://tensorlabbet.com/2026/07/19/medqaswe_post_training/}
+}
+```
+
+```bibtex
+@misc{khandekar2024medcalcbenchevaluatinglargelanguage,
+    title   = {MedCalc-Bench: Evaluating Large Language Models for Medical Calculations},
+    author  = {Nikhil Khandekar and Qiao Jin and Guangzhi Xiong and Soren Dunn and Serina S Applebaum and Zain Anwar and Maame Sarfo-Gyamfi and Conrad W Safranek and Abid A Anwar and Andrew Zhang and Aidan Gilson and Maxwell B Singer and Amisha Dave and Andrew Taylor and Aidong Zhang and Qingyu Chen and Zhiyong Lu},
+    year    = {2024},
+    eprint  = {2406.12036},
+    archivePrefix = {arXiv},
+    primaryClass = {cs.CL},
+    url     = {https://arxiv.org/abs/2406.12036},
+}
+```
+
+```bibtex
+@article{goodell2025openmedcalc,
+    title   = {Large language model agents can use tools to perform clinical calculations},
+    author  = {Alex J. Goodell and Simon N. Chu and Dara Rouholiman and Larry F. Chu},
+    journal = {npj Digital Medicine},
+    volume  = {8},
+    number  = {1},
+    pages   = {163},
+    year    = {2025},
+    doi     = {10.1038/s41746-025-01475-8},
+    url     = {https://doi.org/10.1038/s41746-025-01475-8}
 }
 ```

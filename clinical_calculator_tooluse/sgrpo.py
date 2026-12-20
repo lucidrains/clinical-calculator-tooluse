@@ -35,27 +35,69 @@ class SGRPOLoss(Module):
         policy_logprobs,
         ref_logprobs,
         advantages,
-        mask = None
+        mask = None,
+        old_logprobs = None,
+        return_metrics = False
     ):
-        ratio = torch.exp(policy_logprobs - ref_logprobs)
+        old_lp = default(old_logprobs, ref_logprobs)
+        log_ratio = (policy_logprobs - old_lp).clamp(-20., 20.)
+        ratio = torch.exp(log_ratio)
         clipped_ratio = ratio.clamp(1. - self.epsilon, 1. + self.epsilon)
 
         surrogate1 = ratio * advantages
         surrogate2 = clipped_ratio * advantages
 
         surrogate = torch.min(surrogate1, surrogate2)
-        kl_div = torch.exp(ref_logprobs - policy_logprobs) - (ref_logprobs - policy_logprobs) - 1.
+        kl_diff = (ref_logprobs - policy_logprobs).clamp(-20., 20.)
+        kl_div = torch.exp(kl_diff) - kl_diff - 1.
 
         if exists(mask):
-            policy_loss = -(surrogate * mask).sum() / mask.sum().clamp(min = 1e-8)
-            kl_loss = (kl_div * mask).sum() / mask.sum().clamp(min = 1e-8) * self.beta
+            mask_f = mask.to(policy_logprobs.dtype)
+            denom = mask_f.sum().clamp(min = 1e-8)
+            policy_loss = -(surrogate * mask_f).sum() / denom
+            kl_mean = (kl_div * mask_f).sum() / denom
+            kl_loss = kl_mean * self.beta
         else:
             policy_loss = -surrogate.mean()
-            kl_loss = kl_div.mean() * self.beta
+            kl_mean = kl_div.mean()
+            kl_loss = kl_mean * self.beta
 
-        return policy_loss + kl_loss
+        total_loss = policy_loss + kl_loss
+
+        if return_metrics:
+            return total_loss, dict(
+                policy_loss = policy_loss.detach(),
+                kl = kl_mean.detach(),
+                ratio_mean = ratio.detach().mean()
+            )
+
+        return total_loss
+
+GRPOLoss = SGRPOLoss
 
 # advantages
+
+def compute_grpo_advantages(
+    rewards,
+    eps = 1e-6,
+    normalize_std = True
+):
+    if not torch.is_tensor(rewards):
+        rewards = torch.tensor(rewards, dtype = torch.float32)
+    else:
+        rewards = rewards.to(dtype = torch.float32)
+
+    mean = rewards.mean()
+    centered = rewards - mean
+
+    if not normalize_std:
+        return centered
+
+    std = rewards.std(unbiased = False)
+    if std < eps:
+        return torch.zeros_like(centered)
+
+    return centered / (std + eps)
 
 def compute_sgrpo_advantages(is_correct: list[bool]):
     n_right = 0

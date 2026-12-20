@@ -1,0 +1,930 @@
+import inspect
+import json
+import math
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, get_type_hints
+
+import torch
+
+from clinical_calculator_tooluse.calculators import (
+    DVT_WEIGHTS,
+    PE_WEIGHTS,
+    anion_gap,
+    calcium_correction,
+    cdai,
+    chads2_vasc,
+    das28_crp,
+    das28_esr,
+    fena,
+    fib4,
+    sodium_correction,
+    to_10e9_platelets,
+    to_g_dl_albumin,
+    to_meq_l,
+    to_mg_dl_calcium,
+    to_mg_dl_creatinine,
+    to_mg_dl_glucose,
+    wells_criteria_dvt,
+    wells_criteria_pe,
+)
+
+# constants
+
+THINK_CLOSE = '</think>'
+TOOL_CALL_OPEN = '<tool_call>'
+TOOL_CALL_CLOSE = '</tool_call>'
+TOOL_RESP_OPEN = '<tool_response>'
+TOOL_RESP_CLOSE = '</tool_response>'
+
+EARLY_EXIT_TOOL_BRIDGE = '\nTime is limited, stop thinking and call the calculator tool now.\n</think>\n'
+
+JSON_TYPES = dict(
+    bool = 'boolean',
+    int = 'integer',
+    float = 'number',
+    str = 'string'
+)
+
+RESULT_LABEL_KEYS = (
+    'two_tier_risk',
+    'three_tier_risk',
+    'recommendation',
+    'disease_activity',
+    'risk',
+    'interpretation'
+)
+
+SYSTEM_PROMPT = (
+    'You are a clinical calculator assistant. '
+    'Extract initial admission values prior to treatment from the patient note, '
+    'think concisely if needed, and always call the matching calculator tool rather than computing scores manually. '
+    'After receiving the tool response, report the exact score and all returned risk or interpretation labels '
+    '(for Wells criteria, include both two-tier and three-tier risk labels verbatim).'
+)
+
+# helpers
+
+def exists(val):
+    return val is not None
+
+def default(val, d):
+    return val if exists(val) else d
+
+def default_device() -> str:
+    if torch.cuda.is_available():
+        return 'cuda'
+
+    if hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        return 'mps'
+
+    return 'cpu'
+
+def clean_score(val: float | int) -> float | int:
+    fval = float(val)
+    return int(round(fval)) if abs(fval - round(fval)) < 1e-9 else round(fval, 5)
+
+def coerce_value(val: Any, typ: str, key: str) -> Any:
+    if typ == 'bool':
+        if isinstance(val, str):
+            text = val.strip().lower()
+            if text in {'true', '1', 'yes', 'y', 'present', 'positive'}:
+                return True
+            if text in {'false', '0', 'no', 'n', 'absent', 'negative', 'none', ''}:
+                return False
+        return bool(val)
+
+    if typ == 'str':
+        return str(val).strip()
+
+    if isinstance(val, bool):
+        raise ValueError(f'expected numeric for {key}, got bool')
+
+    if isinstance(val, (int, float)):
+        num = float(val)
+    elif isinstance(val, str):
+        match = re.search(r'-?\d+(?:,\d{3})*(?:\.\d+)?', val.strip())
+        if not exists(match):
+            raise ValueError(f'cannot parse {key}: {val!r}')
+        num = float(match.group(0).replace(',', ''))
+    else:
+        raise ValueError(f'unsupported type for {key}')
+
+    if not math.isfinite(num):
+        raise ValueError(f'non-finite value for {key}')
+
+    return int(round(num)) if typ == 'int' else num
+
+# tool registry
+
+@dataclass(frozen = True)
+class ToolSpec:
+    name: str
+    label: str
+    fn: Callable[..., Any]
+    params: dict[str, tuple[str, Any]]
+    unit: str = ''
+    enums: dict[str, tuple[str, ...]] = field(default_factory = dict)
+    required: tuple[str, ...] = field(default_factory = tuple)
+    hidden: tuple[str, ...] = field(default_factory = tuple)
+
+    @classmethod
+    def from_fn(
+        cls,
+        fn,
+        label,
+        *,
+        unit = '',
+        bool_keys = None,
+        enums = None,
+        extra_required = (),
+        hidden = ()
+    ):
+        if exists(bool_keys):
+            params = {k: ('bool', False) for k in bool_keys}
+            required = []
+        else:
+            hints = get_type_hints(fn)
+            params = {}
+            required = []
+
+            for name, param in inspect.signature(fn).parameters.items():
+                has_default = param.default is not inspect.Parameter.empty
+                typ = hints.get(name, type(param.default) if has_default else float)
+                type_name = typ.__name__ if isinstance(typ, type) else 'float'
+                default_val = param.default if has_default else None
+
+                params[name] = (type_name, default_val)
+                if not has_default:
+                    required.append(name)
+
+        for key in extra_required:
+            if key not in required:
+                required.append(key)
+
+        return cls(
+            name = fn.__name__,
+            label = label,
+            fn = fn,
+            params = params,
+            unit = unit,
+            enums = default(enums, {}),
+            required = tuple(required),
+            hidden = hidden
+        )
+
+    def to_openai_schema(self) -> dict[str, Any]:
+        properties = {}
+
+        for name, (typ, _) in self.params.items():
+            if name in self.hidden:
+                continue
+
+            prop: dict[str, Any] = dict(type = JSON_TYPES[typ])
+            if name in self.enums:
+                prop['enum'] = list(self.enums[name])
+
+            properties[name] = prop
+
+        schema: dict[str, Any] = dict(type = 'object', properties = properties)
+        if self.required:
+            schema['required'] = list(self.required)
+
+        return dict(
+            type = 'function',
+            function = dict(
+                name = self.name,
+                description = f'Compute {self.label}.',
+                parameters = schema
+            )
+        )
+
+TOOL_SPECS = (
+    ToolSpec.from_fn(
+        wells_criteria_pe,
+        "Wells' Criteria for PE",
+        bool_keys = PE_WEIGHTS
+    ),
+    ToolSpec.from_fn(
+        wells_criteria_dvt,
+        "Wells' Criteria for DVT",
+        bool_keys = DVT_WEIGHTS
+    ),
+    ToolSpec.from_fn(
+        chads2_vasc,
+        'CHA2DS2-VASc'
+    ),
+    ToolSpec.from_fn(
+        fena,
+        'FENa',
+        unit = '%',
+        enums = dict(
+            serum_creatinine_unit = ('mg/dL', 'umol/L'),
+            urine_creatinine_unit = ('mg/dL', 'umol/L')
+        ),
+        hidden = ('serum_sodium_unit', 'urine_sodium_unit')
+    ),
+    ToolSpec.from_fn(
+        anion_gap,
+        'Anion Gap',
+        unit = 'mEq/L',
+        hidden = ('sodium_unit', 'chloride_unit', 'bicarbonate_unit')
+    ),
+    ToolSpec.from_fn(
+        calcium_correction,
+        'Corrected Calcium',
+        unit = 'mg/dL',
+        enums = dict(
+            calcium_unit = ('mg/dL', 'mmol/L'),
+            albumin_unit = ('g/dL', 'g/L')
+        ),
+        hidden = ('normal_albumin',)
+    ),
+    ToolSpec.from_fn(
+        sodium_correction,
+        'Corrected Sodium',
+        unit = 'mEq/L',
+        enums = dict(glucose_unit = ('mg/dL', 'mmol/L')),
+        hidden = ('sodium_unit',)
+    ),
+    ToolSpec.from_fn(
+        fib4,
+        'FIB-4 Index',
+        enums = dict(platelets_unit = ('10^9/L', '/uL', '10^4/uL', '/L')),
+        extra_required = ('platelets_unit',)
+    ),
+    ToolSpec.from_fn(das28_esr, 'DAS28-ESR'),
+    ToolSpec.from_fn(das28_crp, 'DAS28-CRP'),
+    ToolSpec.from_fn(cdai, 'CDAI'),
+)
+
+CLINICAL_TOOL_REGISTRY: dict[str, ToolSpec] = {
+    spec.name: spec for spec in TOOL_SPECS
+}
+
+# canonicalization and unit normalization
+
+def canonicalize_arguments(
+    tool_name: str,
+    arguments: dict[str, Any],
+    registry = CLINICAL_TOOL_REGISTRY
+) -> dict[str, Any]:
+    spec = registry[tool_name]
+    out = {}
+
+    for key, (typ, default_val) in spec.params.items():
+        if key in arguments and exists(arguments[key]):
+            out[key] = coerce_value(arguments[key], typ, key)
+        elif exists(default_val):
+            out[key] = default_val
+        elif key in spec.required:
+            raise ValueError(f"missing required argument '{key}' for {tool_name}")
+
+    return out
+
+UNIT_NORMALIZERS = dict(
+    fena = lambda args: dict(
+        serum_sodium = to_meq_l(args['serum_sodium'], args['serum_sodium_unit'], 22.99),
+        serum_creatinine = to_mg_dl_creatinine(args['serum_creatinine'], args['serum_creatinine_unit']),
+        urine_sodium = to_meq_l(args['urine_sodium'], args['urine_sodium_unit'], 22.99),
+        urine_creatinine = to_mg_dl_creatinine(args['urine_creatinine'], args['urine_creatinine_unit'])
+    ),
+    anion_gap = lambda args: dict(
+        sodium = to_meq_l(args['sodium'], args['sodium_unit'], 22.99),
+        chloride = to_meq_l(args['chloride'], args['chloride_unit'], 35.45),
+        bicarbonate = to_meq_l(args['bicarbonate'], args['bicarbonate_unit'], 61.0168)
+    ),
+    calcium_correction = lambda args: dict(
+        calcium = to_mg_dl_calcium(args['calcium'], args['calcium_unit']),
+        albumin = to_g_dl_albumin(args['albumin'], args['albumin_unit'])
+    ),
+    sodium_correction = lambda args: dict(
+        sodium = to_meq_l(args['sodium'], args['sodium_unit'], 22.99),
+        glucose = to_mg_dl_glucose(args['glucose'], args['glucose_unit'])
+    ),
+    fib4 = lambda args: dict(
+        age = float(args['age']),
+        ast = float(args['ast']),
+        alt = float(args['alt']),
+        platelets = to_10e9_platelets(args['platelets'], args['platelets_unit'])
+    )
+)
+
+def compare_arguments(
+    tool_name: str,
+    pred_args: dict[str, Any],
+    gt_args: dict[str, Any],
+    registry = CLINICAL_TOOL_REGISTRY,
+    rel_tol = 0.02,
+    abs_tol = 0.05
+):
+    try:
+        normalize = UNIT_NORMALIZERS.get(tool_name, lambda x: x)
+        pred = normalize(canonicalize_arguments(tool_name, pred_args, registry))
+        target = normalize(canonicalize_arguments(tool_name, gt_args, registry))
+    except Exception:
+        return False, 0., 0, max(1, len(gt_args))
+
+    matched = 0
+    for key, target_val in target.items():
+        pred_val = pred.get(key)
+
+        if isinstance(target_val, bool):
+            is_match = bool(pred_val) == target_val
+        elif isinstance(target_val, (int, float)) and isinstance(pred_val, (int, float)):
+            tol = max(abs_tol, rel_tol * abs(float(target_val)))
+            is_match = abs(float(pred_val) - float(target_val)) <= tol
+        else:
+            is_match = pred_val == target_val
+
+        matched += int(is_match)
+
+    total = len(target)
+    frac = matched / total if total > 0 else 0.
+    return matched == total, frac, matched, total
+
+# formatting, parsing, and execution
+
+@dataclass
+class ToolCall:
+    name: str
+    arguments: dict[str, Any]
+    raw_json: str = ''
+
+def format_score(score: float | int) -> str:
+    val = float(score)
+    if abs(val - round(val)) < 1e-6:
+        return str(int(round(val)))
+    return f'{val:.5g}'
+
+def format_tool_call(
+    tool_name: str,
+    arguments: dict[str, Any],
+    registry = CLINICAL_TOOL_REGISTRY
+) -> str:
+    spec = registry[tool_name]
+    canon = canonicalize_arguments(tool_name, arguments, registry)
+
+    compact = {}
+    for key, val in canon.items():
+        typ, default_val = spec.params[key]
+        is_optional_default = (key not in spec.required) and (typ != 'bool') and (val == default_val)
+        if not is_optional_default:
+            compact[key] = val
+
+    payload = json.dumps(dict(name = tool_name, arguments = compact), separators = (', ', ': '))
+    return f'{TOOL_CALL_OPEN}\n{payload}\n{TOOL_CALL_CLOSE}'
+
+def format_tool_response(result: dict[str, Any]) -> str:
+    payload = json.dumps(result, separators = (', ', ': '))
+    return f'{TOOL_RESP_OPEN}\n{payload}\n{TOOL_RESP_CLOSE}'
+
+def format_final_answer(
+    tool_name: str,
+    result: dict[str, Any],
+    registry = CLINICAL_TOOL_REGISTRY
+) -> str:
+    spec = registry[tool_name]
+    unit = result.get('unit', '')
+    suffix = f' {unit}' if unit and unit != '%' else unit
+
+    labels = [result[k] for k in RESULT_LABEL_KEYS if k in result]
+    label_str = f" ({'; '.join(labels)})" if labels else ''
+
+    return f'{spec.label}: {format_score(result["score"])}{suffix}{label_str}.'
+
+def extract_balanced_json(text: str) -> str | None:
+    start = text.find('{')
+    if start == -1:
+        return None
+
+    depth = 0
+    in_str = False
+    escape = False
+
+    for idx in range(start, len(text)):
+        ch = text[idx]
+
+        if in_str:
+            escape = (not escape) and (ch == '\\')
+            if not escape and ch == '"':
+                in_str = False
+            continue
+
+        if ch == '"':
+            in_str = True
+        elif ch == '{':
+            depth += 1
+        elif ch == '}':
+            depth -= 1
+            if depth == 0:
+                return text[start:idx + 1]
+
+    return None
+
+def parse_tool_call(text: str) -> ToolCall | None:
+    match = re.search(r'<tool_call>\s*(\{.*?\})\s*</tool_call>', text, flags = re.DOTALL)
+
+    if exists(match):
+        candidate = match.group(1)
+    else:
+        tail = text.split(TOOL_CALL_OPEN, 1)[1] if TOOL_CALL_OPEN in text else text
+        candidate = extract_balanced_json(tail)
+
+    if not candidate:
+        return None
+
+    try:
+        obj = json.loads(candidate)
+    except json.JSONDecodeError:
+        return None
+
+    if not isinstance(obj, dict):
+        return None
+
+    name = obj.get('name')
+    args = obj.get('arguments', {})
+
+    if not isinstance(name, str) or not isinstance(args, dict):
+        return None
+
+    return ToolCall(name = name.strip(), arguments = args, raw_json = candidate)
+
+def execute_tool_call(
+    call: ToolCall,
+    registry = CLINICAL_TOOL_REGISTRY
+) -> dict[str, Any]:
+    if call.name not in registry:
+        return dict(error = f'unknown tool: {call.name}')
+
+    spec = registry[call.name]
+
+    try:
+        args = canonicalize_arguments(call.name, call.arguments, registry)
+
+        if call.name in ('das28_esr', 'das28_crp', 'cdai'):
+            if args['tender_count'] < 0 or args['swollen_count'] < 0:
+                raise ValueError('joint counts must be non-negative')
+            if call.name == 'das28_esr' and args['esr'] <= 0:
+                raise ValueError('esr must be positive')
+            if call.name == 'das28_crp' and args['crp'] < 0:
+                raise ValueError('crp must be non-negative')
+
+        result = spec.fn(**args)
+    except Exception as err:
+        return dict(error = str(err))
+
+    out: dict[str, Any] = dict(score = clean_score(result.score))
+    if spec.unit:
+        out['unit'] = spec.unit
+
+    for attr in RESULT_LABEL_KEYS:
+        if hasattr(result, attr):
+            out[attr] = getattr(result, attr).value
+
+    return out
+
+def extract_score_from_answer(text: str) -> float | None:
+    if not text:
+        return None
+
+    cleaned = re.sub(r'<tool_response>.*?</tool_response>', '', text, flags = re.DOTALL)
+    cleaned = cleaned.replace('**', '').replace('__', '').replace('`', '').strip()
+
+    if not cleaned:
+        return None
+
+    num = r'((?<!\d)-?\d+(?:\.\d+)?)'
+    patterns = (
+        rf'\\boxed\{{\s*{num}',
+        rf'(?:score|answer|result|concentration|level|value|fena|anion\s+gap|corrected\s+calcium|corrected\s+sodium|fib-?4(?:\s+index)?|das28(?:-esr|-crp)?|cdai|cha2ds2-vasc)\)?\s*(?:is|of|=|:)\s*{num}',
+        rf':\s*{num}\s*(?:%|mg/dL|mEq/L|mmol/L|points?|pts|\(|\.)',
+        rf'{num}\s*(?:%|mg/dL|mEq/L|mmol/L|points?|pts)',
+        rf'{num}\s*\('
+    )
+
+    for pattern in patterns:
+        match = re.search(pattern, cleaned, flags = re.IGNORECASE)
+        if exists(match):
+            return float(match.group(1))
+
+    nums = re.findall(r'(?<![A-Za-z0-9_])((?<!\d)-?\d+(?:\.\d+)?)(?![A-Za-z0-9_])', cleaned)
+    return float(nums[0]) if len(nums) == 1 else None
+
+# chat template formatting
+
+def apply_template(tokenizer, messages, **extra) -> str | None:
+    if 'enable_thinking' in extra:
+        attempts = (dict(enable_thinking = extra.pop('enable_thinking')), {})
+    else:
+        attempts = ({},)
+
+    for kwargs in attempts:
+        try:
+            return tokenizer.apply_chat_template(
+                messages,
+                tokenize = False,
+                add_generation_prompt = True,
+                **extra,
+                **kwargs
+            )
+        except TypeError:
+            continue
+        except Exception:
+            return None
+
+    return None
+
+def build_prompt_prefix(
+    tokenizer,
+    user_prompt: str,
+    system_prompt: str = SYSTEM_PROMPT,
+    *,
+    registry = CLINICAL_TOOL_REGISTRY,
+    enable_thinking = False
+) -> str:
+    tool_list = '\n'.join(f"- {s.name}({', '.join(s.params)})" for s in registry.values())
+    fallback_sys = (
+        f'{system_prompt}\n'
+        f'Call with {TOOL_CALL_OPEN}{{"name": "...", "arguments": {{...}}}}{TOOL_CALL_CLOSE}.\n'
+        f'Tools:\n{tool_list}'
+    )
+
+    chat_template = getattr(tokenizer, 'chat_template', None)
+    if exists(chat_template):
+        if 'tools' in chat_template:
+            schemas = [spec.to_openai_schema() for spec in registry.values()]
+            messages = [
+                dict(role = 'system', content = system_prompt),
+                dict(role = 'user', content = user_prompt)
+            ]
+            rendered = apply_template(
+                tokenizer,
+                messages,
+                tools = schemas,
+                enable_thinking = enable_thinking
+            )
+            if exists(rendered) and TOOL_CALL_OPEN in rendered:
+                return rendered
+
+        messages = [
+            dict(role = 'system', content = fallback_sys),
+            dict(role = 'user', content = user_prompt)
+        ]
+        rendered = apply_template(tokenizer, messages, enable_thinking = enable_thinking)
+
+        if not exists(rendered):
+            folded = [dict(role = 'user', content = f'{fallback_sys}\n\n{user_prompt}')]
+            rendered = apply_template(tokenizer, folded)
+
+        if exists(rendered):
+            return rendered
+
+    return f'System:\n{fallback_sys}\n\nUser:\n{user_prompt}\n\nAssistant:\n'
+
+def build_tool_response_bridge(
+    tokenizer,
+    result: dict[str, Any],
+    *,
+    turn2_enable_thinking = False
+) -> str:
+    if exists(getattr(tokenizer, 'chat_template', None)):
+        sentinel = '__TURN1_SENTINEL__'
+        payload = json.dumps(result, separators = (', ', ': '))
+
+        candidates = (
+            dict(role = 'tool', content = payload),
+            dict(role = 'user', content = format_tool_response(result))
+        )
+
+        for msg in candidates:
+            messages = [
+                dict(role = 'user', content = 'q'),
+                dict(role = 'assistant', content = sentinel),
+                msg
+            ]
+            rendered = apply_template(tokenizer, messages, enable_thinking = turn2_enable_thinking)
+            if exists(rendered) and sentinel in rendered:
+                bridge = rendered.split(sentinel, 1)[1]
+                if TOOL_RESP_OPEN in bridge:
+                    return bridge
+
+    return f'\n{format_tool_response(result)}\n'
+
+def encode_prompt_prefix(
+    tokenizer,
+    user_prompt: str,
+    *,
+    max_prompt_tokens = 3840,
+    system_prompt = SYSTEM_PROMPT,
+    registry = CLINICAL_TOOL_REGISTRY,
+    enable_thinking = False
+) -> list[int]:
+    prefix = build_prompt_prefix(
+        tokenizer,
+        user_prompt,
+        system_prompt = system_prompt,
+        registry = registry,
+        enable_thinking = enable_thinking
+    )
+
+    ids = tokenizer.encode(prefix, add_special_tokens = False)
+    bos_id = getattr(tokenizer, 'bos_token_id', None)
+
+    if exists(bos_id) and (not ids or ids[0] != bos_id):
+        ids = [bos_id] + ids
+
+    if len(ids) > max_prompt_tokens:
+        tail = min(384, max_prompt_tokens // 4)
+        ids = ids[:max_prompt_tokens - tail] + ids[-tail:]
+
+    return ids
+
+# two-turn rollout engine
+
+@dataclass
+class ToolRunTrace:
+    prompt_user: str
+    turn1_raw: str = ''
+    parsed_call: ToolCall | None = None
+    tool_result: dict[str, Any] | None = None
+    turn2_raw: str = ''
+    extracted_score: float | None = None
+    latency_s: float = 0.
+    used_override: bool = False
+    used_early_exit: bool = False
+    error: str | None = None
+    prompt_ids: list[int] = field(default_factory = list)
+    turn1_ids: list[int] = field(default_factory = list)
+    early_exit_ids: list[int] = field(default_factory = list)
+    turn1b_ids: list[int] = field(default_factory = list)
+    resp_ids: list[int] = field(default_factory = list)
+    turn2_ids: list[int] = field(default_factory = list)
+
+    @property
+    def valid_exec(self) -> bool:
+        return exists(self.parsed_call) and exists(self.tool_result) and ('error' not in self.tool_result)
+
+    @property
+    def full_ids(self) -> list[int]:
+        return (
+            self.prompt_ids
+            + self.turn1_ids
+            + self.early_exit_ids
+            + self.turn1b_ids
+            + self.resp_ids
+            + self.turn2_ids
+        )
+
+    @property
+    def action_mask(self) -> list[int]:
+        return (
+            [0] * len(self.prompt_ids)
+            + [1] * len(self.turn1_ids)
+            + [0] * len(self.early_exit_ids)
+            + [1] * len(self.turn1b_ids)
+            + [0] * len(self.resp_ids)
+            + [1] * len(self.turn2_ids)
+        )
+
+def trim_tokens(gen_ids: list[int], tokenizer, stop_str: str | None = None):
+    eos_id = getattr(tokenizer, 'eos_token_id', None)
+    pad_id = getattr(tokenizer, 'pad_token_id', None)
+
+    trimmed = []
+    for token_id in gen_ids:
+        if exists(pad_id) and token_id == pad_id and token_id != eos_id:
+            break
+        trimmed.append(token_id)
+        if exists(eos_id) and token_id == eos_id:
+            break
+
+    decoded = tokenizer.decode(trimmed, skip_special_tokens = True)
+    if not exists(stop_str) or stop_str not in decoded:
+        return trimmed, decoded
+
+    lo, hi = 1, len(trimmed)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if stop_str in tokenizer.decode(trimmed[:mid], skip_special_tokens = True):
+            hi = mid
+        else:
+            lo = mid + 1
+
+    cut_ids = trimmed[:lo]
+    cut_text = tokenizer.decode(cut_ids, skip_special_tokens = True)
+    if stop_str in cut_text:
+        cut_text = cut_text.split(stop_str, 1)[0] + stop_str
+
+    return cut_ids, cut_text
+
+def make_stop_criteria(tokenizer, stop_str: str, prompt_len: int, batch_size: int):
+    from transformers import StoppingCriteria, StoppingCriteriaList
+
+    eos_id = getattr(tokenizer, 'eos_token_id', None)
+
+    class StopOnSubsequence(StoppingCriteria):
+        def __init__(self):
+            self.done = [False] * batch_size
+
+        def __call__(self, input_ids, scores, **kwargs):
+            seq_len = input_ids.shape[1]
+            if seq_len <= prompt_len:
+                return False
+
+            start = max(prompt_len, seq_len - 12)
+            for i in range(batch_size):
+                if self.done[i]:
+                    continue
+
+                hit_eos = exists(eos_id) and int(input_ids[i, -1].item()) == eos_id
+                tail = tokenizer.decode(input_ids[i, start:], skip_special_tokens = False)
+                if hit_eos or stop_str in tail:
+                    self.done[i] = True
+
+            return all(self.done)
+
+    return StoppingCriteriaList([StopOnSubsequence()])
+
+def generate_chunk(
+    model,
+    tokenizer,
+    seqs: list[list[int]],
+    max_new_tokens: int,
+    device,
+    gen_kwargs: dict[str, Any],
+    stop_str: str | None = None
+) -> list[list[int]]:
+    eos_id = getattr(tokenizer, 'eos_token_id', None)
+    pad_id = default(tokenizer.pad_token_id, eos_id)
+    max_len = max(len(seq) for seq in seqs)
+
+    padded_ids = [[pad_id] * (max_len - len(seq)) + seq for seq in seqs]
+    padded_mask = [[0] * (max_len - len(seq)) + [1] * len(seq) for seq in seqs]
+
+    input_ids = torch.tensor(padded_ids, dtype = torch.long, device = device)
+    attention_mask = torch.tensor(padded_mask, dtype = torch.long, device = device)
+
+    extra = {}
+    if exists(stop_str):
+        extra['stopping_criteria'] = make_stop_criteria(tokenizer, stop_str, max_len, len(seqs))
+
+    out = model.generate(
+        input_ids = input_ids,
+        attention_mask = attention_mask,
+        max_new_tokens = max_new_tokens,
+        pad_token_id = pad_id,
+        eos_token_id = eos_id,
+        **extra,
+        **gen_kwargs
+    )
+
+    return [out[i, max_len:].tolist() for i in range(len(seqs))]
+
+@torch.no_grad()
+def run_tool_loop(
+    model,
+    tokenizer,
+    user_prompt: str,
+    *,
+    tool_response_override = None,
+    **kwargs
+) -> ToolRunTrace:
+    overrides = [tool_response_override] if exists(tool_response_override) else None
+    traces = run_tool_loop_batch(
+        model,
+        tokenizer,
+        [user_prompt],
+        batch_size = 1,
+        tool_response_overrides = overrides,
+        **kwargs
+    )
+    return traces[0]
+
+@torch.no_grad()
+def run_tool_loop_batch(
+    model,
+    tokenizer,
+    user_prompts: list[str],
+    *,
+    device = None,
+    batch_size = 8,
+    max_prompt_tokens = 3840,
+    max_new_tokens_call = 564,
+    max_new_tokens_answer = 128,
+    system_prompt = SYSTEM_PROMPT,
+    tool_response_overrides = None,
+    registry = CLINICAL_TOOL_REGISTRY,
+    do_sample = False,
+    temperature = 0.85,
+    turn2_temperature = None,
+    top_p = 0.95,
+    enable_thinking = False,
+    early_exit_think_budget = 0
+) -> list[ToolRunTrace]:
+    model.eval()
+    dev = default(device, default_device())
+    eos_id = getattr(tokenizer, 'eos_token_id', None)
+    early_exit_ids = tokenizer.encode(EARLY_EXIT_TOOL_BRIDGE, add_special_tokens = False)
+
+    traces = [
+        ToolRunTrace(
+            prompt_user = prompt,
+            prompt_ids = encode_prompt_prefix(
+                tokenizer,
+                prompt,
+                max_prompt_tokens = max_prompt_tokens,
+                system_prompt = system_prompt,
+                registry = registry,
+                enable_thinking = enable_thinking
+            )
+        )
+        for prompt in user_prompts
+    ]
+
+    if do_sample:
+        t1_gen = dict(do_sample = True, temperature = temperature, top_p = top_p)
+        t2_gen = dict(do_sample = True, temperature = default(turn2_temperature, temperature), top_p = top_p)
+    else:
+        t1_gen = dict(do_sample = False, temperature = None, top_p = None, top_k = None)
+        t2_gen = t1_gen
+
+    use_early_exit = enable_thinking and early_exit_think_budget > 0
+    stage1_max = min(early_exit_think_budget, max_new_tokens_call) if use_early_exit else max_new_tokens_call
+
+    order = sorted(range(len(traces)), key = lambda i: len(traces[i].prompt_ids))
+
+    for start in range(0, len(order), batch_size):
+        chunk = order[start:start + batch_size]
+        t0 = time.perf_counter()
+
+        # turn 1 (+ optional s-grpo early exit)
+
+        prompts = [traces[i].prompt_ids for i in chunk]
+        gen1 = generate_chunk(model, tokenizer, prompts, stage1_max, dev, t1_gen, stop_str = TOOL_CALL_CLOSE)
+        stage1b = []
+
+        for idx, raw_ids in zip(chunk, gen1):
+            trace = traces[idx]
+            trace.turn1_ids, trace.turn1_raw = trim_tokens(raw_ids, tokenizer, stop_str = TOOL_CALL_CLOSE)
+
+            if use_early_exit and TOOL_CALL_CLOSE not in trace.turn1_raw:
+                if trace.turn1_ids and trace.turn1_ids[-1] == eos_id:
+                    trace.turn1_ids = trace.turn1_ids[:-1]
+
+                trace.early_exit_ids = early_exit_ids if THINK_CLOSE not in trace.turn1_raw else []
+                trace.used_early_exit = True
+                stage1b.append(trace)
+
+        if stage1b:
+            seqs = [trace.full_ids for trace in stage1b]
+            gen1b = generate_chunk(model, tokenizer, seqs, 180, dev, t1_gen, stop_str = TOOL_CALL_CLOSE)
+
+            for trace, raw_1b in zip(stage1b, gen1b):
+                trace.turn1b_ids, _ = trim_tokens(raw_1b, tokenizer, stop_str = TOOL_CALL_CLOSE)
+                t1_tokens = trace.turn1_ids + trace.early_exit_ids + trace.turn1b_ids
+                decoded = tokenizer.decode(t1_tokens, skip_special_tokens = True)
+                trace.turn1_raw = decoded.split(TOOL_CALL_CLOSE, 1)[0] + TOOL_CALL_CLOSE if TOOL_CALL_CLOSE in decoded else decoded
+
+        # execute python calculators
+
+        t_mid = (time.perf_counter() - t0) / len(chunk)
+        turn2 = []
+
+        for idx in chunk:
+            trace = traces[idx]
+            trace.latency_s = t_mid
+            trace.parsed_call = parse_tool_call(trace.turn1_raw)
+
+            if not exists(trace.parsed_call):
+                trace.extracted_score = extract_score_from_answer(trace.turn1_raw)
+                trace.error = 'failed to parse <tool_call>'
+                continue
+
+            override = tool_response_overrides[idx] if exists(tool_response_overrides) else None
+            trace.used_override = exists(override)
+            trace.tool_result = override if exists(override) else execute_tool_call(trace.parsed_call, registry)
+
+            if 'error' in trace.tool_result:
+                trace.error = trace.tool_result['error']
+                continue
+
+            bridge = build_tool_response_bridge(tokenizer, trace.tool_result, turn2_enable_thinking = False)
+            trace.resp_ids = tokenizer.encode(bridge, add_special_tokens = False)
+            turn2.append(trace)
+
+        # turn 2 final answers
+
+        if turn2:
+            seqs = [trace.full_ids for trace in turn2]
+            gen2 = generate_chunk(model, tokenizer, seqs, max_new_tokens_answer, dev, t2_gen)
+            dt = (time.perf_counter() - t0) / len(chunk)
+
+            for trace, raw_2 in zip(turn2, gen2):
+                trace.turn2_ids, t2_raw = trim_tokens(raw_2, tokenizer)
+                trace.turn2_raw = t2_raw.strip()
+                trace.extracted_score = extract_score_from_answer(trace.turn2_raw)
+                trace.latency_s = dt
+
+    return traces

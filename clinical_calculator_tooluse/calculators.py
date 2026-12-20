@@ -192,3 +192,256 @@ def cdai(tender_count: int, swollen_count: int, patient_global: float, provider_
 
     score = float(tender_count + swollen_count + patient_global + provider_global)
     return CDAIResult(score, cdai_activity(score))
+
+
+# lab unit conversions
+
+CREATININE_TO_MG_DL = {
+    'mg/dl': 1.,
+    'umol/l': 1. / 88.4,
+    'micromol/l': 1. / 88.4
+}
+
+CALCIUM_TO_MG_DL = {
+    'mg/dl': 1.,
+    'mmol/l': 4.008,
+    'meq/l': 2.004,
+    'g/l': 100.
+}
+
+ALBUMIN_TO_G_DL = {
+    'g/dl': 1.,
+    'g/l': 0.1,
+    'mg/dl': 1e-3
+}
+
+GLUCOSE_TO_MG_DL = {
+    'mg/dl': 1.,
+    'mmol/l': 18.0182,
+    'g/l': 100.
+}
+
+PLATELETS_TO_10E9_L = {
+    '10^9/l': 1.,
+    'x10^9/l': 1.,
+    'k/ul': 1.,
+    '10^3/ul': 1.,
+    'x10^3/ul': 1.,
+    '10^3/mm^3': 1.,
+    'k/mm^3': 1.,
+    'billion/l': 1.,
+    '10^4/ul': 10.,
+    'x10^4/ul': 10.,
+    '10^4/mm^3': 10.,
+    'x10^4/mm^3': 10.,
+    'ul': 1e-3,
+    '/ul': 1e-3,
+    'mm^3': 1e-3,
+    '/mm^3': 1e-3,
+    'cells/ul': 1e-3,
+    'perul': 1e-3,
+    'l': 1e-9,
+    '/l': 1e-9,
+    'cells/l': 1e-9
+}
+
+ELECTROLYTE_TO_MEQ_L = {
+    'meq/l': 1.,
+    'mmol/l': 1.,
+    'meq/dl': 10.,
+    'mmol/dl': 10.,
+    'mmol/ml': 1000.,
+    'meq/ml': 1000.
+}
+
+def convert_unit(val: float, unit: str, factors: dict[str, float], name: str) -> float:
+    key = unit.strip().lower().replace('µ', 'u').replace('μ', 'u').replace(' ', '')
+    if key not in factors:
+        raise ValueError(f'unsupported {name} unit: {unit}')
+    return float(val) * factors[key]
+
+def to_meq_l(val: float, unit: str = 'mEq/L', molar_mass: float | None = None) -> float:
+    factors = dict(ELECTROLYTE_TO_MEQ_L)
+    if molar_mass is not None:
+        factors['mg/dl'] = 10. / molar_mass
+    return convert_unit(val, unit, factors, 'electrolyte')
+
+def to_mg_dl_creatinine(val: float, unit: str = 'mg/dL') -> float:
+    return convert_unit(val, unit, CREATININE_TO_MG_DL, 'creatinine')
+
+def to_mg_dl_calcium(val: float, unit: str = 'mg/dL') -> float:
+    return convert_unit(val, unit, CALCIUM_TO_MG_DL, 'calcium')
+
+def to_g_dl_albumin(val: float, unit: str = 'g/dL') -> float:
+    return convert_unit(val, unit, ALBUMIN_TO_G_DL, 'albumin')
+
+def to_mg_dl_glucose(val: float, unit: str = 'mg/dL') -> float:
+    return convert_unit(val, unit, GLUCOSE_TO_MG_DL, 'glucose')
+
+def to_10e9_platelets(val: float, unit: str = '10^9/L') -> float:
+    return convert_unit(val, unit, PLATELETS_TO_10E9_L, 'platelet')
+
+
+# fractional excretion of sodium (fena)
+
+class FENaInterpretation(str, Enum):
+    PRERENAL = "Prerenal"
+    INDETERMINATE = "Indeterminate"
+    INTRINSIC_RENAL = "Intrinsic Renal"
+
+class FENaResult(NamedTuple):
+    score: float
+    interpretation: FENaInterpretation
+
+def fena(
+    serum_sodium: float,
+    serum_creatinine: float,
+    urine_sodium: float,
+    urine_creatinine: float,
+    serum_sodium_unit: str = 'mEq/L',
+    serum_creatinine_unit: str = 'mg/dL',
+    urine_sodium_unit: str = 'mEq/L',
+    urine_creatinine_unit: str = 'mg/dL'
+) -> FENaResult:
+    sna = to_meq_l(serum_sodium, serum_sodium_unit, molar_mass = 22.99)
+    scr = to_mg_dl_creatinine(serum_creatinine, serum_creatinine_unit)
+    una = to_meq_l(urine_sodium, urine_sodium_unit, molar_mass = 22.99)
+    ucr = to_mg_dl_creatinine(urine_creatinine, urine_creatinine_unit)
+
+    if sna <= 0 or ucr <= 0:
+        raise ValueError('serum_sodium and urine_creatinine must be positive')
+
+    pct = (100. * scr * una) / (sna * ucr)
+
+    interp = (
+        FENaInterpretation.PRERENAL if pct < 1.0 else
+        FENaInterpretation.INDETERMINATE if pct <= 2.0 else
+        FENaInterpretation.INTRINSIC_RENAL
+    )
+    return FENaResult(pct, interp)
+
+
+# anion gap
+
+class AnionGapInterpretation(str, Enum):
+    LOW = "Low Anion Gap"
+    NORMAL = "Normal Anion Gap"
+    HIGH = "High Anion Gap"
+
+class AnionGapResult(NamedTuple):
+    score: float
+    interpretation: AnionGapInterpretation
+
+def anion_gap(
+    sodium: float,
+    chloride: float,
+    bicarbonate: float,
+    sodium_unit: str = 'mEq/L',
+    chloride_unit: str = 'mEq/L',
+    bicarbonate_unit: str = 'mEq/L'
+) -> AnionGapResult:
+    na = to_meq_l(sodium, sodium_unit, molar_mass = 22.99)
+    cl = to_meq_l(chloride, chloride_unit, molar_mass = 35.45)
+    hco3 = to_meq_l(bicarbonate, bicarbonate_unit, molar_mass = 61.0168)
+
+    gap = na - (cl + hco3)
+
+    interp = (
+        AnionGapInterpretation.LOW if gap < 8.0 else
+        AnionGapInterpretation.NORMAL if gap <= 12.0 else
+        AnionGapInterpretation.HIGH
+    )
+    return AnionGapResult(gap, interp)
+
+
+# calcium correction for hypoalbuminemia
+
+class CalciumInterpretation(str, Enum):
+    HYPOCALCEMIA = "Hypocalcemia"
+    NORMAL = "Normal Corrected Calcium"
+    HYPERCALCEMIA = "Hypercalcemia"
+
+class CorrectedCalciumResult(NamedTuple):
+    score: float
+    interpretation: CalciumInterpretation
+
+def calcium_correction(
+    calcium: float,
+    albumin: float,
+    normal_albumin: float = 4.0,
+    calcium_unit: str = 'mg/dL',
+    albumin_unit: str = 'g/dL'
+) -> CorrectedCalciumResult:
+    ca = to_mg_dl_calcium(calcium, calcium_unit)
+    alb = to_g_dl_albumin(albumin, albumin_unit)
+
+    corrected = ca + 0.8 * (float(normal_albumin) - alb)
+
+    interp = (
+        CalciumInterpretation.HYPOCALCEMIA if corrected < 8.5 else
+        CalciumInterpretation.NORMAL if corrected <= 10.5 else
+        CalciumInterpretation.HYPERCALCEMIA
+    )
+    return CorrectedCalciumResult(corrected, interp)
+
+
+# sodium correction for hyperglycemia (Hillier, 1999)
+
+class SodiumInterpretation(str, Enum):
+    HYPONATREMIA = "Hyponatremia"
+    NORMAL = "Normal Corrected Sodium"
+    HYPERNATREMIA = "Hypernatremia"
+
+class CorrectedSodiumResult(NamedTuple):
+    score: float
+    interpretation: SodiumInterpretation
+
+def sodium_correction(
+    sodium: float,
+    glucose: float,
+    sodium_unit: str = 'mEq/L',
+    glucose_unit: str = 'mg/dL'
+) -> CorrectedSodiumResult:
+    na = to_meq_l(sodium, sodium_unit, molar_mass = 22.99)
+    glu = to_mg_dl_glucose(glucose, glucose_unit)
+
+    corrected = na + 0.024 * (glu - 100.)
+
+    interp = (
+        SodiumInterpretation.HYPONATREMIA if corrected < 135. else
+        SodiumInterpretation.NORMAL if corrected <= 145. else
+        SodiumInterpretation.HYPERNATREMIA
+    )
+    return CorrectedSodiumResult(corrected, interp)
+
+
+# fibrosis-4 (fib-4) index
+
+class FIB4Risk(str, Enum):
+    LOW = "Low Risk of Advanced Fibrosis"
+    INDETERMINATE = "Indeterminate Risk"
+    HIGH = "High Risk of Advanced Fibrosis"
+
+class FIB4Result(NamedTuple):
+    score: float
+    risk: FIB4Risk
+
+def fib4(
+    age: float,
+    ast: float,
+    alt: float,
+    platelets: float,
+    platelets_unit: str = '10^9/L'
+) -> FIB4Result:
+    plt = to_10e9_platelets(platelets, platelets_unit)
+    if plt <= 0 or float(alt) <= 0:
+        raise ValueError('platelets and alt must be positive')
+
+    score = (float(age) * float(ast)) / (plt * sqrt(float(alt)))
+
+    risk = (
+        FIB4Risk.LOW if score < 1.30 else
+        FIB4Risk.INDETERMINATE if score <= 2.67 else
+        FIB4Risk.HIGH
+    )
+    return FIB4Result(score, risk)
