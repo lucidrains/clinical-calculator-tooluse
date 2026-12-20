@@ -21,7 +21,7 @@ liver = fib4(age = 43, ast = 1111, alt = 1020, platelets = 217000, platelets_uni
 Reproduce the best run on `ncbi/MedCalc-Bench-v1.2`:
 
 ```bash
-$ python train_grpo.py \
+$ uv run train_grpo.py \
     --model_id Qwen/Qwen3-4B \
     --total_steps 70 \
     --enable_thinking True \
@@ -34,7 +34,17 @@ Held-out `ncbi/MedCalc-Bench-v1.2` test (`n = 160`):
 | Model | Valid Calls | Tool Selection | Tool Score | Final Score | Final + Risk Labels |
 |---|---:|---:|---:|---:|---:|
 | `Qwen/Qwen3-4B` (zero-shot) | 100.0% | 100.0% | 75.0% | 70.0% | 63.7% |
-| `Qwen/Qwen3-4B` + GRPO / S-GRPO | **100.0%** | **100.0%** | **80.0%** | **79.4%** | **78.1%** |
+| `Qwen/Qwen3-4B` + GRPO / S-GRPO | **100.0%** | **100.0%** | **80.0%** | **75.0%** | **73.8%** |
+
+## Evolution Strategies / CMA-ES
+
+Experimental gradient-free fine-tuning with [`x-evolution`](https://github.com/lucidrains/x-evolution) (`CMAEvoStrategy` / `EvoStrategy`) and Anchored Weight Decay:
+
+```bash
+$ uv run train_es.py --algorithm cma
+$ uv run train_es.py --algorithm es
+$ uv run torchrun --nproc_per_node=4 train_es.py --algorithm es
+```
 
 ## Citations
 
@@ -141,5 +151,51 @@ Held-out `ncbi/MedCalc-Bench-v1.2` test (`n = 160`):
     year    = {2025},
     doi     = {10.1038/s41746-025-01475-8},
     url     = {https://doi.org/10.1038/s41746-025-01475-8}
+}
+```
+
+```bibtex
+@inproceedings{pmlr-v306-qiu26f,
+    title     = {Evolution Strategies at Scale: {LLM} Fine-Tuning Beyond Reinforcement Learning},
+    author    = {Xin Qiu and Yulu Gan and Conor F. Hayes and Qiyao Liang and Jingwen Xu and Roberto Dailey and Elliot Meyerson and Babak Hodjat and Risto Miikkulainen},
+    booktitle = {Proceedings of the 43rd International Conference on Machine Learning (ICML)},
+    year      = {2026},
+    eprint    = {2509.24372},
+    archivePrefix = {arXiv},
+    url       = {https://arxiv.org/abs/2509.24372}
+}
+```
+
+```bibtex
+@inproceedings{abdi-etal-2026-evolutionary,
+    title     = {Evolutionary Strategies at Scale lead to Catastrophic Forgetting},
+    author    = {Imane Abdi and Raghav Gupta and Nicholas Mok and Yijie Lu and Sanghyuk Lee and Gopala Anumanchipalli},
+    booktitle = {Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (ACL)},
+    year      = {2026},
+    eprint    = {2601.20861},
+    archivePrefix = {arXiv},
+    url       = {https://arxiv.org/abs/2601.20861}
+}
+```
+
+```bibtex
+@misc{schweighofer2026overcoming,
+    title   = {Overcoming Forgetting in {LLM} Fine-Tuning with Evolution Strategies},
+    author  = {Kajetan Schweighofer and Conor F. Hayes and Roberto Dailey and Risto Miikkulainen and Xin Qiu},
+    year    = {2026},
+    eprint  = {2605.30148},
+    archivePrefix = {arXiv},
+    url     = {https://arxiv.org/abs/2605.30148}
+}
+```
+
+```bibtex
+@misc{gan2026neuralthicketsdiversetaskexperts,
+    title   = {Neural Thickets: Diverse Task Experts Are Dense Around Pretrained Weights},
+    author  = {Yulu Gan and Phillip Isola},
+    year    = {2026},
+    eprint  = {2603.12228},
+    archivePrefix = {arXiv},
+    url     = {https://arxiv.org/abs/2603.12228}
 }
 ```

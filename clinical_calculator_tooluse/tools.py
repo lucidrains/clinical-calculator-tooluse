@@ -767,15 +767,20 @@ def generate_chunk(
     attention_mask = torch.tensor(padded_mask, dtype = torch.long, device = device)
 
     extra = {}
+    stop_eos = eos_id
     if exists(stop_str):
-        extra['stopping_criteria'] = make_stop_criteria(tokenizer, stop_str, max_len, len(seqs))
+        stop_ids = tokenizer.encode(stop_str, add_special_tokens = False)
+        if len(stop_ids) == 1 and tokenizer.decode(stop_ids, skip_special_tokens = False) == stop_str:
+            stop_eos = [eos_id, stop_ids[0]] if exists(eos_id) else stop_ids[0]
+        else:
+            extra['stopping_criteria'] = make_stop_criteria(tokenizer, stop_str, max_len, len(seqs))
 
     out = model.generate(
         input_ids = input_ids,
         attention_mask = attention_mask,
         max_new_tokens = max_new_tokens,
         pad_token_id = pad_id,
-        eos_token_id = eos_id,
+        eos_token_id = stop_eos,
         **extra,
         **gen_kwargs
     )

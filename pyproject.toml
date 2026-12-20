@@ -1,6 +1,6 @@
 [project]
 name = "clinical-calculator-tooluse"
-version = "0.0.1"
+version = "0.0.2"
 description = "Clinical Calculator Tool Use"
 authors = [
     { name = "Phil Wang", email = "lucidrains@gmail.com" }
@@ -39,7 +39,8 @@ train = [
     "datasets>=3.0",
     "fire",
     "peft>=0.14",
-    "transformers>=4.48"
+    "transformers>=4.48",
+    "x-evolution>=0.2.7"
 ]
 test = [
     "pytest",

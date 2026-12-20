@@ -1,3 +1,15 @@
+# /// script
+# dependencies = [
+#     "accelerate>=1.0",
+#     "datasets>=3.0",
+#     "einops>=0.8",
+#     "fire",
+#     "peft>=0.14",
+#     "torch>=2.4",
+#     "transformers>=4.48"
+# ]
+# ///
+
 import ast
 import json
 import math
@@ -8,6 +20,8 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
 
 import fire
 import torch
@@ -491,6 +505,17 @@ def evaluate(model, tokenizer, examples, **gen_kwargs):
     summary['by_tool'] = by_tool
     return summary
 
+def val_score(metrics):
+    return metrics['final'] + 0.25 * metrics['tool_sc'] + 0.1 * metrics['faithful']
+
+def counterfactual_subset(examples, per_tool = 3):
+    by_tool = {}
+
+    for example in examples:
+        by_tool.setdefault(example.tool_name, []).append(example)
+
+    return [example for name in sorted(by_tool) for example in by_tool[name][:per_tool]]
+
 def evaluate_counterfactual(model, tokenizer, examples, *, shift = 7.5, **gen_kwargs):
     overrides = []
     for example in examples:
@@ -528,7 +553,6 @@ def evaluate_counterfactual(model, tokenizer, examples, *, shift = 7.5, **gen_kw
 # model loading and grpo update
 
 def load_model(model_id, *, device, for_training = True, lora_r = 32, resume_adapter = ''):
-    from peft import LoraConfig, PeftModel, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(model_id)
@@ -543,9 +567,16 @@ def load_model(model_id, *, device, for_training = True, lora_r = 32, resume_ada
 
     base = AutoModelForCausalLM.from_pretrained(model_id, **load_kwargs).to(device)
 
+    if not resume_adapter and not for_training:
+        base.eval()
+        base.config.use_cache = True
+        return base, tokenizer
+
+    from peft import LoraConfig, PeftModel, get_peft_model
+
     if resume_adapter:
         model = PeftModel.from_pretrained(base, resume_adapter, is_trainable = for_training)
-    elif for_training:
+    else:
         lora_config = LoraConfig(
             r = lora_r,
             lora_alpha = lora_r * 2,
@@ -555,9 +586,6 @@ def load_model(model_id, *, device, for_training = True, lora_r = 32, resume_ada
             target_modules = 'all-linear'
         )
         model = get_peft_model(base, lora_config)
-    else:
-        base.eval()
-        return base, tokenizer
 
     if not for_training:
         model.eval()
@@ -660,7 +688,6 @@ def train(
 ):
     from peft import PeftModel
 
-    os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
     set_seed(seed)
 
     dev = device if device else default_device()
@@ -796,7 +823,7 @@ def train(
                 flush = True
             )
 
-            score = val_metrics['final'] + 0.25 * val_metrics['tool_sc'] + 0.1 * val_metrics['faithful']
+            score = val_score(val_metrics)
             if score >= best_val:
                 best_val = score
                 best_state = {
@@ -819,11 +846,7 @@ def train(
     results['grpo_test'] = evaluate(model, tokenizer, test_examples, batch_size = 16, **gen_kwargs)
     print(f"[grpo test] {results['grpo_test']}", flush = True)
 
-    by_tool = {}
-    for example in test_examples:
-        by_tool.setdefault(example.tool_name, []).append(example)
-
-    cf_subset = [example for name in sorted(by_tool) for example in by_tool[name][:3]]
+    cf_subset = counterfactual_subset(test_examples)
     results['counterfactual'] = evaluate_counterfactual(model, tokenizer, cf_subset, batch_size = 16, **gen_kwargs)
     print(f"[counterfactual] {results['counterfactual']}", flush = True)
 
