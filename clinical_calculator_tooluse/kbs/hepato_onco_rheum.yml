@@ -1,0 +1,71 @@
+hypotheses:
+  name: Hepato-Onco-Rheum Diagnostic KB
+  version: 0.1.0
+
+  findings:
+    fib4_high_risk: {name: "FIB-4 High Risk of Advanced Fibrosis (> 2.67)", category: score, import_level: 5, cost: 3, derived_only: true}
+    ascites: {name: Ascites, category: sign, import_level: 5, cost: 2}
+    jaundice: {name: Jaundice / scleral icterus, category: sign, import_level: 4, cost: 2}
+    spider_angiomata: {name: Spider angiomata, category: sign, import_level: 3, cost: 2}
+    corrected_hypercalcemia: {name: "Corrected hypercalcemia (> 10.5 mg/dL)", category: lab, import_level: 5, cost: 3, derived_only: true}
+    active_malignancy: {name: Active malignancy, category: history, import_level: 4, cost: 1}
+    pth_elevated: {name: Elevated PTH, category: lab, import_level: 5, cost: 3}
+    altered_mental_status: {name: Altered mental status, category: symptom, import_level: 4, cost: 1}
+    constipation: {name: Constipation, category: symptom, import_level: 2, cost: 1}
+    symmetric_polyarthritis: {name: Symmetric polyarthritis, category: sign, import_level: 5, cost: 2}
+    morning_stiffness: {name: "Morning stiffness > 60 min", category: symptom, import_level: 4, cost: 1}
+    ra_high_disease_activity: {name: "DAS28-ESR High Disease Activity (> 5.1)", category: score, import_level: 5, cost: 3, derived_only: true}
+
+  hypotheses:
+    advanced_liver_fibrosis_cirrhosis:
+      name: Advanced Liver Fibrosis / Cirrhosis
+      category: hepatology
+      profile:
+        - {finding_id: fib4_high_risk, evoking: 5, frequency: 5}
+        - {finding_id: ascites, evoking: 5, frequency: 4}
+        - {finding_id: jaundice, evoking: 4, frequency: 4}
+        - {finding_id: spider_angiomata, evoking: 4, frequency: 3}
+
+    hypercalcemia_of_malignancy:
+      name: Hypercalcemia of Malignancy
+      category: oncology
+      critical: true
+      profile:
+        - {finding_id: corrected_hypercalcemia, evoking: 5, frequency: 5}
+        - {finding_id: active_malignancy, evoking: 5, frequency: 5}
+        - {finding_id: altered_mental_status, evoking: 3, frequency: 3}
+        - {finding_id: constipation, evoking: 2, frequency: 3}
+
+    primary_hyperparathyroidism:
+      name: Primary Hyperparathyroidism
+      category: endocrine
+      profile:
+        - {finding_id: corrected_hypercalcemia, evoking: 5, frequency: 5}
+        - {finding_id: pth_elevated, evoking: 5, frequency: 5}
+        - {finding_id: constipation, evoking: 2, frequency: 3}
+
+    active_rheumatoid_arthritis_flare:
+      name: Active Rheumatoid Arthritis Flare
+      category: rheumatology
+      profile:
+        - {finding_id: symmetric_polyarthritis, evoking: 5, frequency: 5}
+        - {finding_id: morning_stiffness, evoking: 4, frequency: 5}
+        - {finding_id: ra_high_disease_activity, evoking: 5, frequency: 5}
+
+  rules:
+    - {id: HOR-001_fib4, conditions: [{finding_id: calc_fib4_score, op: gt, value: 2.67}], derive_finding: fib4_high_risk, cf: 1.0}
+    - {id: HOR-002_ca, conditions: [{finding_id: calc_calcium_correction_score, op: gt, value: 10.5}], derive_finding: corrected_hypercalcemia, cf: 1.0}
+    - {id: HOR-003_das, conditions: [{finding_id: calc_das28_esr_score, op: gt, value: 5.1}], derive_finding: ra_high_disease_activity, cf: 1.0}
+    - {id: HOR-020_cirrhosis, min_match: 1, conditions: [{finding_id: ascites, op: present}, {finding_id: jaundice, op: present}, {finding_id: spider_angiomata, op: present}], target_hypothesis_id: advanced_liver_fibrosis_cirrhosis, cf: 0.55}
+    - {id: HOR-020b_cirrhosis_fib4, conditions: [{finding_id: fib4_high_risk, op: present}], target_hypothesis_id: advanced_liver_fibrosis_cirrhosis, cf: 0.80}
+    - {id: HOR-021_malig_ca, conditions: [{finding_id: corrected_hypercalcemia, op: present}, {finding_id: active_malignancy, op: present}, {finding_id: pth_elevated, op: absent}], target_hypothesis_id: hypercalcemia_of_malignancy, cf: 0.90}
+    - {id: HOR-022_hpth, conditions: [{finding_id: corrected_hypercalcemia, op: present}, {finding_id: pth_elevated, op: present}, {finding_id: active_malignancy, op: absent}], target_hypothesis_id: primary_hyperparathyroidism, cf: 0.90}
+    - {id: HOR-023_ra, conditions: [{finding_id: symmetric_polyarthritis, op: present}, {finding_id: ra_high_disease_activity, op: present}], target_hypothesis_id: active_rheumatoid_arthritis_flare, cf: 0.88}
+
+reactive:
+  rules:
+    - {id: HOR-S1_cirr, conditions: [{key: "hypothesis:advanced_liver_fibrosis_cirrhosis", op: present}], assert_facts: ["mgmt:cirrhosis_decompensation_workup"]}
+    - {id: HOR-S2_malig_ca, conditions: [{key: "hypothesis:hypercalcemia_of_malignancy", op: present}], assert_facts: ["mgmt:saline_and_bisphosphonate"], alerts: [malignant_hypercalcemia]}
+    - {id: HOR-S3_hpth, conditions: [{key: "hypothesis:primary_hyperparathyroidism", op: present}], assert_facts: ["mgmt:parathyroid_endocrine_evaluation"]}
+    - {id: HOR-S4_ra_safe, conditions: [{key: "hypothesis:active_rheumatoid_arthritis_flare", op: present}, {key: active_infection, op: not_present}], assert_facts: ["mgmt:escalate_dmard_biologic"]}
+    - {id: HOR-S5_ra_hold, conditions: [{key: "hypothesis:active_rheumatoid_arthritis_flare", op: present}, {key: active_infection, op: present}], assert_facts: ["mgmt:hold_biologics_treat_infection"], alerts: [biologic_contraindicated_infection]}

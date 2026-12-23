@@ -1,0 +1,107 @@
+hypotheses:
+  name: Cardiopulmonary & VTE Diagnostic KB
+  version: 0.1.0
+
+  findings:
+    wells_pe_likely: {name: "Wells' PE Likely (> 4.0)", category: score, import_level: 5, cost: 2, derived_only: true}
+    acute_dyspnea: {name: Acute dyspnea, category: symptom, import_level: 4, cost: 1}
+    pleuritic_chest_pain: {name: Pleuritic chest pain, category: symptom, import_level: 3, cost: 1}
+    hypoxia: {name: Hypoxia, category: sign, import_level: 4, cost: 2}
+    tachycardia: {name: "Tachycardia (HR > 100)", category: sign, import_level: 3, cost: 2, derived_only: true}
+    hemoptysis: {name: Hemoptysis, category: symptom, import_level: 4, cost: 1}
+    wells_dvt_likely: {name: "Wells' DVT Likely (>= 2)", category: score, import_level: 5, cost: 2, derived_only: true}
+    unilateral_leg_swelling: {name: Unilateral leg swelling, category: sign, import_level: 4, cost: 2}
+    calf_tenderness: {name: Calf tenderness, category: sign, import_level: 3, cost: 2}
+    active_malignancy: {name: Active malignancy, category: history, import_level: 3, cost: 1}
+    irregularly_irregular_pulse: {name: Atrial fibrillation / irregularly irregular pulse, category: sign, import_level: 5, cost: 2}
+    chads2_vasc_anticoag_recommended: {name: CHA2DS2-VASc anticoagulation recommended, category: score, import_level: 4, cost: 2, derived_only: true}
+    st_elevation_or_troponin: {name: ST elevation or elevated troponin, category: lab, import_level: 5, cost: 3}
+    crushing_chest_pain: {name: Crushing substernal chest pain, category: symptom, import_level: 4, cost: 1}
+    bilateral_crackles_and_elevated_bnp: {name: Bilateral crackles and elevated BNP, category: sign, import_level: 5, cost: 3}
+
+  computed_metrics:
+    - id: chads2_vasc_adjusted
+      kind: linear
+      terms:
+        - {var: calc_chads2_vasc_score, coef: 1.0}
+        - {var: female_sex_offset, coef: -1.0}
+
+  hypotheses:
+    pulmonary_embolism:
+      name: Acute Pulmonary Embolism
+      category: pulmonary
+      critical: true
+      profile:
+        - {finding_id: wells_pe_likely, evoking: 5, frequency: 5}
+        - {finding_id: acute_dyspnea, evoking: 3, frequency: 5}
+        - {finding_id: pleuritic_chest_pain, evoking: 4, frequency: 4}
+        - {finding_id: hypoxia, evoking: 3, frequency: 4}
+        - {finding_id: tachycardia, evoking: 2, frequency: 4}
+        - {finding_id: hemoptysis, evoking: 4, frequency: 2}
+
+    deep_vein_thrombosis:
+      name: Lower-Extremity Deep Vein Thrombosis
+      category: vascular
+      critical: true
+      profile:
+        - {finding_id: wells_dvt_likely, evoking: 5, frequency: 5}
+        - {finding_id: unilateral_leg_swelling, evoking: 4, frequency: 5}
+        - {finding_id: calf_tenderness, evoking: 4, frequency: 4}
+        - {finding_id: active_malignancy, evoking: 2, frequency: 3}
+      links:
+        - {target_id: pulmonary_embolism, kind: causes, bonus: 25.0}
+
+    atrial_fibrillation_high_stroke_risk:
+      name: Atrial Fibrillation (Elevated Stroke Risk)
+      category: cardiology
+      profile:
+        - {finding_id: irregularly_irregular_pulse, evoking: 5, frequency: 5}
+        - {finding_id: chads2_vasc_anticoag_recommended, evoking: 4, frequency: 5}
+        - {finding_id: tachycardia, evoking: 2, frequency: 4}
+
+    acute_coronary_syndrome:
+      name: Acute Coronary Syndrome
+      category: cardiology
+      critical: true
+      profile:
+        - {finding_id: st_elevation_or_troponin, evoking: 5, frequency: 5}
+        - {finding_id: crushing_chest_pain, evoking: 5, frequency: 4}
+        - {finding_id: acute_dyspnea, evoking: 2, frequency: 3}
+
+    acute_decompensated_heart_failure:
+      name: Acute Decompensated Heart Failure
+      category: cardiology
+      critical: true
+      profile:
+        - {finding_id: bilateral_crackles_and_elevated_bnp, evoking: 5, frequency: 5}
+        - {finding_id: acute_dyspnea, evoking: 3, frequency: 5}
+        - {finding_id: hypoxia, evoking: 3, frequency: 4}
+        - {finding_id: tachycardia, evoking: 1, frequency: 3}
+
+  rules:
+    - {id: CV-001_tachy, conditions: [{finding_id: heart_rate, op: gt, value: 100.0}], derive_finding: tachycardia, cf: 1.0}
+    - {id: CV-004_pe_sc, conditions: [{finding_id: calc_wells_criteria_pe_score, op: gt, value: 4.0}], derive_finding: wells_pe_likely, cf: 1.0}
+    - {id: CV-005_dvt_sc, conditions: [{finding_id: calc_wells_criteria_dvt_score, op: gte, value: 2.0}], derive_finding: wells_dvt_likely, cf: 1.0}
+    - {id: CV-006_chads, conditions: [{finding_id: irregularly_irregular_pulse, op: present}, {finding_id: chads2_vasc_adjusted, op: gte, value: 2.0}], derive_finding: chads2_vasc_anticoag_recommended, cf: 1.0}
+    - {id: CV-020_pe, conditions: [{finding_id: wells_pe_likely, op: present}, {finding_id: acute_dyspnea, op: present}], target_hypothesis_id: pulmonary_embolism, cf: 0.88}
+    - {id: CV-021_dvt, conditions: [{finding_id: wells_dvt_likely, op: present}, {finding_id: unilateral_leg_swelling, op: present}], target_hypothesis_id: deep_vein_thrombosis, cf: 0.85}
+    - {id: CV-022_afib, conditions: [{finding_id: irregularly_irregular_pulse, op: present}, {finding_id: chads2_vasc_anticoag_recommended, op: present}], target_hypothesis_id: atrial_fibrillation_high_stroke_risk, cf: 0.85}
+    - {id: CV-023_acs, conditions: [{finding_id: st_elevation_or_troponin, op: present}, {finding_id: crushing_chest_pain, op: present}], target_hypothesis_id: acute_coronary_syndrome, cf: 0.92}
+    - {id: CV-024_adhf, conditions: [{finding_id: bilateral_crackles_and_elevated_bnp, op: present}, {finding_id: acute_dyspnea, op: present}], target_hypothesis_id: acute_decompensated_heart_failure, cf: 0.88}
+
+reactive:
+  rules:
+    - {id: CV-S1_plt, salience: 20, conditions: [{key: platelets_k, op: lt, value: 50.0}], assert_facts: [bleeding_contraindication]}
+    - {id: CV-S2_bleed, salience: 20, conditions: [{key: active_bleeding, op: present}], assert_facts: [bleeding_contraindication]}
+    - id: CV-S3_ind
+      salience: 15
+      any_conditions:
+        - {key: "hypothesis:pulmonary_embolism", op: present}
+        - {key: "hypothesis:deep_vein_thrombosis", op: present}
+        - {key: "hypothesis:atrial_fibrillation_high_stroke_risk", op: present}
+      assert_facts: [anticoag_indication]
+    - {id: CV-S4_safe, salience: 5, conditions: [{key: anticoag_indication, op: present}, {key: bleeding_contraindication, op: not_present}], assert_facts: ["anticoag:initiate_anticoagulation"]}
+    - {id: CV-S5_hold, salience: 5, conditions: [{key: anticoag_indication, op: present}, {key: bleeding_contraindication, op: present}], assert_facts: ["anticoag:hold_anticoagulation_bleeding_risk"], alerts: [anticoagulation_contraindicated]}
+    - {id: CV-A1_pe, salience: 5, conditions: [{key: "hypothesis:pulmonary_embolism", op: present}], alerts: [urgent_ctpa]}
+    - {id: CV-A2_acs, salience: 5, conditions: [{key: "hypothesis:acute_coronary_syndrome", op: present}], alerts: [urgent_acs_cath_evaluation]}
+    - {id: CV-A3_adhf, salience: 5, conditions: [{key: "hypothesis:acute_decompensated_heart_failure", op: present}], alerts: [iv_loop_diuresis]}

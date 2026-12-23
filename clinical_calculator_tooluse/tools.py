@@ -4,7 +4,8 @@ import math
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, get_type_hints
+from types import UnionType
+from typing import Any, Callable, Union, get_args, get_origin, get_type_hints
 
 import torch
 
@@ -29,6 +30,12 @@ from clinical_calculator_tooluse.calculators import (
     wells_criteria_dvt,
     wells_criteria_pe,
 )
+from clinical_calculator_tooluse.expert_calculators import (
+    acid_base_renal_expert,
+    antimicrobial_expert,
+    cardiopulm_vte_expert,
+    hepato_onco_rheum_expert,
+)
 
 # constants
 
@@ -44,7 +51,9 @@ JSON_TYPES = dict(
     bool = 'boolean',
     int = 'integer',
     float = 'number',
-    str = 'string'
+    str = 'string',
+    list = 'array',
+    dict = 'object',
 )
 
 RESULT_LABEL_KEYS = (
@@ -62,6 +71,17 @@ SYSTEM_PROMPT = (
     'think concisely if needed, and always call the matching calculator tool rather than computing scores manually. '
     'After receiving the tool response, report the exact score and all returned risk or interpretation labels '
     '(for Wells criteria, include both two-tier and three-tier risk labels verbatim).'
+)
+
+EXPERT_CALCULATOR_SYSTEM_PROMPT = (
+    'You are a clinical reasoning assistant equipped with prepopulated Nim symbolic expert systems '
+    'that serve as deterministic clinical calculators. '
+    'Read the patient note carefully, extract all relevant clinical findings, vitals, labs, culture results, '
+    'allergies, and contraindications, and ALWAYS call the single best matching expert system tool '
+    'instead of guessing diagnoses, certainty factors, or therapies manually. '
+    'After receiving the tool response, concisely report EVERY returned symbolic conclusion verbatim '
+    '(including exact organism, certainty factor, severity, recommended therapy, concluded diagnoses, '
+    'anticoagulation/management decisions, and acid-base/AKI labels).'
 )
 
 # helpers
@@ -97,6 +117,26 @@ def coerce_value(val: Any, typ: str, key: str) -> Any:
 
     if typ == 'str':
         return str(val).strip()
+
+    if typ == 'list':
+        if isinstance(val, str):
+            parsed = json.loads(val)
+            if not isinstance(parsed, list):
+                raise ValueError(f'expected list for {key}')
+            return parsed
+        if isinstance(val, (list, tuple)):
+            return list(val)
+        raise ValueError(f'expected list for {key}')
+
+    if typ == 'dict':
+        if isinstance(val, str):
+            parsed = json.loads(val)
+            if not isinstance(parsed, dict):
+                raise ValueError(f'expected dict for {key}')
+            return parsed
+        if isinstance(val, dict):
+            return val
+        raise ValueError(f'expected dict for {key}')
 
     if isinstance(val, bool):
         raise ValueError(f'expected numeric for {key}, got bool')
@@ -152,7 +192,20 @@ class ToolSpec:
             for name, param in inspect.signature(fn).parameters.items():
                 has_default = param.default is not inspect.Parameter.empty
                 typ = hints.get(name, type(param.default) if has_default else float)
-                type_name = typ.__name__ if isinstance(typ, type) else 'float'
+                origin = get_origin(typ)
+                if origin in (Union, UnionType):
+                    non_none = [t for t in get_args(typ) if t is not type(None)]
+                    typ = non_none[0] if non_none else float
+                    origin = get_origin(typ)
+
+                if origin in (list, tuple):
+                    type_name = 'list'
+                elif origin is dict:
+                    type_name = 'dict'
+                elif isinstance(typ, type) and typ.__name__ in JSON_TYPES:
+                    type_name = typ.__name__
+                else:
+                    type_name = 'float'
                 default_val = param.default if has_default else None
 
                 params[name] = (type_name, default_val)
@@ -261,6 +314,52 @@ TOOL_SPECS = (
 
 CLINICAL_TOOL_REGISTRY: dict[str, ToolSpec] = {
     spec.name: spec for spec in TOOL_SPECS
+}
+
+EXPERT_CALCULATOR_SPECS = (
+    ToolSpec.from_fn(
+        antimicrobial_expert,
+        'Antimicrobial & Sepsis Expert System (organism ID, certainty factor, severity, allergy-safe therapy)',
+        enums = dict(
+            culture_site = ('blood', 'respiratory', 'urine', 'csf'),
+            culture_source = (
+                'intra_abdominal',
+                'ventilator_pneumonia',
+                'community_pneumonia',
+                'urinary',
+                'biliary',
+                'line_associated',
+                'skin_soft_tissue',
+                'meningeal',
+                'unknown',
+            ),
+            gram = ('neg', 'pos'),
+            morphology = ('rod', 'coccus'),
+            aerobicity = ('aerobic', 'anaerobic'),
+            growth_conformation = ('none', 'clumps', 'chains', 'pairs'),
+        ),
+    ),
+    ToolSpec.from_fn(
+        acid_base_renal_expert,
+        'Acid-Base & AKI Expert System (DKA, lactic acidosis, NAGMA, prerenal/ATN/postrenal AKI)',
+    ),
+    ToolSpec.from_fn(
+        cardiopulm_vte_expert,
+        'Cardiopulmonary, VTE & Anticoagulation Expert System (PE, DVT, AFib, ACS, ADHF, bleeding safety)',
+    ),
+    ToolSpec.from_fn(
+        hepato_onco_rheum_expert,
+        'Hepatology, Oncology-Calcium & Rheumatology Expert System (cirrhosis, hypercalcemia, RA flare)',
+    ),
+)
+
+EXPERT_CALCULATOR_REGISTRY: dict[str, ToolSpec] = {
+    spec.name: spec for spec in EXPERT_CALCULATOR_SPECS
+}
+
+EXPERT_SYSTEM_TOOL_REGISTRY: dict[str, ToolSpec] = {
+    **CLINICAL_TOOL_REGISTRY,
+    **EXPERT_CALCULATOR_REGISTRY,
 }
 
 # canonicalization and unit normalization
@@ -474,6 +573,9 @@ def execute_tool_call(
         result = spec.fn(**args)
     except Exception as err:
         return dict(error = str(err))
+
+    if isinstance(result, dict):
+        return result
 
     out: dict[str, Any] = dict(score = clean_score(result.score))
     if spec.unit:

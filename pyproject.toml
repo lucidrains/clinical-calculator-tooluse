@@ -1,6 +1,6 @@
 [project]
 name = "clinical-calculator-tooluse"
-version = "0.0.2"
+version = "0.0.3"
 description = "Clinical Calculator Tool Use"
 authors = [
     { name = "Phil Wang", email = "lucidrains@gmail.com" }
@@ -26,6 +26,8 @@ classifiers = [
 
 dependencies = [
     "einops>=0.8",
+    "nimporter-plus>=0.0.10",
+    "pyyaml>=6.0",
     "torch>=2.4"
 ]
 
@@ -69,6 +71,15 @@ include = [
     "pyproject.toml",
     "README.md",
     "LICENSE"
+]
+exclude = [
+    "**/__pycache__",
+    "**/__nimcache__",
+    "**/*.pyc",
+    "**/*.pyo",
+    "**/*.so",
+    "**/*.dylib",
+    "**/*.hash"
 ]
 
 [tool.hatch.build.targets.wheel]

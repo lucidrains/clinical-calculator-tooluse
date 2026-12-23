@@ -1,0 +1,76 @@
+backward: antimicrobial.yml
+
+reactive:
+  binds:
+    - {name: shock_index, op: div, left: heart_rate, right: systolic_bp}
+
+  rules:
+    - id: ABX-001_thermal
+      salience: 30
+      any_conditions:
+        - {key: temperature_c, op: gte, value: 38.3}
+        - {key: temperature_c, op: lte, value: 36.0}
+      assert_facts: ["finding:fever_or_hypothermia"]
+    - id: ABX-002_tachy
+      salience: 30
+      conditions: [{key: heart_rate, op: gt, value: 90.0}]
+      assert_facts: ["finding:tachycardia"]
+    - id: ABX-003_tachypnea
+      salience: 30
+      conditions: [{key: resp_rate, op: gt, value: 20.0}]
+      assert_facts: ["finding:tachypnea"]
+    - id: ABX-004_wbc
+      salience: 30
+      any_conditions:
+        - {key: wbc_k, op: gt, value: 12.0}
+        - {key: wbc_k, op: lt, value: 4.0}
+      assert_facts: ["finding:abnormal_wbc"]
+    - id: ABX-005_hypo
+      salience: 30
+      conditions: [{key: systolic_bp, op: lt, value: 90.0}]
+      assert_facts: ["finding:hypotension"]
+    - id: ABX-006_si
+      salience: 30
+      conditions: [{key: shock_index, op: gte, value: 0.9}]
+      assert_facts: ["finding:elevated_shock_index"]
+    - id: ABX-007_lact
+      salience: 30
+      conditions: [{key: lactate, op: gte, value: 2.0}]
+      assert_facts: ["finding:hyperlactatemia"]
+    - id: ABX-008_renal
+      salience: 30
+      conditions: [{key: creatinine_mg_dl, op: gte, value: 2.0}]
+      alerts: [renal_dose_adjustment]
+    - id: ABX-009_hagma
+      salience: 30
+      conditions: [{key: calc_anion_gap_score, op: gt, value: 12.0}]
+      assert_facts: ["finding:high_anion_gap_acidosis"]
+    - id: ABX-020_sepsis
+      salience: 20
+      conditions: [{key: "finding:fever_or_hypothermia", op: present}]
+      any_conditions:
+        - {key: "finding:tachycardia", op: present}
+        - {key: "finding:tachypnea", op: present}
+        - {key: "finding:abnormal_wbc", op: present}
+      assert_facts: ["syndrome:sepsis"]
+    - id: ABX-021_shock
+      salience: 15
+      conditions:
+        - {key: "syndrome:sepsis", op: present}
+        - {key: "finding:hypotension", op: present}
+        - {key: "finding:hyperlactatemia", op: present}
+      assert_facts: ["syndrome:septic_shock"]
+      alerts: [septic_shock]
+    - id: ABX-022_lactic
+      salience: 15
+      conditions:
+        - {key: "syndrome:sepsis", op: present}
+        - {key: "finding:high_anion_gap_acidosis", op: present}
+        - {key: "finding:hyperlactatemia", op: present}
+      alerts: [lactic_acidosis]
+    - id: ABX-023_bundle_ncc
+      salience: 10
+      conditions:
+        - {key: "syndrome:sepsis", op: present}
+        - {op: ncc, keys: [blood_cultures_drawn, empiric_antibiotics_ordered]}
+      alerts: [sepsis_bundle_pending]

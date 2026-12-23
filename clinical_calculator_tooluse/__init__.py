@@ -33,6 +33,41 @@ from clinical_calculator_tooluse.calculators import (
     wells_criteria_pe,
 )
 
+from clinical_calculator_tooluse.expert_engine import (
+    BackwardEngine,
+    BackwardSession,
+    ExpertEngine,
+    HypothesisEngine,
+    ReactiveEngine,
+    combine_cf,
+    load_kb,
+    run_calculators,
+    save_kb,
+    validate_backward_kb,
+    validate_hypothesis_kb,
+    validate_reactive_spec,
+)
+
+from clinical_calculator_tooluse.expert_calculators import (
+    CLINICAL_CALCULATOR_FNS,
+    PREPOPULATED_EXPERT_CALCULATORS,
+    acid_base_renal_expert,
+    antimicrobial_expert,
+    build_acid_base_aki_kb,
+    build_antimicrobial_kb,
+    build_icu_multiorgan_engine,
+    cardiopulm_vte_expert,
+    hepato_onco_rheum_expert,
+    run_clinical_calculators,
+)
+
+from clinical_calculator_tooluse.expert_dataset import (
+    ExpertExample,
+    build_expert_dataset,
+    load_expert_dataset,
+    save_expert_dataset,
+)
+
 from clinical_calculator_tooluse.sgrpo import (
     GRPOLoss,
     SGRPOLoss,
@@ -43,11 +78,15 @@ from clinical_calculator_tooluse.sgrpo import (
 
 from clinical_calculator_tooluse.tools import (
     CLINICAL_TOOL_REGISTRY,
+    EXPERT_CALCULATOR_REGISTRY,
+    EXPERT_CALCULATOR_SYSTEM_PROMPT,
+    EXPERT_SYSTEM_TOOL_REGISTRY,
     SYSTEM_PROMPT,
     ToolCall,
     ToolRunTrace,
     ToolSpec,
     execute_tool_call,
+    format_tool_call,
     parse_tool_call,
     run_tool_loop,
 )

@@ -5,8 +5,11 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# C extensions
+# C extensions & Nimporter caches
 *.so
+*.dylib
+*.hash
+__nimcache__/
 
 # Distribution / packaging
 .Python

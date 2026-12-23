@@ -1,0 +1,168 @@
+name: Internal Medicine Acid-Base, Sepsis & AKI KB (contrived)
+version: 0.1.0
+
+findings:
+  fever: {name: "Fever (> 38.0 C)", category: sign, import_level: 3, cost: 2, derived_only: true}
+  tachycardia: {name: "Tachycardia (HR > 90)", category: sign, import_level: 2, cost: 2, derived_only: true}
+  tachypnea: {name: "Tachypnea (RR > 20)", category: sign, import_level: 3, cost: 2, derived_only: true}
+  leukocytosis: {name: "Leukocytosis (WBC > 12k)", category: lab, import_level: 3, cost: 3, derived_only: true}
+  sirs_present: {name: "SIRS (>= 2 of 4 criteria)", category: syndrome, import_level: 4, cost: 3, derived_only: true}
+  hypotension: {name: "Hypotension (MAP < 65 mmHg)", category: sign, import_level: 5, cost: 2, derived_only: true}
+  hyperglycemia: {name: "Severe hyperglycemia (glucose >= 250)", category: lab, import_level: 4, cost: 3, derived_only: true}
+  high_anion_gap_metabolic_acidosis: {name: High anion gap metabolic acidosis, category: lab, import_level: 5, cost: 3, derived_only: true}
+  serum_ketones_positive: {name: Positive serum ketones, category: lab, import_level: 5, cost: 3}
+  polyuria_polydipsia: {name: Polyuria and polydipsia, category: symptom, import_level: 3, cost: 1}
+  kussmaul_respirations: {name: Kussmaul respirations, category: sign, import_level: 4, cost: 2}
+  elevated_creatinine: {name: "Elevated creatinine (>= 1.5)", category: lab, import_level: 4, cost: 3, derived_only: true}
+  prerenal_fena: {name: "FENa < 1% (Prerenal)", category: lab, import_level: 5, cost: 3, derived_only: true}
+  intrinsic_renal_fena: {name: "FENa > 2% (Intrinsic)", category: lab, import_level: 5, cost: 3, derived_only: true}
+  oliguria: {name: Oliguria, category: symptom, import_level: 3, cost: 1}
+  orthostatic_hypotension: {name: Orthostatic hypotension, category: sign, import_level: 4, cost: 2}
+  muddy_brown_casts: {name: Muddy brown casts, category: lab, import_level: 5, cost: 3}
+  suspected_infection: {name: Confirmed or suspected source of infection, category: history, import_level: 4, cost: 1}
+  hyperlactatemia: {name: "Hyperlactatemia (lactate >= 2.0)", category: lab, import_level: 4, cost: 3, derived_only: true}
+
+computed_metrics:
+  - id: anion_gap
+    name: Serum Anion Gap
+    kind: linear
+    terms:
+      - {var: serum_sodium, coef: 1.0}
+      - {var: serum_chloride, coef: -1.0}
+      - {var: serum_bicarbonate, coef: -1.0}
+  - id: map_mmhg
+    name: Mean Arterial Pressure (mmHg)
+    kind: linear
+    terms:
+      - {var: systolic_bp, coef: 0.3333333333333333}
+      - {var: diastolic_bp, coef: 0.6666666666666666}
+
+hypotheses:
+  diabetic_ketoacidosis:
+    name: Diabetic Ketoacidosis (DKA)
+    category: endocrine
+    critical: true
+    profile:
+      - {finding_id: hyperglycemia, evoking: 4, frequency: 5}
+      - {finding_id: high_anion_gap_metabolic_acidosis, evoking: 5, frequency: 5}
+      - {finding_id: serum_ketones_positive, evoking: 5, frequency: 5}
+      - {finding_id: polyuria_polydipsia, evoking: 3, frequency: 4}
+      - {finding_id: kussmaul_respirations, evoking: 4, frequency: 3}
+      - {finding_id: tachycardia, evoking: 1, frequency: 4}
+    links:
+      - {target_id: prerenal_aki, kind: predisposes, bonus: 15.0}
+
+  prerenal_aki:
+    name: Prerenal Acute Kidney Injury
+    category: nephrology
+    critical: false
+    profile:
+      - {finding_id: elevated_creatinine, evoking: 3, frequency: 5}
+      - {finding_id: prerenal_fena, evoking: 5, frequency: 5}
+      - {finding_id: oliguria, evoking: 3, frequency: 4}
+      - {finding_id: orthostatic_hypotension, evoking: 4, frequency: 4}
+    links: []
+
+  intrinsic_renal_aki:
+    name: Intrinsic Renal AKI (ATN)
+    category: nephrology
+    critical: false
+    profile:
+      - {finding_id: elevated_creatinine, evoking: 3, frequency: 5}
+      - {finding_id: intrinsic_renal_fena, evoking: 5, frequency: 5}
+      - {finding_id: muddy_brown_casts, evoking: 5, frequency: 4}
+      - {finding_id: oliguria, evoking: 2, frequency: 3}
+    links: []
+
+  sepsis:
+    name: Sepsis / Septic Shock
+    category: infectious_disease
+    critical: true
+    profile:
+      - {finding_id: sirs_present, evoking: 4, frequency: 5}
+      - {finding_id: suspected_infection, evoking: 4, frequency: 5}
+      - {finding_id: fever, evoking: 2, frequency: 4}
+      - {finding_id: tachycardia, evoking: 2, frequency: 4}
+      - {finding_id: tachypnea, evoking: 2, frequency: 4}
+      - {finding_id: leukocytosis, evoking: 2, frequency: 4}
+      - {finding_id: hypotension, evoking: 4, frequency: 3}
+      - {finding_id: hyperlactatemia, evoking: 4, frequency: 4}
+    links:
+      - {target_id: prerenal_aki, kind: predisposes, bonus: 12.0}
+
+rules:
+  - id: u_fever
+    conditions: [{finding_id: temperature_c, op: gt, value: 38.0}]
+    derive_finding: fever
+    cf: 1.0
+  - id: u_tachy
+    conditions: [{finding_id: heart_rate, op: gt, value: 90.0}]
+    derive_finding: tachycardia
+    cf: 1.0
+  - id: u_tachypnea
+    conditions: [{finding_id: resp_rate, op: gt, value: 20.0}]
+    derive_finding: tachypnea
+    cf: 1.0
+  - id: u_wbc
+    conditions: [{finding_id: wbc_k, op: gt, value: 12.0}]
+    derive_finding: leukocytosis
+    cf: 1.0
+  - id: u_sirs_2_of_4
+    name: "SIRS Criteria (K-of-N: >= 2 of 4)"
+    min_match: 2
+    conditions:
+      - {finding_id: fever, op: present}
+      - {finding_id: tachycardia, op: present}
+      - {finding_id: tachypnea, op: present}
+      - {finding_id: leukocytosis, op: present}
+    derive_finding: sirs_present
+    cf: 0.90
+  - id: u_hypotension
+    conditions: [{finding_id: map_mmhg, op: lt, value: 65.0}]
+    derive_finding: hypotension
+    cf: 1.0
+  - id: u_lactate
+    conditions: [{finding_id: lactate, op: gte, value: 2.0}]
+    derive_finding: hyperlactatemia
+    cf: 1.0
+  - id: u_glu
+    conditions: [{finding_id: serum_glucose, op: gte, value: 250.0}]
+    derive_finding: hyperglycemia
+    cf: 1.0
+  - id: u_hagma
+    conditions: [{finding_id: anion_gap, op: gt, value: 12.0}]
+    derive_finding: high_anion_gap_metabolic_acidosis
+    cf: 1.0
+  - id: u_cr
+    conditions: [{finding_id: serum_creatinine, op: gte, value: 1.5}]
+    derive_finding: elevated_creatinine
+    cf: 1.0
+  - id: u_fena_pre
+    conditions: [{finding_id: calc_fena_score, op: lt, value: 1.0}]
+    derive_finding: prerenal_fena
+    cf: 1.0
+  - id: u_fena_int
+    conditions: [{finding_id: calc_fena_score, op: gt, value: 2.0}]
+    derive_finding: intrinsic_renal_fena
+    cf: 1.0
+  - id: u_dka_confirm
+    name: DKA diagnostic triad
+    conditions:
+      - {finding_id: hyperglycemia, op: present}
+      - {finding_id: high_anion_gap_metabolic_acidosis, op: present}
+      - {finding_id: serum_ketones_positive, op: present}
+    target_hypothesis_id: diabetic_ketoacidosis
+    cf: 0.92
+    alert_level: critical
+    recommendation: "Initiate DKA protocol: IV fluids, insulin infusion, and K+ monitoring."
+  - id: u_septic_shock
+    name: Septic shock alert
+    conditions:
+      - {finding_id: sirs_present, op: present}
+      - {finding_id: suspected_infection, op: present}
+      - {finding_id: hypotension, op: present}
+      - {finding_id: hyperlactatemia, op: present}
+    target_hypothesis_id: sepsis
+    cf: 0.95
+    alert_level: critical
+    recommendation: "Septic shock: 1-hour sepsis bundle, vasopressors, and broad-spectrum IV antibiotics."

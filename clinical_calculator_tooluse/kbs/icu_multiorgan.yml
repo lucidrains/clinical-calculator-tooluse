@@ -1,0 +1,676 @@
+# 10-hypothesis icu/ed bundle (fictional)
+
+backward:
+  name: ICU Antimicrobial, Stewardship & Organ-Constraint Consultation (fictional)
+  version: 0.3.0
+  optimize_premise_order: true
+
+  contexts:
+    - {name: patient, goals: []}
+    - {name: labs, goals: []}
+    - {name: culture, goals: []}
+    - {name: organism, goals: [identity]}
+    - {name: host, goals: []}
+    - {name: resistance, goals: []}
+    - {name: toxicity, goals: []}
+    - {name: pk, goals: []}
+    - {name: therapy, goals: [regimen]}
+
+  parameters:
+    # bedside screening (cost 1)
+    - {context: patient, name: severe_betalactam_allergy, kind: bool, cost: 1, question: "Documented severe beta-lactam anaphylaxis / SJS?"}
+    - {context: patient, name: age, kind: int, cost: 1, question: "Patient age (years)?"}
+    - {context: patient, name: neutropenic, kind: bool, cost: 1, question: "Severe neutropenia (ANC < 500) or transplant immunosuppression?"}
+    - {context: patient, name: cirrhosis, kind: bool, cost: 1, question: "Known cirrhosis / chronic liver disease?"}
+    - {context: patient, name: icu_stay, kind: bool, cost: 1, question: "ICU stay > 48h or septic shock requiring pressors?"}
+    - {context: patient, name: prior_carbapenem, kind: bool, cost: 1, question: "Prior carbapenem or antipseudomonal beta-lactam in last 90d?"}
+    - {context: patient, name: indwelling_cvc, kind: bool, cost: 1, question: "Indwelling central venous catheter / prosthetic hardware?"}
+    - {context: patient, name: cns_involvement, kind: bool, cost: 1, question: "Suspected CNS / meningitis involvement?"}
+    - {context: culture, name: source, kind: string, cost: 1, question: "Primary suspected source (ventilator_pneumonia / line_bacteremia / intra_abdominal / cns)?"}
+    # labs / micro (cost 2)
+    - {context: organism, name: gram, kind: string, cost: 2, valid: [neg, pos], question: "Gram stain (neg / pos)?"}
+    - {context: organism, name: morphology, kind: string, cost: 2, valid: [rod, coccus], question: "Morphology (rod / coccus)?"}
+    - {context: organism, name: aerobicity, kind: string, cost: 2, valid: [aerobic, anaerobic], question: "Aerobicity (aerobic / anaerobic)?"}
+    - {context: organism, name: clusters, kind: bool, cost: 2, question: "Gram-positive cocci in clusters (Staph-like)?"}
+    - {context: labs, name: egfr, kind: float, cost: 2, question: "Estimated GFR (mL/min)?"}
+    - {context: labs, name: bilirubin, kind: float, cost: 2, question: "Total bilirubin (mg/dL)?"}
+    - {context: labs, name: qtc_ms, kind: int, cost: 2, question: "Corrected QTc interval (ms)?"}
+    - {context: labs, name: ck_elevated, kind: bool, cost: 2, question: "Baseline CK > 5x ULN or rhabdomyolysis?"}
+    # molecular panels (cost 3)
+    - {context: culture, name: kpc_or_mbl_pos, kind: string, cost: 3, valid: [none, kpc, mbl], question: "Rapid carbapenemase PCR (none / kpc / mbl)?"}
+    - {context: culture, name: meca_pos, kind: bool, cost: 3, question: "Rapid mecA PCR positive (MRSA)?"}
+    # derived
+    - {context: host, name: compromised, kind: bool}
+    - {context: host, name: hepatic_impairment, kind: bool}
+    - {context: organism, name: mdr_risk, kind: bool}
+    - {context: organism, name: identity, kind: string}
+    - {context: resistance, name: profile, kind: string}
+    - {context: toxicity, name: avoid_nephrotoxins, kind: bool}
+    - {context: toxicity, name: avoid_fluoroquinolones, kind: bool}
+    - {context: pk, name: need_cns_penetration, kind: bool}
+    - {context: therapy, name: regimen, kind: string}
+
+  rules:
+    # host / toxicity / pk
+    - id: M_HOST_AGE
+      name: Elderly host risk
+      cf: 0.65
+      premises: [{context: patient, param: age, op: ">=", value: 65}]
+      conclusions: [{context: host, param: compromised, value: true}]
+    - id: M_HOST_NEUTRO
+      name: Neutropenic host risk
+      cf: 0.88
+      premises: [{context: patient, param: neutropenic, op: "==", value: true}]
+      conclusions: [{context: host, param: compromised, value: true}]
+    - id: M_HEPATIC
+      name: Decompensated liver function
+      cf: 0.95
+      premises:
+        - {context: patient, param: cirrhosis, op: "==", value: true}
+        - {context: labs, param: bilirubin, op: ">=", value: 3.0}
+      conclusions: [{context: host, param: hepatic_impairment, value: true}]
+    - id: M_TOX_RENAL
+      name: Avoid nephrotoxins in severe AKI/CKD
+      cf: 0.98
+      premises: [{context: labs, param: egfr, op: "<", value: 30.0}]
+      conclusions: [{context: toxicity, param: avoid_nephrotoxins, value: true}]
+    - id: M_TOX_RENAL_OK
+      name: Preserved renal function permits standard dosing
+      cf: 0.98
+      premises: [{context: labs, param: egfr, op: ">=", value: 30.0}]
+      conclusions: [{context: toxicity, param: avoid_nephrotoxins, value: false}]
+    - id: M_TOX_QTC
+      name: Avoid fluoroquinolones in QTc prolongation
+      cf: 0.98
+      premises: [{context: labs, param: qtc_ms, op: ">=", value: 500}]
+      conclusions: [{context: toxicity, param: avoid_fluoroquinolones, value: true}]
+    - id: M_PK_CNS
+      name: Require CNS penetration
+      cf: 0.98
+      premises: [{context: patient, param: cns_involvement, op: "==", value: true}]
+      conclusions: [{context: pk, param: need_cns_penetration, value: true}]
+
+    # pathogens
+    - id: M_MDR_ABX
+      name: MDR risk from ICU + prior carbapenem
+      cf: 0.82
+      premises:
+        - {context: patient, param: icu_stay, op: "==", value: true}
+        - {context: patient, param: prior_carbapenem, op: "==", value: true}
+      conclusions: [{context: organism, param: mdr_risk, value: true}]
+    - id: M_MDR_VAP
+      name: MDR risk from VAP in compromised host
+      cf: 0.72
+      premises:
+        - {context: culture, param: source, op: "==", value: ventilator_pneumonia}
+        - {context: host, param: compromised, op: "==", value: true}
+      conclusions: [{context: organism, param: mdr_risk, value: true}]
+    - id: M_ID_PSEUDO
+      name: Identify MDR Pseudomonas
+      cf: 0.86
+      premises:
+        - {context: organism, param: gram, op: "==", value: neg}
+        - {context: organism, param: morphology, op: "==", value: rod}
+        - {context: organism, param: aerobicity, op: "==", value: aerobic}
+        - {context: organism, param: mdr_risk, op: "==", value: true}
+      conclusions: [{context: organism, param: identity, value: mdr_pseudomonas}]
+    - id: M_ID_ENTEROBACT
+      name: Identify CRE Enterobacterales
+      cf: 0.82
+      premises:
+        - {context: organism, param: gram, op: "==", value: neg}
+        - {context: organism, param: morphology, op: "==", value: rod}
+        - {context: organism, param: aerobicity, op: "==", value: aerobic}
+        - {context: culture, param: source, op: "==", value: intra_abdominal}
+      conclusions: [{context: organism, param: identity, value: cre_enterobacterales}]
+    - id: M_ID_BACT_FRAG
+      name: Identify Bacteroides fragilis
+      cf: 0.88
+      premises:
+        - {context: organism, param: gram, op: "==", value: neg}
+        - {context: organism, param: morphology, op: "==", value: rod}
+        - {context: organism, param: aerobicity, op: "==", value: anaerobic}
+      conclusions: [{context: organism, param: identity, value: bacteroides_fragilis}]
+    - id: M_ID_STAPH
+      name: Identify CVC Staph aureus
+      cf: 0.90
+      premises:
+        - {context: organism, param: gram, op: "==", value: pos}
+        - {context: organism, param: morphology, op: "==", value: coccus}
+        - {context: organism, param: clusters, op: "==", value: true}
+        - {context: patient, param: indwelling_cvc, op: "==", value: true}
+      conclusions: [{context: organism, param: identity, value: staph_aureus}]
+
+    # resistance
+    - id: M_RES_MBL
+      name: MBL metallo-beta-lactamase phenotype
+      cf: 0.97
+      premises:
+        - {context: organism, param: identity, op: "==", value: mdr_pseudomonas}
+        - {context: culture, param: kpc_or_mbl_pos, op: "==", value: mbl}
+      conclusions: [{context: resistance, param: profile, value: mbl_carbapenemase}]
+    - id: M_RES_KPC
+      name: KPC serine carbapenemase phenotype
+      cf: 0.96
+      premises:
+        - {context: organism, param: identity, op: "==", value: mdr_pseudomonas}
+        - {context: culture, param: kpc_or_mbl_pos, op: "==", value: kpc}
+      conclusions: [{context: resistance, param: profile, value: kpc_carbapenemase}]
+    - id: M_RES_CRE_MBL
+      name: CRE MBL carbapenemase phenotype
+      cf: 0.97
+      premises:
+        - {context: organism, param: identity, op: "==", value: cre_enterobacterales}
+        - {context: culture, param: kpc_or_mbl_pos, op: "==", value: mbl}
+      conclusions: [{context: resistance, param: profile, value: mbl_carbapenemase}]
+    - id: M_RES_MRSA
+      name: MRSA mecA resistance
+      cf: 0.98
+      premises:
+        - {context: organism, param: identity, op: "==", value: staph_aureus}
+        - {context: culture, param: meca_pos, op: "==", value: true}
+      conclusions: [{context: resistance, param: profile, value: mrsa}]
+
+    # therapy
+    - id: M_TX_MBL_AZT_AVI
+      name: MBL salvage (no anaphylaxis)
+      cf: 0.98
+      premises:
+        - {context: patient, param: severe_betalactam_allergy, op: "==", value: false}
+        - {context: resistance, param: profile, op: "==", value: mbl_carbapenemase}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: true}
+        - {context: toxicity, param: avoid_fluoroquinolones, op: "==", value: true}
+      conclusions: [{context: therapy, param: regimen, value: ceftazidime_avibactam_plus_aztreonam_renal_adj}]
+    - id: M_TX_MBL_ANAPHYLAXIS
+      name: MBL salvage (severe beta-lactam allergy)
+      cf: 0.98
+      premises:
+        - {context: patient, param: severe_betalactam_allergy, op: "==", value: true}
+        - {context: resistance, param: profile, op: "==", value: mbl_carbapenemase}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: true}
+        - {context: toxicity, param: avoid_fluoroquinolones, op: "==", value: true}
+      conclusions: [{context: therapy, param: regimen, value: aztreonam_avibactam_or_cefiderocol_desensitized}]
+    - id: M_TX_KPC_NO_ALLERGY
+      name: KPC salvage (no anaphylaxis, CRRT)
+      cf: 0.97
+      premises:
+        - {context: patient, param: severe_betalactam_allergy, op: "==", value: false}
+        - {context: resistance, param: profile, op: "==", value: kpc_carbapenemase}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: true}
+        - {context: toxicity, param: avoid_fluoroquinolones, op: "==", value: true}
+      conclusions: [{context: therapy, param: regimen, value: meropenem_vaborbactam_crrt}]
+    - id: M_TX_KPC_ALLERGY
+      name: KPC salvage (severe beta-lactam allergy, CRRT)
+      cf: 0.96
+      premises:
+        - {context: patient, param: severe_betalactam_allergy, op: "==", value: true}
+        - {context: resistance, param: profile, op: "==", value: kpc_carbapenemase}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: true}
+        - {context: toxicity, param: avoid_fluoroquinolones, op: "==", value: true}
+      conclusions: [{context: therapy, param: regimen, value: aztreonam_avibactam_crrt}]
+    - id: M_TX_MBL_STD
+      name: MBL standard renal dosing
+      cf: 0.97
+      premises:
+        - {context: patient, param: severe_betalactam_allergy, op: "==", value: false}
+        - {context: resistance, param: profile, op: "==", value: mbl_carbapenemase}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: false}
+      conclusions: [{context: therapy, param: regimen, value: ceftazidime_avibactam_plus_aztreonam_standard}]
+    - id: M_TX_KPC_STD
+      name: KPC standard renal dosing
+      cf: 0.97
+      premises:
+        - {context: patient, param: severe_betalactam_allergy, op: "==", value: false}
+        - {context: resistance, param: profile, op: "==", value: kpc_carbapenemase}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: false}
+      conclusions: [{context: therapy, param: regimen, value: meropenem_vaborbactam_standard}]
+    - id: M_TX_KPC_ALLERGY_STD
+      name: KPC beta-lactam allergy standard dosing
+      cf: 0.96
+      premises:
+        - {context: patient, param: severe_betalactam_allergy, op: "==", value: true}
+        - {context: resistance, param: profile, op: "==", value: kpc_carbapenemase}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: false}
+      conclusions: [{context: therapy, param: regimen, value: aztreonam_avibactam_standard}]
+    - id: M_TX_MRSA_VANC
+      name: MRSA standard vancomycin
+      cf: 0.95
+      premises:
+        - {context: resistance, param: profile, op: "==", value: mrsa}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: false}
+      conclusions: [{context: therapy, param: regimen, value: vancomycin_iv}]
+    - id: M_TX_MRSA_DAPTO
+      name: MRSA renal-sparing daptomycin
+      cf: 0.95
+      premises:
+        - {context: resistance, param: profile, op: "==", value: mrsa}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: true}
+        - {context: labs, param: ck_elevated, op: "==", value: false}
+      conclusions: [{context: therapy, param: regimen, value: daptomycin_high_dose}]
+    - id: M_TX_MRSA_LINEZOLID
+      name: MRSA rhabdomyolysis-safe linezolid
+      cf: 0.94
+      premises:
+        - {context: resistance, param: profile, op: "==", value: mrsa}
+        - {context: toxicity, param: avoid_nephrotoxins, op: "==", value: true}
+        - {context: labs, param: ck_elevated, op: "==", value: true}
+      conclusions: [{context: therapy, param: regimen, value: linezolid_iv}]
+
+hypotheses:
+  name: 10-Hypothesis Hospital ICU/ED Differential KB (fictional)
+  version: 0.3.0
+
+  findings:
+    # raw findings
+    suspected_infection: {name: "Suspected infection source", import_level: 4, cost: 1}
+    serum_ketones_positive: {name: "Positive serum beta-hydroxybutyrate", import_level: 5, cost: 3}
+    polyuria_polydipsia: {name: "Polyuria / polydipsia", import_level: 3, cost: 1}
+    d_dimer_elevated: {name: "Markedly elevated D-dimer", import_level: 4, cost: 3}
+    ascites: {name: "Ascites", import_level: 5, cost: 2}
+    jaundice: {name: "Jaundice", import_level: 4, cost: 2}
+    asterixis: {name: "Asterixis / encephalopathy", import_level: 5, cost: 2, implies: [altered_mental_status]}
+    oliguria: {name: "Oliguria (<0.5 mL/kg/hr)", import_level: 3, cost: 1}
+    acute_dyspnea: {name: "Acute dyspnea", import_level: 3, cost: 1}
+    pleuritic_chest_pain: {name: "Pleuritic chest pain", import_level: 3, cost: 1}
+    unilateral_leg_swelling: {name: "Unilateral leg swelling / DVT signs", import_level: 5, cost: 1}
+    ctpa_filling_defect: {name: "CTPA pulmonary arterial filling defect", import_level: 5, cost: 4, requires: [acute_dyspnea]}
+    rv_strain_echo: {name: "Bedside echo RV dilation / McConnell sign", import_level: 5, cost: 2}
+    jvd_pulm_rales: {name: "Elevated JVD + bilateral pulmonary rales", import_level: 5, cost: 1}
+    low_ef_echo: {name: "Bedside echo severely reduced LVEF (<30%)", import_level: 5, cost: 2}
+    cold_extremities: {name: "Cold mottled extremities / narrow pulse pressure", import_level: 4, cost: 1}
+    toxic_ingestion_hx: {name: "Suspected toxic alcohol ingestion", import_level: 5, cost: 1, predisposing: true}
+    visual_blurring_snowfield: {name: "Visual blurring / snowfield scotoma", import_level: 5, cost: 1}
+    urine_oxalate_crystals: {name: "Urinary calcium oxalate crystals", import_level: 5, cost: 3, requires: [high_anion_gap]}
+    schistocytes_smear: {name: "Peripheral smear schistocytes (>1%/HPF)", import_level: 5, cost: 3, requires: [thrombocytopenia]}
+    normal_coags_pt_ptt: {name: "Normal PT/INR and fibrinogen (excludes DIC)", import_level: 5, cost: 3}
+    adamts13_low: {name: "ADAMTS13 activity < 10%", import_level: 5, cost: 5, requires: [thrombocytopenia]}
+    muddy_brown_casts: {name: "Urinalysis muddy brown granular casts", import_level: 5, cost: 3, requires: [kdigo_cr_delta]}
+    nephrotoxin_exposure: {name: "Recent contrast / nephrotoxin exposure", import_level: 4, cost: 1, predisposing: true}
+    altered_mental_status: {name: "Altered mental status / delirium", import_level: 4, cost: 1}
+    # derived findings
+    fever: {import_level: 3, cost: 2, derived_only: true}
+    tachycardia: {import_level: 2, cost: 2, derived_only: true}
+    tachypnea: {import_level: 3, cost: 2, derived_only: true}
+    leukocytosis: {import_level: 3, cost: 3, derived_only: true}
+    sirs_present: {import_level: 4, cost: 3, derived_only: true}
+    sepsis_syndrome: {import_level: 5, cost: 3, derived_only: true}
+    hypotension_map: {import_level: 5, cost: 2, derived_only: true, evidence_group: hemodynamic_shock}
+    elevated_shock_index: {import_level: 4, cost: 2, derived_only: true, evidence_group: hemodynamic_shock}
+    hyperlactatemia: {import_level: 5, cost: 3, derived_only: true}
+    septic_shock_state: {import_level: 5, cost: 3, derived_only: true}
+    thrombocytopenia: {import_level: 4, cost: 3, derived_only: true}
+    coagulopathy_inr: {import_level: 4, cost: 3, derived_only: true, excludes: [normal_coags_pt_ptt]}
+    overt_septic_dic: {import_level: 5, cost: 3, derived_only: true}
+    hyperglycemia: {import_level: 4, cost: 3, derived_only: true}
+    high_anion_gap: {import_level: 5, cost: 3, derived_only: true}
+    pure_hagma: {import_level: 5, cost: 3, derived_only: true, excludes: [mixed_hagma_nagma, hagma_plus_met_alkalosis]}
+    mixed_hagma_nagma: {import_level: 5, cost: 3, derived_only: true, excludes: [hagma_plus_met_alkalosis]}
+    hagma_plus_met_alkalosis: {import_level: 5, cost: 3, derived_only: true}
+    concomitant_respiratory_acidosis: {import_level: 5, cost: 3, derived_only: true}
+    elevated_osmolar_gap: {import_level: 5, cost: 3, derived_only: true}
+    kdigo_cr_delta: {import_level: 5, cost: 3, derived_only: true, evidence_group: kdigo_creatinine}
+    kdigo_cr_ratio: {import_level: 5, cost: 3, derived_only: true, evidence_group: kdigo_creatinine}
+    prerenal_fena: {import_level: 5, cost: 3, derived_only: true, excludes: [intrinsic_fena]}
+    intrinsic_fena: {import_level: 5, cost: 3, derived_only: true}
+    hemolysis_labs: {import_level: 5, cost: 3, derived_only: true}
+
+  computed_metrics:
+    # acid-base & osmolar gap
+    - id: anion_gap
+      kind: linear
+      terms: [{var: serum_sodium, coef: 1.0}, {var: serum_chloride, coef: -1.0}, {var: serum_bicarbonate, coef: -1.0}]
+    - id: delta_gap
+      kind: linear
+      offset: -12.0
+      terms: [{var: anion_gap, coef: 1.0}]
+    - id: bicarb_deficit
+      kind: linear
+      offset: 24.0
+      terms: [{var: serum_bicarbonate, coef: -1.0}]
+    - id: delta_ratio
+      kind: ratio
+      numerator: delta_gap
+      denominator: bicarb_deficit
+    - id: winters_pco2_high
+      kind: linear
+      offset: 10.0
+      terms: [{var: serum_bicarbonate, coef: 1.5}]
+    - id: winters_pco2_excess
+      kind: linear
+      terms: [{var: pco2, coef: 1.0}, {var: winters_pco2_high, coef: -1.0}]
+    - id: calc_osm
+      kind: linear
+      terms: [{var: serum_sodium, coef: 2.0}, {var: serum_glucose, coef: 0.05555555555555555}, {var: bun, coef: 0.35714285714285715}]
+    - id: osmolar_gap
+      kind: linear
+      terms: [{var: measured_osm, coef: 1.0}, {var: calc_osm, coef: -1.0}]
+    # hemodynamics & kdigo
+    - id: map_mmhg
+      kind: linear
+      terms: [{var: systolic_bp, coef: 0.3333333333333333}, {var: diastolic_bp, coef: 0.6666666666666666}]
+    - id: shock_index
+      kind: ratio
+      numerator: heart_rate
+      denominator: systolic_bp
+    - id: creatinine_delta_48h
+      kind: linear
+      terms: [{var: serum_creatinine, coef: 1.0}, {var: baseline_creatinine, coef: -1.0}]
+    - id: creatinine_ratio
+      kind: ratio
+      numerator: serum_creatinine
+      denominator: baseline_creatinine
+
+  hypotheses:
+    septic_shock_dic:
+      name: Septic Shock with Overt DIC
+      category: critical_care
+      critical: true
+      profile:
+        - {finding_id: septic_shock_state, evoking: 5, frequency: 5}
+        - {finding_id: overt_septic_dic, evoking: 5, frequency: 4}
+        - {finding_id: sepsis_syndrome, evoking: 4, frequency: 5}
+        - {finding_id: sirs_present, evoking: 3, frequency: 5}
+        - {finding_id: suspected_infection, evoking: 4, frequency: 5}
+        - {finding_id: hypotension_map, evoking: 4, frequency: 5}
+        - {finding_id: elevated_shock_index, evoking: 3, frequency: 4}
+        - {finding_id: hyperlactatemia, evoking: 4, frequency: 5}
+        - {finding_id: thrombocytopenia, evoking: 3, frequency: 4}
+        - {finding_id: coagulopathy_inr, evoking: 4, frequency: 4}
+        - {finding_id: d_dimer_elevated, evoking: 4, frequency: 4}
+        - {finding_id: fever, evoking: 2, frequency: 4}
+        - {finding_id: tachycardia, evoking: 2, frequency: 4}
+        - {finding_id: tachypnea, evoking: 2, frequency: 4}
+        - {finding_id: leukocytosis, evoking: 2, frequency: 4}
+        - {finding_id: altered_mental_status, evoking: 2, frequency: 4}
+      links:
+        - {target_id: prerenal_aki, kind: causes, bonus: 20.0}
+        - {target_id: intrinsic_atn, kind: causes, bonus: 12.0}
+
+    diabetic_ketoacidosis:
+      name: Diabetic Ketoacidosis (DKA)
+      category: endocrine
+      critical: true
+      profile:
+        - {finding_id: serum_ketones_positive, evoking: 5, frequency: 5}
+        - {finding_id: hyperglycemia, evoking: 5, frequency: 5}
+        - {finding_id: high_anion_gap, evoking: 5, frequency: 5}
+        - {finding_id: pure_hagma, evoking: 4, frequency: 4}
+        - {finding_id: polyuria_polydipsia, evoking: 4, frequency: 4}
+        - {finding_id: tachypnea, evoking: 2, frequency: 4}
+        - {finding_id: tachycardia, evoking: 2, frequency: 4}
+      links:
+        - {target_id: prerenal_aki, kind: predisposes, bonus: 15.0}
+
+    lactic_acidosis:
+      name: Primary Lactic Acidosis (Non-DKA)
+      category: critical_care
+      critical: true
+      profile:
+        - {finding_id: hyperlactatemia, evoking: 5, frequency: 5}
+        - {finding_id: high_anion_gap, evoking: 4, frequency: 5}
+        - {finding_id: hypotension_map, evoking: 3, frequency: 4}
+        - {finding_id: tachycardia, evoking: 2, frequency: 4}
+        - {finding_id: tachypnea, evoking: 2, frequency: 4}
+      links: []
+
+    toxic_alcohol:
+      name: Toxic Alcohol Ingestion (Methanol / Ethylene Glycol)
+      category: toxicology
+      critical: true
+      profile:
+        - {finding_id: elevated_osmolar_gap, evoking: 5, frequency: 5}
+        - {finding_id: high_anion_gap, evoking: 5, frequency: 5}
+        - {finding_id: toxic_ingestion_hx, evoking: 5, frequency: 4}
+        - {finding_id: visual_blurring_snowfield, evoking: 5, frequency: 3}
+        - {finding_id: urine_oxalate_crystals, evoking: 5, frequency: 3}
+        - {finding_id: altered_mental_status, evoking: 3, frequency: 4}
+      links:
+        - {target_id: intrinsic_atn, kind: causes, bonus: 15.0}
+
+    massive_pe:
+      name: Massive Pulmonary Embolism
+      category: pulmonary
+      critical: true
+      profile:
+        - {finding_id: ctpa_filling_defect, evoking: 5, frequency: 5}
+        - {finding_id: rv_strain_echo, evoking: 5, frequency: 5}
+        - {finding_id: unilateral_leg_swelling, evoking: 4, frequency: 4}
+        - {finding_id: acute_dyspnea, evoking: 4, frequency: 5}
+        - {finding_id: pleuritic_chest_pain, evoking: 3, frequency: 4}
+        - {finding_id: d_dimer_elevated, evoking: 3, frequency: 5}
+        - {finding_id: hypotension_map, evoking: 3, frequency: 4}
+        - {finding_id: tachycardia, evoking: 2, frequency: 5}
+        - {finding_id: tachypnea, evoking: 2, frequency: 5}
+      links: []
+
+    cardiogenic_shock:
+      name: Cardiogenic Shock / Acute Decompensated HF
+      category: cardiology
+      critical: true
+      profile:
+        - {finding_id: low_ef_echo, evoking: 5, frequency: 5}
+        - {finding_id: jvd_pulm_rales, evoking: 5, frequency: 5}
+        - {finding_id: cold_extremities, evoking: 4, frequency: 5}
+        - {finding_id: acute_dyspnea, evoking: 3, frequency: 5}
+        - {finding_id: hypotension_map, evoking: 4, frequency: 5}
+        - {finding_id: hyperlactatemia, evoking: 3, frequency: 4}
+        - {finding_id: tachycardia, evoking: 2, frequency: 4}
+        - {finding_id: oliguria, evoking: 3, frequency: 4}
+      links:
+        - {target_id: prerenal_aki, kind: causes, bonus: 18.0}
+
+    decompensated_cirrhosis:
+      name: Decompensated Cirrhosis with Hepatic Encephalopathy
+      category: hepatology
+      critical: true
+      profile:
+        - {finding_id: ascites, evoking: 5, frequency: 5}
+        - {finding_id: jaundice, evoking: 5, frequency: 5}
+        - {finding_id: asterixis, evoking: 5, frequency: 4}
+        - {finding_id: altered_mental_status, evoking: 3, frequency: 4}
+        - {finding_id: coagulopathy_inr, evoking: 3, frequency: 4}
+        - {finding_id: thrombocytopenia, evoking: 2, frequency: 4}
+      links:
+        - {target_id: septic_shock_dic, kind: predisposes, bonus: 12.0}
+        - {target_id: prerenal_aki, kind: predisposes, bonus: 10.0}
+
+    ttp_hus:
+      name: Thrombotic Thrombocytopenic Purpura (TTP)
+      category: hematology
+      critical: true
+      profile:
+        - {finding_id: schistocytes_smear, evoking: 5, frequency: 5}
+        - {finding_id: hemolysis_labs, evoking: 5, frequency: 5}
+        - {finding_id: normal_coags_pt_ptt, evoking: 5, frequency: 5}
+        - {finding_id: adamts13_low, evoking: 5, frequency: 5}
+        - {finding_id: thrombocytopenia, evoking: 4, frequency: 5}
+        - {finding_id: altered_mental_status, evoking: 3, frequency: 4}
+        - {finding_id: fever, evoking: 2, frequency: 3}
+        - {finding_id: kdigo_cr_delta, evoking: 2, frequency: 4}
+      links: []
+
+    prerenal_aki:
+      name: KDIGO Prerenal / Hypoperfusion AKI
+      category: nephrology
+      critical: false
+      profile:
+        - {finding_id: kdigo_cr_delta, evoking: 4, frequency: 5}
+        - {finding_id: kdigo_cr_ratio, evoking: 4, frequency: 5}
+        - {finding_id: prerenal_fena, evoking: 5, frequency: 5}
+        - {finding_id: oliguria, evoking: 3, frequency: 4}
+      links: []
+
+    intrinsic_atn:
+      name: Intrinsic Renal AKI (Acute Tubular Necrosis)
+      category: nephrology
+      critical: false
+      profile:
+        - {finding_id: muddy_brown_casts, evoking: 5, frequency: 5}
+        - {finding_id: intrinsic_fena, evoking: 5, frequency: 5}
+        - {finding_id: nephrotoxin_exposure, evoking: 4, frequency: 4}
+        - {finding_id: kdigo_cr_delta, evoking: 4, frequency: 5}
+        - {finding_id: kdigo_cr_ratio, evoking: 4, frequency: 5}
+        - {finding_id: oliguria, evoking: 3, frequency: 4}
+      links: []
+
+  rules:
+    # abstractions
+    - {id: R_FEVER, conditions: [{finding_id: temperature_c, op: gt, value: 38.0}], derive_finding: fever, cf: 1.0}
+    - {id: R_TACHY, conditions: [{finding_id: heart_rate, op: gt, value: 90.0}], derive_finding: tachycardia, cf: 1.0}
+    - {id: R_TACHYPNEA, conditions: [{finding_id: resp_rate, op: gt, value: 20.0}], derive_finding: tachypnea, cf: 1.0}
+    - {id: R_WBC, conditions: [{finding_id: wbc_k, op: gt, value: 12.0}], derive_finding: leukocytosis, cf: 1.0}
+    - {id: R_MAP, conditions: [{finding_id: map_mmhg, op: lt, value: 65.0}], derive_finding: hypotension_map, cf: 1.0}
+    - {id: R_SI, conditions: [{finding_id: shock_index, op: gte, value: 1.0}], derive_finding: elevated_shock_index, cf: 1.0}
+    - {id: R_LACT, conditions: [{finding_id: lactate, op: gte, value: 2.0}], derive_finding: hyperlactatemia, cf: 1.0}
+    - {id: R_PLT, conditions: [{finding_id: platelets_k, op: lt, value: 100.0}], derive_finding: thrombocytopenia, cf: 1.0}
+    - {id: R_INR, conditions: [{finding_id: inr, op: gte, value: 1.8}], derive_finding: coagulopathy_inr, cf: 1.0}
+    - {id: R_GLU, conditions: [{finding_id: serum_glucose, op: gte, value: 250.0}], derive_finding: hyperglycemia, cf: 1.0}
+    - {id: R_AG, conditions: [{finding_id: anion_gap, op: gt, value: 12.0}], derive_finding: high_anion_gap, cf: 1.0}
+    - {id: R_OSMGAP, conditions: [{finding_id: osmolar_gap, op: gt, value: 10.0}], derive_finding: elevated_osmolar_gap, cf: 1.0}
+    - {id: R_HEMOL, conditions: [{finding_id: ldh, op: gt, value: 400.0}, {finding_id: haptoglobin, op: lt, value: 20.0}], derive_finding: hemolysis_labs, cf: 1.0}
+    # acid-base & winter's
+    - {id: R_PURE_HAGMA, conditions: [{finding_id: high_anion_gap, op: present}, {finding_id: delta_ratio, op: gte, value: 1.0}, {finding_id: delta_ratio, op: lte, value: 2.0}], derive_finding: pure_hagma, cf: 1.0}
+    - {id: R_MIXED_NAGMA, conditions: [{finding_id: high_anion_gap, op: present}, {finding_id: delta_ratio, op: lt, value: 0.8}], derive_finding: mixed_hagma_nagma, cf: 1.0}
+    - {id: R_HAGMA_ALK, conditions: [{finding_id: high_anion_gap, op: present}, {finding_id: delta_ratio, op: gt, value: 2.0}], derive_finding: hagma_plus_met_alkalosis, cf: 1.0}
+    - {id: R_WINTERS_RESP_ACID, conditions: [{finding_id: high_anion_gap, op: present}, {finding_id: winters_pco2_excess, op: gt, value: 0.0}], derive_finding: concomitant_respiratory_acidosis, cf: 1.0}
+    # kdigo & fena
+    - {id: R_KDIGO_DELTA, conditions: [{finding_id: creatinine_delta_48h, op: gte, value: 0.3}], derive_finding: kdigo_cr_delta, cf: 1.0}
+    - {id: R_KDIGO_RATIO, conditions: [{finding_id: creatinine_ratio, op: gte, value: 1.5}], derive_finding: kdigo_cr_ratio, cf: 1.0}
+    - {id: R_FENA_PRE, conditions: [{finding_id: calc_fena_score, op: lt, value: 1.0}], derive_finding: prerenal_fena, cf: 1.0}
+    - {id: R_FENA_ATN, conditions: [{finding_id: calc_fena_score, op: gt, value: 2.0}], derive_finding: intrinsic_fena, cf: 1.0}
+    # sepsis & dic
+    - {id: R_SIRS, min_match: 2, conditions: [{finding_id: fever, op: present}, {finding_id: tachycardia, op: present}, {finding_id: tachypnea, op: present}, {finding_id: leukocytosis, op: present}], derive_finding: sirs_present, cf: 0.95}
+    - {id: R_SEPSIS, conditions: [{finding_id: sirs_present, op: present}, {finding_id: suspected_infection, op: present}], derive_finding: sepsis_syndrome, cf: 0.96}
+    - {id: R_SHOCK_MAP, evidence_group: hemodynamic_shock, conditions: [{finding_id: sepsis_syndrome, op: present}, {finding_id: hypotension_map, op: present}, {finding_id: hyperlactatemia, op: present}], derive_finding: septic_shock_state, cf: 0.96}
+    - {id: R_SHOCK_SI, evidence_group: hemodynamic_shock, conditions: [{finding_id: sepsis_syndrome, op: present}, {finding_id: elevated_shock_index, op: present}, {finding_id: hyperlactatemia, op: present}], derive_finding: septic_shock_state, cf: 0.90}
+    - {id: R_DIC, conditions: [{finding_id: septic_shock_state, op: present}, {finding_id: thrombocytopenia, op: present}, {finding_id: coagulopathy_inr, op: present}, {finding_id: d_dimer_elevated, op: present}], derive_finding: overt_septic_dic, cf: 0.95}
+    # hypotheses
+    - {id: DX_SEPSIS_SHOCK, evidence_group: sepsis_shock_dx, conditions: [{finding_id: septic_shock_state, op: present}], target_hypothesis_id: septic_shock_dic, cf: 0.90}
+    - {id: DX_SEPSIS_DIC, evidence_group: sepsis_shock_dx, conditions: [{finding_id: septic_shock_state, op: present}, {finding_id: overt_septic_dic, op: present}], target_hypothesis_id: septic_shock_dic, cf: 0.95}
+    - {id: DX_DKA, conditions: [{finding_id: hyperglycemia, op: present}, {finding_id: high_anion_gap, op: present}, {finding_id: serum_ketones_positive, op: present}], target_hypothesis_id: diabetic_ketoacidosis, cf: 0.94}
+    - {id: DX_LACTIC, conditions: [{finding_id: high_anion_gap, op: present}, {finding_id: hyperlactatemia, op: present}, {finding_id: serum_ketones_positive, op: absent}], target_hypothesis_id: lactic_acidosis, cf: 0.88}
+    - {id: DX_TOX_ALC, conditions: [{finding_id: high_anion_gap, op: present}, {finding_id: elevated_osmolar_gap, op: present}, {finding_id: serum_ketones_positive, op: absent}], target_hypothesis_id: toxic_alcohol, cf: 0.92}
+    - {id: DX_PE, conditions: [{finding_id: ctpa_filling_defect, op: present}, {finding_id: hypotension_map, op: present}], target_hypothesis_id: massive_pe, cf: 0.97}
+    - {id: DX_CARDIO, conditions: [{finding_id: low_ef_echo, op: present}, {finding_id: jvd_pulm_rales, op: present}, {finding_id: hypotension_map, op: present}], target_hypothesis_id: cardiogenic_shock, cf: 0.95}
+    - {id: DX_CIRR, conditions: [{finding_id: ascites, op: present}, {finding_id: jaundice, op: present}, {finding_id: asterixis, op: present}], target_hypothesis_id: decompensated_cirrhosis, cf: 0.92}
+    - {id: DX_TTP, conditions: [{finding_id: schistocytes_smear, op: present}, {finding_id: hemolysis_labs, op: present}, {finding_id: thrombocytopenia, op: present}, {finding_id: normal_coags_pt_ptt, op: present}], target_hypothesis_id: ttp_hus, cf: 0.94}
+    - {id: DX_TTP_EX_DIC, conditions: [{finding_id: coagulopathy_inr, op: present}], target_hypothesis_id: ttp_hus, cf: -0.60}
+    - {id: DX_AKI_PRE, min_match: 3, conditions: [{finding_id: kdigo_cr_delta, op: present}, {finding_id: kdigo_cr_ratio, op: present}, {finding_id: prerenal_fena, op: present}, {finding_id: muddy_brown_casts, op: absent}], target_hypothesis_id: prerenal_aki, cf: 0.90}
+    - {id: DX_ATN, conditions: [{finding_id: kdigo_cr_delta, op: present}, {finding_id: muddy_brown_casts, op: present}, {finding_id: intrinsic_fena, op: present}], target_hypothesis_id: intrinsic_atn, cf: 0.93}
+
+reactive:
+  binds:
+    - {name: dka_insulin_u_hr, op: linear, terms: [{var: weight_kg, coef: 0.1}]}
+    - {name: sepsis_bolus_ml, op: linear, terms: [{var: weight_kg, coef: 30.0}]}
+    - {name: shock_index, op: div, left: heart_rate, right: systolic_bp}
+    - {name: winters_high, op: linear, offset: 10.0, terms: [{var: serum_bicarbonate, coef: 1.5}]}
+    - {name: winters_excess, op: sub, left: pco2, right: winters_high}
+
+  rules:
+    # dka potassium gate
+    - id: SAF_DKA_HOLD_INSULIN_LOW_K
+      salience: 35
+      conditions:
+        - {key: "hypothesis:diabetic_ketoacidosis", op: present}
+        - {key: potassium, op: lt, value: 3.3}
+      assert_facts: ["gate:dka_insulin_held_hypokalemia"]
+      alerts: ["hypokalemia_hold_dka_insulin"]
+      outputs:
+        - {name: iv_kcl_repletion, value: "40", unit: "mEq/hr"}
+
+    - id: SAF_DKA_RELEASE_INSULIN
+      salience: 25
+      conditions:
+        - {key: "hypothesis:diabetic_ketoacidosis", op: present}
+        - {key: potassium, op: gte, value: 3.3}
+      assert_facts: ["order:dka_insulin_active"]
+      outputs:
+        - {name: dka_insulin_infusion, from_bind: dka_insulin_u_hr, unit: "units/hr"}
+
+    # respiratory fatigue gate
+    - id: SAF_RESP_FATIGUE
+      salience: 40
+      conditions:
+        - {key: serum_bicarbonate, op: lt, value: 15.0}
+        - {key: winters_excess, op: gt, value: 2.0}
+      alerts: ["impending_respiratory_fatigue_prepare_airway"]
+      outputs:
+        - {name: airway_standby, value: "abg_q1h_and_icu_airway_cart", unit: ""}
+
+    # sepsis bundle & fluid gate
+    - id: SAF_SEPSIS_BUNDLE_NCC
+      salience: 20
+      conditions:
+        - {key: "hypothesis:septic_shock_dic", op: present}
+        - {op: ncc, keys: [blood_cultures_drawn, broad_abx_ordered]}
+      alerts: ["sepsis_1hr_bundle_incomplete"]
+
+    - id: SAF_SEPSIS_FLUID_BOLUS
+      salience: 15
+      conditions:
+        - {key: "hypothesis:septic_shock_dic", op: present}
+        - {key: pulmonary_edema, op: not_present}
+        - {key: "hypothesis:cardiogenic_shock", op: not_present}
+      outputs:
+        - {name: sepsis_crystalloid_bolus, from_bind: sepsis_bolus_ml, unit: "mL"}
+
+    - id: SAF_SEPSIS_PRESSOR_SWITCH
+      salience: 30
+      conditions:
+        - {key: "hypothesis:septic_shock_dic", op: present}
+        - {key: pulmonary_edema, op: present}
+      alerts: ["fluid_overload_switch_to_vasopressors"]
+      outputs:
+        - {name: vasopressor_first_line, value: "norepinephrine_titrate_map_65", unit: ""}
+
+    # vte bleeding gate
+    - id: SAF_BLEED_CONTRA
+      salience: 35
+      any_conditions:
+        - {key: active_gi_bleed, op: present}
+        - {key: platelets_k, op: lt, value: 50.0}
+      assert_facts: ["contraindication:anticoag"]
+
+    - id: SAF_VTE_PHARM
+      salience: 10
+      conditions:
+        - {key: "hypothesis:septic_shock_dic", op: present}
+        - {key: "contraindication:anticoag", op: not_present}
+      outputs:
+        - {name: vte_prophylaxis, value: "enoxaparin_or_ufh", unit: ""}
+
+    - id: SAF_VTE_MECH
+      salience: 10
+      conditions:
+        - {key: "hypothesis:septic_shock_dic", op: present}
+        - {key: "contraindication:anticoag", op: present}
+      alerts: ["anticoagulation_contraindicated"]
+      outputs:
+        - {name: vte_prophylaxis, value: "mechanical_ipc_only", unit: ""}
+
+    # massive pe anticoagulation gate
+    - id: SAF_PE_ANTICOAG
+      salience: 25
+      conditions:
+        - {key: "hypothesis:massive_pe", op: present}
+        - {key: "contraindication:anticoag", op: not_present}
+      outputs:
+        - {name: pe_therapy, value: "iv_ufh_and_pert_thrombolysis_eval", unit: ""}
+
+    - id: SAF_PE_BLEED_HOLD
+      salience: 30
+      conditions:
+        - {key: "hypothesis:massive_pe", op: present}
+        - {key: "contraindication:anticoag", op: present}
+      alerts: ["massive_pe_anticoagulation_contraindicated"]
+      outputs:
+        - {name: pe_therapy, value: "hold_anticoag_urgent_ir_thrombectomy", unit: ""}
+
+    # cardiogenic shock fluid-restriction gate
+    - id: SAF_CARDIO_SHOCK
+      salience: 30
+      conditions:
+        - {key: "hypothesis:cardiogenic_shock", op: present}
+      alerts: ["cardiogenic_shock_avoid_fluid_bolus"]
+      outputs:
+        - {name: hemodynamic_support, value: "norepinephrine_plus_inotrope_and_diuresis", unit: ""}

@@ -1,0 +1,338 @@
+name: Bacteremia & Empiric Antimicrobial Consultation KB (contrived)
+version: 0.1.0
+
+contexts:
+  - name: patient
+    initial_data: []
+    goals: []
+  - name: culture
+    initial_data: []
+    goals: []
+  - name: organism
+    initial_data: []
+    goals: [identity]
+  - name: therapy
+    initial_data: []
+    goals: [regimen]
+
+parameters:
+  - context: patient
+    name: age
+    kind: int
+    ask_first: true
+    question: What is the patient age (years)?
+  - context: patient
+    name: immunosuppressed
+    kind: bool
+    ask_first: true
+    question: Is the patient immunosuppressed or neutropenic?
+  - context: patient
+    name: icu_stay
+    kind: bool
+    ask_first: true
+    question: Is the patient currently in the ICU?
+  - context: patient
+    name: indwelling_catheter
+    kind: bool
+    ask_first: true
+    question: Does the patient have an indwelling central venous catheter?
+  - context: patient
+    name: penicillin_allergy
+    kind: bool
+    ask_first: true
+    question: Does the patient have a penicillin allergy?
+  - context: patient
+    name: vancomycin_allergy
+    kind: bool
+    ask_first: true
+    question: Does the patient have a vancomycin allergy?
+  - context: patient
+    name: metronidazole_contraindicated
+    kind: bool
+    ask_first: true
+    question: Is metronidazole contraindicated?
+  - context: patient
+    name: compromised_host
+    kind: bool
+    ask_first: false
+  - context: culture
+    name: site
+    kind: string
+    ask_first: true
+    valid: [blood, respiratory, urine, csf]
+    question: From which site was the culture obtained?
+  - context: culture
+    name: source
+    kind: string
+    ask_first: true
+    valid:
+      - intra_abdominal
+      - ventilator_pneumonia
+      - community_pneumonia
+      - urinary
+      - biliary
+      - line_associated
+      - skin_soft_tissue
+      - meningeal
+      - unknown
+    question: What is the suspected clinical source / portal of entry?
+  - context: organism
+    name: gram
+    kind: string
+    ask_first: true
+    valid: [neg, pos]
+    question: What is the Gram stain of the organism (neg / pos)?
+  - context: organism
+    name: morphology
+    kind: string
+    ask_first: true
+    valid: [rod, coccus]
+    question: What is the morphology of the organism (rod / coccus)?
+  - context: organism
+    name: aerobicity
+    kind: string
+    ask_first: true
+    valid: [aerobic, anaerobic]
+    question: What is the aerobicity of the organism (aerobic / anaerobic)?
+  - context: organism
+    name: growth_conformation
+    kind: string
+    ask_first: true
+    valid: [none, clumps, chains, pairs]
+    question: What is the growth conformation (clumps / chains / pairs / none)?
+  - context: organism
+    name: identity
+    kind: string
+    ask_first: false
+  - context: therapy
+    name: regimen
+    kind: string
+    ask_first: false
+
+rules:
+  # host compromise
+  - id: ABX-010_host_age
+    name: Advanced age (>= 65) contributes to compromised host
+    cf: 0.55
+    premises:
+      - {context: patient, param: age, op: ">=", value: 65}
+    conclusions:
+      - {context: patient, param: compromised_host, value: true}
+
+  - id: ABX-011_host_immuno
+    name: Immunosuppression strongly indicates compromised host
+    cf: 0.85
+    premises:
+      - {context: patient, param: immunosuppressed, op: "==", value: true}
+    conclusions:
+      - {context: patient, param: compromised_host, value: true}
+
+  # organism identity
+  - id: ABX-052_bacteroides_base
+    name: Anaerobic Gram-negative rod -> Bacteroides
+    cf: 0.40
+    premises:
+      - {context: organism, param: gram, op: "==", value: neg}
+      - {context: organism, param: morphology, op: "==", value: rod}
+      - {context: organism, param: aerobicity, op: "==", value: anaerobic}
+    conclusions:
+      - {context: organism, param: identity, value: bacteroides}
+
+  - id: ABX-073_bacteroides_abdom
+    name: Intra-abdominal anaerobic GNR -> Bacteroides
+    cf: 0.80
+    premises:
+      - {context: organism, param: gram, op: "==", value: neg}
+      - {context: organism, param: morphology, op: "==", value: rod}
+      - {context: organism, param: aerobicity, op: "==", value: anaerobic}
+      - {context: culture, param: source, op: "==", value: intra_abdominal}
+    conclusions:
+      - {context: organism, param: identity, value: bacteroides}
+
+  - id: ABX-075_pseudo_host
+    name: Compromised host aerobic GNR -> Pseudomonas
+    cf: 0.65
+    premises:
+      - {context: organism, param: gram, op: "==", value: neg}
+      - {context: organism, param: morphology, op: "==", value: rod}
+      - {context: organism, param: aerobicity, op: "==", value: aerobic}
+      - {context: patient, param: compromised_host, op: "==", value: true}
+    conclusions:
+      - {context: organism, param: identity, value: pseudomonas}
+
+  - id: ABX-076_pseudo_icu
+    name: ICU aerobic GNR -> Pseudomonas
+    cf: 0.60
+    premises:
+      - {context: organism, param: gram, op: "==", value: neg}
+      - {context: organism, param: morphology, op: "==", value: rod}
+      - {context: organism, param: aerobicity, op: "==", value: aerobic}
+      - {context: patient, param: icu_stay, op: "==", value: true}
+    conclusions:
+      - {context: organism, param: identity, value: pseudomonas}
+
+  - id: ABX-077_pseudo_vap
+    name: Ventilator pneumonia aerobic GNR -> Pseudomonas
+    cf: 0.45
+    premises:
+      - {context: organism, param: gram, op: "==", value: neg}
+      - {context: organism, param: morphology, op: "==", value: rod}
+      - {context: organism, param: aerobicity, op: "==", value: aerobic}
+      - {context: culture, param: source, op: "==", value: ventilator_pneumonia}
+    conclusions:
+      - {context: organism, param: identity, value: pseudomonas}
+
+  - id: ABX-085_entero_urinary_biliary
+    name: Urinary/biliary aerobic GNR -> Enterobacteriaceae
+    cf: 0.72
+    premises:
+      - {context: organism, param: gram, op: "==", value: neg}
+      - {context: organism, param: morphology, op: "==", value: rod}
+      - {context: organism, param: aerobicity, op: "==", value: aerobic}
+      - {context: culture, param: source, op: in, values: [urinary, biliary]}
+    conclusions:
+      - {context: organism, param: identity, value: enterobacteriaceae}
+
+  - id: ABX-086_entero_community
+    name: Non-ICU immunocompetent aerobic GNR -> Enterobacteriaceae
+    cf: 0.50
+    premises:
+      - {context: organism, param: gram, op: "==", value: neg}
+      - {context: organism, param: morphology, op: "==", value: rod}
+      - {context: organism, param: aerobicity, op: "==", value: aerobic}
+      - {context: patient, param: icu_stay, op: "==", value: false}
+      - {context: patient, param: immunosuppressed, op: "==", value: false}
+    conclusions:
+      - {context: organism, param: identity, value: enterobacteriaceae}
+
+  - id: ABX-071_staph_clumps
+    name: Gram-positive cocci in clumps -> Staphylococcus
+    cf: 0.70
+    premises:
+      - {context: organism, param: gram, op: "==", value: pos}
+      - {context: organism, param: morphology, op: "==", value: coccus}
+      - {context: organism, param: growth_conformation, op: "==", value: clumps}
+    conclusions:
+      - {context: organism, param: identity, value: staphylococcus}
+
+  - id: ABX-072_staph_catheter
+    name: Catheter/SSTI Gram-positive cocci in clumps -> Staphylococcus
+    cf: 0.60
+    premises:
+      - {context: organism, param: gram, op: "==", value: pos}
+      - {context: organism, param: morphology, op: "==", value: coccus}
+      - {context: organism, param: growth_conformation, op: "==", value: clumps}
+      - {context: culture, param: source, op: in, values: [line_associated, skin_soft_tissue]}
+    conclusions:
+      - {context: organism, param: identity, value: staphylococcus}
+
+  - id: ABX-080_strep_chains_pairs
+    name: Gram-positive cocci in chains/pairs -> Streptococcus
+    cf: 0.70
+    premises:
+      - {context: organism, param: gram, op: "==", value: pos}
+      - {context: organism, param: morphology, op: "==", value: coccus}
+      - {context: organism, param: growth_conformation, op: in, values: [chains, pairs]}
+    conclusions:
+      - {context: organism, param: identity, value: streptococcus}
+
+  - id: ABX-081_strep_pulm_meningeal
+    name: Community pneumonia/meningeal Gram-pos cocci -> Streptococcus
+    cf: 0.65
+    premises:
+      - {context: organism, param: gram, op: "==", value: pos}
+      - {context: organism, param: morphology, op: "==", value: coccus}
+      - {context: culture, param: source, op: in, values: [community_pneumonia, meningeal]}
+    conclusions:
+      - {context: organism, param: identity, value: streptococcus}
+
+  # allergy-aware empiric therapy
+  - id: ABX-101_tx_pseudo_piptazo
+    name: Pseudomonas without penicillin allergy -> piperacillin_tazobactam
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: pseudomonas}
+      - {context: patient, param: penicillin_allergy, op: "==", value: false}
+    conclusions:
+      - {context: therapy, param: regimen, value: piperacillin_tazobactam}
+
+  - id: ABX-102_tx_pseudo_aztreonam
+    name: Pseudomonas with penicillin allergy -> aztreonam
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: pseudomonas}
+      - {context: patient, param: penicillin_allergy, op: "==", value: true}
+    conclusions:
+      - {context: therapy, param: regimen, value: aztreonam}
+
+  - id: ABX-103_tx_bact_metro
+    name: Bacteroides without metronidazole contraindication -> metronidazole
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: bacteroides}
+      - {context: patient, param: metronidazole_contraindicated, op: "==", value: false}
+    conclusions:
+      - {context: therapy, param: regimen, value: metronidazole}
+
+  - id: ABX-104_tx_bact_meropenem
+    name: Bacteroides with metronidazole contraindication -> meropenem
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: bacteroides}
+      - {context: patient, param: metronidazole_contraindicated, op: "==", value: true}
+    conclusions:
+      - {context: therapy, param: regimen, value: meropenem}
+
+  - id: ABX-105_tx_staph_vanc
+    name: Staphylococcus without vancomycin allergy -> vancomycin
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: staphylococcus}
+      - {context: patient, param: vancomycin_allergy, op: "==", value: false}
+    conclusions:
+      - {context: therapy, param: regimen, value: vancomycin}
+
+  - id: ABX-106_tx_staph_dapto
+    name: Staphylococcus with vancomycin allergy -> daptomycin
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: staphylococcus}
+      - {context: patient, param: vancomycin_allergy, op: "==", value: true}
+    conclusions:
+      - {context: therapy, param: regimen, value: daptomycin}
+
+  - id: ABX-107_tx_strep_ceftriaxone
+    name: Streptococcus without penicillin allergy -> ceftriaxone
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: streptococcus}
+      - {context: patient, param: penicillin_allergy, op: "==", value: false}
+    conclusions:
+      - {context: therapy, param: regimen, value: ceftriaxone}
+
+  - id: ABX-108_tx_strep_levo
+    name: Streptococcus with penicillin allergy -> levofloxacin
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: streptococcus}
+      - {context: patient, param: penicillin_allergy, op: "==", value: true}
+    conclusions:
+      - {context: therapy, param: regimen, value: levofloxacin}
+
+  - id: ABX-109_tx_entero_ceftriaxone
+    name: Enterobacteriaceae without penicillin allergy -> ceftriaxone
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: enterobacteriaceae}
+      - {context: patient, param: penicillin_allergy, op: "==", value: false}
+    conclusions:
+      - {context: therapy, param: regimen, value: ceftriaxone}
+
+  - id: ABX-110_tx_entero_aztreonam
+    name: Enterobacteriaceae with penicillin allergy -> aztreonam
+    cf: 1.0
+    premises:
+      - {context: organism, param: identity, op: "==", value: enterobacteriaceae}
+      - {context: patient, param: penicillin_allergy, op: "==", value: true}
+    conclusions:
+      - {context: therapy, param: regimen, value: aztreonam}

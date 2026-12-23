@@ -1,0 +1,112 @@
+hypotheses:
+  name: Acid-Base & Renal Diagnostic KB
+  version: 0.1.0
+
+  findings:
+    high_anion_gap_acidosis: {name: High anion gap metabolic acidosis, category: lab, import_level: 5, cost: 3, derived_only: true}
+    normal_anion_gap_acidosis: {name: Normal anion gap metabolic acidosis, category: lab, import_level: 5, cost: 3, derived_only: true}
+    hyperglycemia: {name: "Severe hyperglycemia (>= 250 mg/dL)", category: lab, import_level: 4, cost: 3, derived_only: true}
+    serum_ketones_positive: {name: Positive serum ketones, category: lab, import_level: 5, cost: 3}
+    polyuria_polydipsia: {name: Polyuria and polydipsia, category: symptom, import_level: 3, cost: 1}
+    kussmaul_respirations: {name: Kussmaul respirations, category: sign, import_level: 4, cost: 2}
+    corrected_hyponatremia: {name: True corrected hyponatremia, category: lab, import_level: 3, cost: 3, derived_only: true}
+    hyperlactatemia: {name: "Hyperlactatemia (lactate >= 2.0)", category: lab, import_level: 5, cost: 3, derived_only: true}
+    hypotension: {name: Hypotension / hypoperfusion, category: sign, import_level: 4, cost: 2}
+    diarrhea: {name: Profuse diarrhea (GI bicarbonate loss), category: symptom, import_level: 4, cost: 1}
+    elevated_creatinine: {name: "Elevated serum creatinine (>= 1.5)", category: lab, import_level: 4, cost: 3, derived_only: true}
+    prerenal_fena: {name: "FENa < 1% (Prerenal)", category: lab, import_level: 5, cost: 3, derived_only: true}
+    intrinsic_renal_fena: {name: "FENa > 2% (Intrinsic Renal)", category: lab, import_level: 5, cost: 3, derived_only: true}
+    oliguria: {name: Oliguria, category: symptom, import_level: 3, cost: 1}
+    orthostatic_hypotension: {name: Orthostatic hypotension, category: sign, import_level: 4, cost: 2}
+    muddy_brown_casts: {name: Muddy brown granular casts, category: lab, import_level: 5, cost: 3}
+    nephrotoxin_exposure: {name: Nephrotoxin exposure, category: history, import_level: 3, cost: 1}
+    hydronephrosis_or_retention: {name: Hydronephrosis or urinary retention, category: imaging, import_level: 5, cost: 4}
+
+  hypotheses:
+    diabetic_ketoacidosis:
+      name: Diabetic Ketoacidosis (DKA)
+      category: endocrine
+      critical: true
+      profile:
+        - {finding_id: high_anion_gap_acidosis, evoking: 5, frequency: 5}
+        - {finding_id: hyperglycemia, evoking: 4, frequency: 5}
+        - {finding_id: serum_ketones_positive, evoking: 5, frequency: 5}
+        - {finding_id: polyuria_polydipsia, evoking: 3, frequency: 4}
+        - {finding_id: kussmaul_respirations, evoking: 4, frequency: 3}
+        - {finding_id: corrected_hyponatremia, evoking: 2, frequency: 2}
+      links:
+        - {target_id: prerenal_aki, kind: predisposes, bonus: 15.0}
+
+    lactic_acidosis:
+      name: Lactic Acidosis
+      category: metabolic
+      critical: true
+      profile:
+        - {finding_id: high_anion_gap_acidosis, evoking: 4, frequency: 5}
+        - {finding_id: hyperlactatemia, evoking: 5, frequency: 5}
+        - {finding_id: hypotension, evoking: 4, frequency: 4}
+      links:
+        - {target_id: prerenal_aki, kind: predisposes, bonus: 12.0}
+
+    normal_anion_gap_metabolic_acidosis:
+      name: Normal Anion Gap Metabolic Acidosis (NAGMA)
+      category: metabolic
+      profile:
+        - {finding_id: normal_anion_gap_acidosis, evoking: 5, frequency: 5}
+        - {finding_id: diarrhea, evoking: 5, frequency: 4}
+      links:
+        - {target_id: prerenal_aki, kind: predisposes, bonus: 10.0}
+
+    prerenal_aki:
+      name: Prerenal Acute Kidney Injury
+      category: nephrology
+      profile:
+        - {finding_id: elevated_creatinine, evoking: 3, frequency: 5}
+        - {finding_id: prerenal_fena, evoking: 5, frequency: 5}
+        - {finding_id: oliguria, evoking: 3, frequency: 4}
+        - {finding_id: orthostatic_hypotension, evoking: 4, frequency: 4}
+
+    intrinsic_renal_aki:
+      name: Intrinsic Renal AKI (ATN)
+      category: nephrology
+      profile:
+        - {finding_id: elevated_creatinine, evoking: 3, frequency: 5}
+        - {finding_id: intrinsic_renal_fena, evoking: 5, frequency: 5}
+        - {finding_id: muddy_brown_casts, evoking: 5, frequency: 4}
+        - {finding_id: nephrotoxin_exposure, evoking: 4, frequency: 4}
+        - {finding_id: oliguria, evoking: 2, frequency: 3}
+
+    postrenal_obstructive_aki:
+      name: Postrenal Obstructive AKI
+      category: nephrology
+      critical: true
+      profile:
+        - {finding_id: elevated_creatinine, evoking: 3, frequency: 5}
+        - {finding_id: hydronephrosis_or_retention, evoking: 5, frequency: 5}
+        - {finding_id: oliguria, evoking: 3, frequency: 4}
+
+  rules:
+    - {id: ABR-001_hagma, conditions: [{finding_id: calc_anion_gap_score, op: gt, value: 12.0}, {finding_id: bicarbonate, op: lt, value: 22.0}], derive_finding: high_anion_gap_acidosis, cf: 1.0}
+    - {id: ABR-002_nagma, conditions: [{finding_id: calc_anion_gap_score, op: lte, value: 12.0}, {finding_id: bicarbonate, op: lt, value: 20.0}], derive_finding: normal_anion_gap_acidosis, cf: 1.0}
+    - {id: ABR-003_glu, conditions: [{finding_id: glucose, op: gte, value: 250.0}], derive_finding: hyperglycemia, cf: 1.0}
+    - {id: ABR-004_hypona, conditions: [{finding_id: calc_sodium_correction_score, op: lt, value: 135.0}], derive_finding: corrected_hyponatremia, cf: 1.0}
+    - {id: ABR-005_lact, conditions: [{finding_id: lactate, op: gte, value: 2.0}], derive_finding: hyperlactatemia, cf: 1.0}
+    - {id: ABR-006_cr, conditions: [{finding_id: serum_creatinine, op: gte, value: 1.5}], derive_finding: elevated_creatinine, cf: 1.0}
+    - {id: ABR-007_fena_pre, conditions: [{finding_id: calc_fena_score, op: lt, value: 1.0}], derive_finding: prerenal_fena, cf: 1.0}
+    - {id: ABR-008_fena_int, conditions: [{finding_id: calc_fena_score, op: gt, value: 2.0}], derive_finding: intrinsic_renal_fena, cf: 1.0}
+    - {id: ABR-020_dka, conditions: [{finding_id: high_anion_gap_acidosis, op: present}, {finding_id: hyperglycemia, op: present}, {finding_id: serum_ketones_positive, op: present}], target_hypothesis_id: diabetic_ketoacidosis, cf: 0.92}
+    - {id: ABR-021_lactic, conditions: [{finding_id: high_anion_gap_acidosis, op: present}, {finding_id: hyperlactatemia, op: present}, {finding_id: serum_ketones_positive, op: absent}], target_hypothesis_id: lactic_acidosis, cf: 0.90}
+    - {id: ABR-022_nagma_confirm, conditions: [{finding_id: normal_anion_gap_acidosis, op: present}, {finding_id: diarrhea, op: present}], target_hypothesis_id: normal_anion_gap_metabolic_acidosis, cf: 0.85}
+    - {id: ABR-023_prerenal, conditions: [{finding_id: elevated_creatinine, op: present}, {finding_id: prerenal_fena, op: present}, {finding_id: muddy_brown_casts, op: absent}, {finding_id: hydronephrosis_or_retention, op: absent}], target_hypothesis_id: prerenal_aki, cf: 0.88}
+    - {id: ABR-024_atn_fena, conditions: [{finding_id: elevated_creatinine, op: present}, {finding_id: intrinsic_renal_fena, op: present}, {finding_id: hydronephrosis_or_retention, op: absent}], target_hypothesis_id: intrinsic_renal_aki, cf: 0.90}
+    - {id: ABR-024b_atn_casts, conditions: [{finding_id: elevated_creatinine, op: present}, {finding_id: muddy_brown_casts, op: present}, {finding_id: hydronephrosis_or_retention, op: absent}], target_hypothesis_id: intrinsic_renal_aki, cf: 0.90}
+    - {id: ABR-025_postrenal, conditions: [{finding_id: elevated_creatinine, op: present}, {finding_id: hydronephrosis_or_retention, op: present}], target_hypothesis_id: postrenal_obstructive_aki, cf: 0.94}
+
+reactive:
+  rules:
+    - {id: ABR-M1, conditions: [{key: "hypothesis:diabetic_ketoacidosis", op: present}], assert_facts: ["mgmt:dka_insulin_protocol"]}
+    - {id: ABR-M2, conditions: [{key: "hypothesis:lactic_acidosis", op: present}], assert_facts: ["mgmt:treat_hypoperfusion_lactic_acidosis"]}
+    - {id: ABR-M3, conditions: [{key: "hypothesis:normal_anion_gap_metabolic_acidosis", op: present}], assert_facts: ["mgmt:bicarbonate_and_volume_repletion"]}
+    - {id: ABR-M4, conditions: [{key: "hypothesis:prerenal_aki", op: present}], assert_facts: ["mgmt:iv_crystalloid_resuscitation"]}
+    - {id: ABR-M5, conditions: [{key: "hypothesis:intrinsic_renal_aki", op: present}], assert_facts: ["mgmt:avoid_nephrotoxins_supportive_care"]}
+    - {id: ABR-M6, conditions: [{key: "hypothesis:postrenal_obstructive_aki", op: present}], assert_facts: ["mgmt:urgent_bladder_decompression"]}
