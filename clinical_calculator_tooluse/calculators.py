@@ -77,7 +77,10 @@ PE_WEIGHTS = dict(
 )
 
 def wells_criteria_pe(**kwargs) -> PEResult:
-    score = sum(PE_WEIGHTS[k] for k, v in kwargs.items() if v and k in PE_WEIGHTS)
+    unknown = set(kwargs) - set(PE_WEIGHTS)
+    if unknown:
+        raise ValueError(f'unknown wells_criteria_pe criteria: {sorted(unknown)}; valid: {sorted(PE_WEIGHTS)}')
+    score = sum(PE_WEIGHTS[k] for k, v in kwargs.items() if v)
 
     two_tier = PETwoTierRisk.LIKELY if score > 4.0 else PETwoTierRisk.UNLIKELY
 
@@ -119,7 +122,10 @@ DVT_WEIGHTS = dict(
 )
 
 def wells_criteria_dvt(**kwargs) -> DVTResult:
-    score = sum(DVT_WEIGHTS[k] for k, v in kwargs.items() if v and k in DVT_WEIGHTS)
+    unknown = set(kwargs) - set(DVT_WEIGHTS)
+    if unknown:
+        raise ValueError(f'unknown wells_criteria_dvt criteria: {sorted(unknown)}; valid: {sorted(DVT_WEIGHTS)}')
+    score = sum(DVT_WEIGHTS[k] for k, v in kwargs.items() if v)
 
     two_tier = DVTTwoTierRisk.LIKELY if score >= 2 else DVTTwoTierRisk.UNLIKELY
 

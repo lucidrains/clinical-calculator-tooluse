@@ -15,22 +15,29 @@ from clinical_calculator_tooluse import (
     ExpertEngine,
     HypothesisEngine,
     ReactiveEngine,
+    VerificationCase,
     acid_base_renal_expert,
+    analyze_hypothesis_calibration,
     antimicrobial_expert,
+    audit_expert_kb,
     build_acid_base_aki_kb,
     build_antimicrobial_kb,
     build_expert_dataset,
     build_icu_multiorgan_engine,
     cardiopulm_vte_expert,
     combine_cf,
+    convert_clinical_unit,
     execute_tool_call,
     format_tool_call,
-    hepato_onco_rheum_expert,
     load_expert_dataset,
     load_kb,
+    load_verification_suite,
     parse_tool_call,
     save_expert_dataset,
     save_kb,
+    save_verification_suite,
+    temporal_feature,
+    verify_expert_kb,
 )
 from clinical_calculator_tooluse.expert_calculators import CLINICAL_LABEL_ATTRS, build_acid_base_renal_kb
 from clinical_calculator_tooluse.expert_engine import (
@@ -618,7 +625,7 @@ def test_schema_validation_and_reactive_invariants(tmp_path):
     with pytest.raises(ValueError, match = 'unknown condition op'):
         HypothesisEngine(dict(rules = [dict(id = 'I1', conditions = [dict(finding_id = 'x', op = 'invalid')])]))
     with pytest.raises(ValueError, match = 'unknown op'):
-        ReactiveEngine(dict(binds = [dict(name = 'b', op = 'pow', left = 'x', right = 'y')], rules = []))
+        ReactiveEngine(dict(binds = [dict(name = 'b', op = 'bogus_op', left = 'x', right = 'y')], rules = []))
     with pytest.raises(ValueError, match = 'finite'):
         combine_cf(float('nan'), 0.5)
 
@@ -878,3 +885,420 @@ def test_expert_dataset_and_cpu_grpo(tmp_path):
     assert loss.ndim == 0 and torch.isfinite(loss) and metrics['kl'] > 0
     loss.backward()
     assert sum(p.grad.abs().sum().item() for p in tiny.parameters() if exists(p.grad)) > 0.
+
+# strict refs, salience, bridging, expressivity (units/nonlinear/temporal), calibration, epistemic audit & golden gate
+
+def test_strict_referential_integrity():
+    # hypothesis typos that used to silently drop to -1 / no-op now raise ValueError
+    with pytest.raises(ValueError, match = 'unknown finding'):
+        HypothesisEngine(dict(
+            findings = dict(a = finding(implies = ['typo_b'])),
+            hypotheses = {},
+            rules = [],
+        ))
+    with pytest.raises(ValueError, match = 'unknown finding'):
+        HypothesisEngine(dict(
+            findings = dict(a = finding()),
+            hypotheses = dict(h1 = hypothesis('H1', [profile_entry('typo_a', 5, 5)])),
+            rules = [],
+        ))
+    with pytest.raises(ValueError, match = 'unknown hypothesis'):
+        HypothesisEngine(dict(
+            findings = dict(a = finding()),
+            hypotheses = dict(h1 = hypothesis('H1', [profile_entry('a', 5, 5)], links = [causal_link('typo_h2')])),
+            rules = [],
+        ))
+    with pytest.raises(ValueError, match = 'unknown finding'):
+        HypothesisEngine(dict(
+            findings = dict(a = finding()),
+            hypotheses = dict(h1 = hypothesis('H1', [profile_entry('a', 5, 5)])),
+            rules = [forward_rule('R1', [cond('a')], derive = 'typo_derived')],
+        ))
+    with pytest.raises(ValueError, match = 'unknown hypothesis'):
+        HypothesisEngine(dict(
+            findings = dict(a = finding()),
+            hypotheses = dict(h1 = hypothesis('H1', [profile_entry('a', 5, 5)])),
+            rules = [forward_rule('R1', [cond('a')], target = 'typo_hyp', cf = 0.9)],
+        ))
+    with pytest.raises(ValueError, match = 'unknown finding'):
+        HypothesisEngine(dict(
+            findings = dict(a = finding()),
+            hypotheses = dict(h1 = hypothesis('H1', [profile_entry('a', 5, 5)])),
+            rules = [forward_rule('R1', [cond('typo_cond')], target = 'h1', cf = 0.9)],
+        ))
+
+    # backward undeclared parameter & enum literal typo
+    with pytest.raises(ValueError, match = 'undeclared parameter'):
+        BackwardEngine(dict(
+            contexts = [dict(name = 'pt', goals = ['tx'])],
+            parameters = [param('pt', 'allergy', 'bool'), param('pt', 'tx', ask_first = False)],
+            rules = [backward_rule('R1', 0.9, [prem('pt', 'typo_allergy', '==', True)], [concl('pt', 'tx', 'alt')])],
+        ))
+    with pytest.raises(ValueError, match = 'not in valid values'):
+        BackwardEngine(dict(
+            contexts = [dict(name = 'org', goals = ['id'])],
+            parameters = [param('org', 'gram', 'string', valid = ['pos', 'neg']), param('org', 'id', ask_first = False)],
+            rules = [backward_rule('R1', 0.9, [prem('org', 'gram', '==', 'negative')], [concl('org', 'id', 'ecoli')])],
+        ))
+
+    # reactive empty conditions & duplicate ids
+    with pytest.raises(ValueError, match = 'at least one condition'):
+        ReactiveEngine(dict(rules = [dict(id = 'EMPTY', alerts = ['always'])]))
+    with pytest.raises(ValueError, match = 'duplicate reactive rule id'):
+        ReactiveEngine(dict(rules = [
+            reactive_rule('DUP', conditions = [reactive_cond('a')], alerts = ['x']),
+            reactive_rule('DUP', conditions = [reactive_cond('b')], alerts = ['y']),
+        ]))
+
+def test_reactive_salience_outputs_tms_and_conflicts():
+    # high-salience rule appears BEFORE low-salience rule in YAML -> high salience MUST still win
+    eng = ReactiveEngine(dict(rules = [
+        reactive_rule(
+            'HIGH_HOLD',
+            salience = 40,
+            conditions = [reactive_cond('bleeding')],
+            assert_facts = [dict(key = 'anticoag_status', value = 'held')],
+            outputs = [dict(name = 'therapy', value = 'hold_anticoag')],
+            citation = 'ESC VTE 2019 §6.2',
+            quote = 'Active major bleeding is an absolute contraindication to anticoagulation.',
+        ),
+        reactive_rule(
+            'LOW_START',
+            salience = 10,
+            conditions = [reactive_cond('pe_dx')],
+            assert_facts = [dict(key = 'anticoag_status', value = 'active')],
+            outputs = [dict(name = 'therapy', value = 'start_heparin')],
+        ),
+        reactive_rule(
+            'TIE_ALT',
+            salience = 10,
+            conditions = [reactive_cond('pe_dx'), reactive_cond('tie_trigger')],
+            outputs = [dict(name = 'therapy', value = 'start_doac')],
+        ),
+    ]))
+
+    s1 = eng.update(assert_facts = ['pe_dx', 'bleeding'])
+    assert s1['outputs']['therapy']['value'] == 'hold_anticoag'
+    assert s1['outputs']['therapy']['salience'] == 40
+    assert s1['derived_facts']['anticoag_status'] == 'held'
+    assert len(s1['output_conflicts']) == 1 and not s1['output_conflicts'][0]['same_salience']
+    assert len(s1['fact_conflicts']) == 1 and s1['fact_conflicts'][0]['winner_rule_id'] == 'HIGH_HOLD'
+    assert 'HIGH_HOLD' in s1['active_rule_provenance']
+
+    # retract high-salience override -> cleanly restores lower-salience output & fact
+    s2 = eng.retract_fact('bleeding')
+    assert s2['outputs']['therapy']['value'] == 'start_heparin'
+    assert s2['derived_facts']['anticoag_status'] == 'active'
+    assert s2['output_conflicts'] == []
+
+    # same-salience collision flagged explicitly
+    s3 = eng.assert_fact('tie_trigger')
+    assert len(s3['output_conflicts']) == 1 and s3['output_conflicts'][0]['same_salience'] is True
+
+def test_complete_cross_engine_bridging():
+    eng = ExpertEngine(
+        calculators = CLINICAL_CALCULATOR_FNS,
+        label_attrs = CLINICAL_LABEL_ATTRS,
+        backward_kb = dict(
+            contexts = [dict(name = 'calc', goals = []), dict(name = 'workup', goals = ['imaging'])],
+            parameters = [
+                param('calc', 'wells_criteria_pe_two_tier_risk', 'string', askable = False),
+                param('workup', 'imaging', 'string', ask_first = False),
+            ],
+            rules = [
+                backward_rule('B_PE_CTPA', 0.95, [prem('calc', 'wells_criteria_pe_two_tier_risk', '==', 'PE Likely')], [concl('workup', 'imaging', 'ctpa_stat')]),
+                backward_rule('B_PE_ECHO', 0.65, [prem('calc', 'wells_criteria_pe_two_tier_risk', '==', 'PE Likely')], [concl('workup', 'imaging', 'bedside_echo')]),
+            ],
+        ),
+        hypothesis_kb = dict(
+            findings = dict(
+                calc_wells_criteria_pe_pe_likely = finding('Wells PE Likely', import_level = 5),
+                acute_dyspnea = finding('Acute dyspnea', import_level = 3),
+                ctpa_stat = finding('CTPA ordered via backward', import_level = 4),
+            ),
+            computed_metrics = [
+                dict(id = 'shock_index', kind = 'ratio', numerator = 'heart_rate', denominator = 'systolic_bp'),
+            ],
+            hypotheses = dict(
+                massive_pe = hypothesis(
+                    'Massive PE',
+                    [profile_entry('calc_wells_criteria_pe_pe_likely', 4, 5), profile_entry('acute_dyspnea', 2, 5)],
+                    critical = True,
+                ),
+            ),
+            rules = [
+                forward_rule('H_WARN', [cond('calc_wells_criteria_pe_pe_likely')], alert_level = 'warning', recommendation = 'Consider urgent PE workup'),
+            ],
+        ),
+        reactive_spec = dict(
+            binds = [dict(name = 'shock_index', op = 'div', left = 'heart_rate', right = 'systolic_bp')],
+            rules = [
+                reactive_rule('R_CALC_LABEL', salience = 20, conditions = [reactive_cond('calc:wells_criteria_pe:two_tier_risk:pe_likely')], assert_facts = ['bridge:calc_label_ok']),
+                reactive_rule('R_BACK_RUNNERUP', salience = 20, conditions = [reactive_cond('workup.imaging:ctpa_stat'), reactive_cond('workup.imaging:bedside_echo')], assert_facts = ['bridge:multi_backward_ok']),
+                reactive_rule('R_CRIT_DIFF', salience = 20, conditions = [reactive_cond('critical_differential:massive_pe'), reactive_cond('hyp_alert:H_WARN')], alerts = ['critical_unconcluded_pe_watch']),
+                reactive_rule('R_SI_LIVE', salience = 15, conditions = [reactive_cond('shock_index', 'gte', 1.2)], alerts = ['high_shock_index']),
+            ],
+        ),
+    )
+
+    out = eng.run(
+        calculators = dict(wells_criteria_pe = dict(clinical_signs_dvt = True, alt_diagnosis_less_likely = True)),
+        present = ['acute_dyspnea'],
+        measurements = dict(heart_rate = 110., systolic_bp = 110.),
+    )
+    # calculator label bridged into backward, hypothesis (with zero unknown findings), and reactive
+    assert [x['value'] for x in out['backward']['goal_findings']['workup.imaging']] == ['ctpa_stat', 'bedside_echo']
+    assert out['hypotheses']['unknown_findings'] == []
+    # backward finding 'ctpa_stat' bridged into hypotheses without error (present as unexplained to massive_pe)
+    assert 'ctpa_stat' in out['hypotheses']['active_hypotheses'][0]['unexplained_findings']
+    assert {'bridge:calc_label_ok', 'bridge:multi_backward_ok'} <= set(out['reactive']['derived_facts'])
+    # massive_pe was not concluded (even penalized by comorbid ctpa_stat), yet still bridged as critical_differential
+    assert out['hypotheses']['concluded_hypotheses'] == []
+    assert 'critical_unconcluded_pe_watch' in out['reactive']['alerts']
+    assert 'high_shock_index' not in out['reactive']['alerts']
+
+    # verify hypotheses.computed_metrics did NOT shadow live reactive bind 'shock_index'
+    s_live = eng.reactive.update(measurements = dict(heart_rate = 140., systolic_bp = 100.))
+    assert 'high_shock_index' in s_live['alerts']
+
+def test_units_nonlinear_ckdepi_meld_and_temporal_kdigo():
+    # unit conversions check
+    assert convert_clinical_unit(176.8, 'umol/L', 'mg/dL', analyte = 'creatinine') == pytest.approx(2.0, abs = 1e-3)
+    assert convert_clinical_unit(101.3, 'F', 'C', analyte = 'temperature') == pytest.approx(38.5, abs = 1e-3)
+    assert convert_clinical_unit(154.324, 'lb', 'kg', analyte = 'weight') == pytest.approx(70.0, abs = 1e-2)
+
+    # pure declarative CKD-EPI 2021 eGFR (male, kappa=0.9, alpha=-0.302) + KDIGO 48h/7d temporal AKI + Sepsis 1h bundle + QTc Bazett + weight-capped dose
+    eng = ExpertEngine(
+        units = dict(
+            serum_creatinine = dict(canonical = 'mg/dL', analyte = 'creatinine'),
+            temperature_c = dict(canonical = 'C', analyte = 'temperature'),
+            weight_kg = dict(canonical = 'kg', analyte = 'weight'),
+        ),
+        temporal = [
+            temporal_feature('scr_delta_48h', 'delta', series = 'serum_creatinine', window_hours = 48., baseline = 'min'),
+            temporal_feature('scr_ratio_7d', 'ratio', series = 'serum_creatinine', window_hours = 168., baseline = 'min'),
+            temporal_feature('map_low_hours', 'sustained_duration', series = 'map_mmhg', window_hours = 6., cmp_op = 'lt', threshold = 65.),
+            temporal_feature('na_rate_24h', 'rate', series = 'serum_sodium', window_hours = 24., per_hours = 24.),
+            temporal_feature('prior_carbapenem_90d', 'event_within', event = 'carbapenem', window_hours = 90. * 24., derive_finding = 'recent_carbapenem'),
+            temporal_feature('abx_delay_hours', 'time_since', from_event = 'sepsis_onset', to_event = 'abx_given'),
+        ],
+        hypothesis_kb = dict(
+            name = 'CKD-EPI 2021 + KDIGO AKI Temporal KB',
+            findings = dict(
+                kdigo_aki_stage = finding('KDIGO AKI criterion met', derived_only = True),
+                ckd_stage_4_5 = finding('eGFR < 30 (CKD G4/G5)', derived_only = True),
+                recent_carbapenem = finding('Carbapenem within 90d'),
+                sustained_shock = finding('Sustained hypotension >= 1h', derived_only = True),
+            ),
+            computed_metrics = [
+                # CKD-EPI 2021 (male): 142 * min(Scr/0.9, 1)^(-0.302) * max(Scr/0.9, 1)^(-1.200) * 0.9938^age
+                dict(id = 'scr_over_k', kind = 'div', left = 'serum_creatinine', right = 0.9),
+                dict(id = 'scr_min', kind = 'min', vars = ['scr_over_k', 1.0]),
+                dict(id = 'scr_max', kind = 'max', vars = ['scr_over_k', 1.0]),
+                dict(id = 'term_min', kind = 'pow', base = 'scr_min', exponent = -0.302),
+                dict(id = 'term_max', kind = 'pow', base = 'scr_max', exponent = -1.2),
+                dict(id = 'term_age', kind = 'pow', base = 0.9938, exponent = 'age'),
+                dict(id = 'egfr_ckdepi_2021', kind = 'mul', scale = 142.0, vars = ['term_min', 'term_max', 'term_age']),
+                # piecewise KDIGO stage from 7d ratio
+                dict(
+                    id = 'kdigo_stage_num',
+                    kind = 'piecewise',
+                    var = 'scr_ratio_7d',
+                    cases = [
+                        dict(op = 'gte', value = 3.0, result = 3.0),
+                        dict(op = 'gte', value = 2.0, result = 2.0),
+                        dict(op = 'gte', value = 1.5, result = 1.0),
+                    ],
+                    default = 0.0,
+                ),
+                # MELD-like ln + clamp
+                dict(id = 'bili_clamped', kind = 'clamp', var = 'bilirubin', lo = 1.0),
+                dict(id = 'ln_bili', kind = 'ln', var = 'bili_clamped', scale = 3.78),
+            ],
+            hypotheses = dict(
+                acute_kidney_injury = hypothesis('KDIGO Acute Kidney Injury', [profile_entry('kdigo_aki_stage', 5, 5)], critical = True),
+            ),
+            rules = [
+                forward_rule('KDIGO_48H', [cond('scr_delta_48h', 'gte', 0.3)], derive = 'kdigo_aki_stage', citation = 'KDIGO 2012 §2.1.1', quote = 'Increase in SCr by >=0.3 mg/dL within 48 hours'),
+                forward_rule('KDIGO_7D', [cond('scr_ratio_7d', 'gte', 1.5)], derive = 'kdigo_aki_stage', citation = 'KDIGO 2012 §2.1.1', quote = 'Increase in SCr to >=1.5 times baseline within 7 days'),
+                forward_rule('EGFR_LOW', [cond('egfr_ckdepi_2021', 'lt', 30.0)], derive = 'ckd_stage_4_5'),
+                forward_rule('SHOCK_SUST', [cond('map_low_hours', 'gte', 1.0)], derive = 'sustained_shock'),
+                forward_rule('DX_AKI', [cond('kdigo_aki_stage')], target = 'acute_kidney_injury', cf = 0.95, conclude = True, citation = 'KDIGO 2012', quote = 'AKI confirmed'),
+            ],
+        ),
+        reactive_spec = dict(
+            binds = [
+                dict(name = 'raw_vanc_mg', op = 'linear', terms = [dict(var = 'weight_kg', coef = 15.0)]),
+                dict(name = 'vanc_capped_mg', op = 'min', vars = ['raw_vanc_mg', 1500.0]),
+                dict(name = 'sqrt_rr', op = 'sqrt', var = 'rr_sec'),
+                dict(name = 'qtc_bazett', op = 'div', left = 'qt_ms', right = 'sqrt_rr'),
+            ],
+            rules = [
+                reactive_rule('R_VANC_DOSE', salience = 20, conditions = [reactive_cond('hypothesis:acute_kidney_injury')], outputs = [dict(name = 'vanc_load', from_bind = 'vanc_capped_mg', unit = 'mg')]),
+                reactive_rule('R_ABX_LATE', salience = 25, conditions = [reactive_cond('abx_delay_hours', 'gt', 1.0)], alerts = ['sepsis_1hr_bundle_breach']),
+                reactive_rule('R_ODS_RISK', salience = 30, conditions = [reactive_cond('na_rate_24h', 'gt', 8.0)], alerts = ['osmotic_demyelination_risk']),
+                reactive_rule('R_QTC_HIGH', salience = 25, conditions = [reactive_cond('qtc_bazett', 'gte', 500.0)], alerts = ['prolonged_qtc']),
+            ],
+        ),
+    )
+
+    # pass si creatinine in umol/l (88.4 -> 1.0 mg/dl, 221.0 -> 2.5 mg/dl over 36h) & weight in lb (264.55 lb = 120 kg)
+    out = eng.run(
+        measurements = dict(age = 60., bilirubin = 0.6, weight_kg = dict(value = 264.555, unit = 'lb'), qt_ms = 420., rr_sec = 0.64),
+        series = dict(
+            serum_creatinine = [
+                dict(t = '2026-12-23T08:00:00Z', value = 88.4, unit = 'umol/L'),
+                dict(t = '2026-12-24T20:00:00Z', value = 221.0, unit = 'umol/L'),
+            ],
+            map_mmhg = [
+                dict(t = '2026-12-24T18:00:00Z', value = 60.),
+                dict(t = '2026-12-24T19:00:00Z', value = 58.),
+                dict(t = '2026-12-24T20:00:00Z', value = 59.),
+            ],
+            serum_sodium = [
+                dict(t = '2026-12-24T08:00:00Z', value = 118.),
+                dict(t = '2026-12-24T20:00:00Z', value = 124.),  # +6 mEq/L in 12h -> 12 mEq/L per 24h
+            ],
+        ),
+        events = dict(
+            carbapenem = ['2026-11-15T12:00:00Z'],
+            sepsis_onset = ['2026-12-24T18:00:00Z'],
+            abx_given = ['2026-12-24T19:45:00Z'],  # 1.75h > 1h
+        ),
+    )
+
+    # verify exact CKD-EPI 2021 math (Scr=2.5, age=60, male -> 142 * 1^(-0.302) * (2.5/0.9)^(-1.2) * 0.9938^60)
+    expected_egfr = 142.0 * ((2.5 / 0.9) ** -1.2) * (0.9938 ** 60)
+    assert out['hypotheses']['computed_metrics']['egfr_ckdepi_2021'] == pytest.approx(expected_egfr, abs = 0.05)
+    assert out['hypotheses']['computed_metrics']['kdigo_stage_num'] == pytest.approx(2.0)
+    assert out['hypotheses']['computed_metrics']['ln_bili'] == pytest.approx(0.0, abs = 1e-4)  # clamp(0.6, lo=1.0) -> ln(1) = 0
+    assert out['temporal']['features']['scr_delta_48h'] == pytest.approx(1.5, abs = 1e-3)
+    assert out['temporal']['features']['scr_ratio_7d'] == pytest.approx(2.5, abs = 1e-3)
+    assert out['temporal']['features']['map_low_hours'] == pytest.approx(2.0, abs = 1e-3)
+    assert out['temporal']['features']['na_rate_24h'] == pytest.approx(12.0, abs = 1e-3)
+    assert out['temporal']['features']['abx_delay_hours'] == pytest.approx(1.75, abs = 1e-3)
+    assert [c['hypothesis_id'] for c in out['hypotheses']['concluded_hypotheses']] == ['acute_kidney_injury']
+    assert out['hypotheses']['concluded_hypotheses'][0]['concluded_by'] in ('rule', 'score_and_rule')
+    assert {'ckd_stage_4_5', 'sustained_shock'} <= {f['finding_id'] for f in out['hypotheses']['derived_findings']}
+    assert out['reactive']['outputs']['vanc_load']['value'] == pytest.approx(1500.0)  # 120kg * 15 = 1800 -> capped at 1500
+    assert {'sepsis_1hr_bundle_breach', 'osmotic_demyelination_risk', 'prolonged_qtc'} == set(out['reactive']['alerts'])
+    assert len(out['unit_conversions']) >= 3
+
+    # backward_chain traces missing raw inputs through nonlinear pow/min/max/mul dag
+    bc = eng.hypotheses.backward_chain('ckd_stage_4_5', measurements = dict(age = 60.))
+    assert bc['missing_inputs'] == ['serum_creatinine']
+
+def test_calibration_audit_and_golden_verification_gate(tmp_path):
+    # 1. Under-calibrated KB caught by calibration analyzer & conclusion_diagnostics
+    undercal_kb = dict(
+        name = 'undercalibrated',
+        findings = dict(
+            f_weak = finding('Weak finding', import_level = 3),
+            f_distractor = finding('Distractor', import_level = 5),
+        ),
+        hypotheses = dict(
+            h_weak = hypothesis('Weak Hyp', [profile_entry('f_weak', 2, 3)]),
+        ),
+        rules = [
+            forward_rule('R_WEAK', [cond('f_weak')], target = 'h_weak', cf = 0.5),
+        ],
+    )
+    cal = analyze_hypothesis_calibration(undercal_kb)
+    assert not cal['h_weak']['profile_full_concludes'] and not cal['h_weak']['any_confirming_rule_concludes']
+    audit_bad = audit_expert_kb(undercal_kb)
+    assert any(e.code == 'unconcludable_hypothesis' for e in audit_bad.errors)
+    res_diag = HypothesisEngine(undercal_kb).infer(present = ['f_weak'])
+    assert res_diag['conclusion_diagnostics'][0]['blocking_reason'] == 'margin_shortfall'
+    assert res_diag['conclusion_diagnostics'][0]['margin_shortfall'] > 0.
+
+    # 2. Fixing calibration with KB-level config + rule conclude=True resolves it cleanly
+    cal_fixed_kb = dict(
+        name = 'calibrated_with_rule_conclude',
+        config = dict(unexplained_penalty_scale = 0.0),
+        findings = undercal_kb['findings'],
+        hypotheses = undercal_kb['hypotheses'],
+        rules = [
+            forward_rule('R_WEAK', [cond('f_weak')], target = 'h_weak', cf = 0.5, conclude = True, citation = 'Guideline §1', quote = 'f_weak confirms h_weak'),
+        ],
+    )
+    res_ok = HypothesisEngine(cal_fixed_kb).infer(present = ['f_weak', 'f_distractor'])
+    assert [c['hypothesis_id'] for c in res_ok['concluded_hypotheses']] == ['h_weak']
+    assert res_ok['concluded_hypotheses'][0]['concluded_by'] == 'rule'
+    assert res_ok['fired_rules'][0]['citation'] == 'Guideline §1'
+    assert audit_expert_kb(cal_fixed_kb, require_provenance = True).ok
+
+    # 3. Static auditor catches cycles, dead CF, boundary hole, broken cross-engine bridge, same-salience conflict
+    buggy_bundle = dict(
+        hypotheses = dict(
+            findings = dict(a = finding(), orphan = finding(), dead_der = finding(derived_only = True)),
+            computed_metrics = [
+                dict(id = 'm1', kind = 'linear', terms = [dict(var = 'm2', coef = 1.)]),
+                dict(id = 'm2', kind = 'linear', terms = [dict(var = 'm1', coef = 1.)]),
+            ],
+            hypotheses = dict(h1 = hypothesis('H1', [profile_entry('a', 5, 5)])),
+            rules = [
+                forward_rule('R_DEAD', [cond('a')], target = 'h1', cf = 0.1),
+                forward_rule('R_LO', [cond('x', 'lt', 10.)], derive = 'a'),
+                forward_rule('R_HI', [cond('x', 'gt', 10.)], derive = 'a'),
+            ],
+        ),
+        reactive = dict(
+            rules = [
+                reactive_rule('RX_BROKEN', salience = 10, conditions = [reactive_cond('hypothesis:typo_h1')], outputs = [dict(name = 'plan', value = 'A')]),
+                reactive_rule('RX_COLLIDE', salience = 10, conditions = [reactive_cond('other_flag')], outputs = [dict(name = 'plan', value = 'B')]),
+            ],
+        ),
+    )
+    bug_audit = audit_expert_kb(buggy_bundle, require_provenance = True)
+    err_codes = {e.code for e in bug_audit.errors}
+    warn_codes = {w.code for w in bug_audit.warnings}
+    assert {'metric_cycle', 'dead_rule_cf', 'underivable_finding', 'broken_bridge_hypothesis', 'missing_provenance'} <= err_codes
+    assert {'orphan_finding', 'boundary_point_uncovered', 'same_salience_output_collision'} <= warn_codes
+
+    # 4. Epistemic verification gate distinguishes self_consistent_only vs golden_verified vs failed
+    clean_eng = ExpertEngine(
+        hypothesis_kb = cal_fixed_kb,
+        reactive_spec = dict(rules = [
+            reactive_rule('RX_TX', salience = 20, conditions = [reactive_cond('hypothesis:h_weak'), reactive_cond('allergy', 'not_present')], outputs = [dict(name = 'tx', value = 'drug_a')], citation = 'Guideline §2', quote = 'Give drug_a unless allergic'),
+            reactive_rule('RX_ALT', salience = 20, conditions = [reactive_cond('hypothesis:h_weak'), reactive_cond('allergy')], alerts = ['allergy_override'], outputs = [dict(name = 'tx', value = 'drug_b')], citation = 'Guideline §2', quote = 'Use drug_b if allergic'),
+        ]),
+    )
+    rep_no_gold = verify_expert_kb(clean_eng, require_provenance = True)
+    assert rep_no_gold.epistemic_status == 'self_consistent_only'
+    assert rep_no_gold.passed and not rep_no_gold.is_clinically_verified
+
+    golden = [
+        VerificationCase(
+            case_id = 'gold_no_allergy',
+            tier = 'golden',
+            guideline_quote = 'f_weak confirms h_weak; give drug_a unless allergic',
+            present = ['f_weak'],
+            exact_concluded = ['h_weak'],
+            expected_outputs = dict(tx = 'drug_a'),
+            must_fire_rules = ['R_WEAK', 'RX_TX'],
+        ),
+        VerificationCase(
+            case_id = 'gold_allergy_flip',
+            tier = 'golden',
+            guideline_quote = 'Use drug_b if allergic',
+            present = ['f_weak'],
+            reactive_facts = ['allergy'],
+            exact_concluded = ['h_weak'],
+            must_alert = ['allergy_override'],
+            expected_outputs = dict(tx = 'drug_b'),
+            must_fire_rules = ['R_WEAK', 'RX_ALT'],
+        ),
+    ]
+    suite_path = tmp_path / 'golden.yml'
+    save_verification_suite(golden, suite_path)
+    loaded = load_verification_suite(suite_path)
+    rep_gold = verify_expert_kb(clean_eng, golden_cases = loaded, require_provenance = True)
+    assert rep_gold.epistemic_status == 'golden_verified'
+    assert rep_gold.is_clinically_verified
+    assert rep_gold.rule_coverage['coverage_pct'] == 100.
+    assert rep_gold.provenance_coverage['quote_pct'] == 100.
+
+    # failing golden case flips status to failed
+    bad_gold = [VerificationCase(case_id = 'wrong_expectation', tier = 'golden', present = ['f_weak'], expected_outputs = dict(tx = 'wrong_drug'))]
+    rep_fail = verify_expert_kb(clean_eng, golden_cases = bad_gold)
+    assert rep_fail.epistemic_status == 'failed' and not rep_fail.passed
