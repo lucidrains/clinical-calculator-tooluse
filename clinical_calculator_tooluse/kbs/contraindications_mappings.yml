@@ -1,0 +1,1057 @@
+drug_synonym_to_canonical:
+  acetylsalicylic_acid: aspirin
+  salbutamol: albuterol
+  paracetamol: acetaminophen
+  adrenaline: epinephrine
+  noradrenaline: norepinephrine
+  pethidine: meperidine
+  frusemide: furosemide
+  lignocaine: lidocaine
+  ciclosporin: cyclosporine
+  amoxycillin: amoxicillin
+  glibenclamide: glyburide
+  benzatropine: benztropine
+  benzylpenicillin: penicillin_g
+  amrinone: inamrinone
+  cefalotin: cephalothin
+  cefapirin: cephapirin
+  cefradine: cephradine
+  cholestyramine: cholestyramine_resin
+  ufh: heparin
+  lmwh: enoxaparin
+  tpa: alteplase
+  kcl: potassium_chloride
+  tmp_smx: sulfamethoxazole
+  bactrim: sulfamethoxazole
+  co_trimoxazole: sulfamethoxazole
+epc_name_to_chemclass_slugs:
+  penicillin-class antibacterial [epc]:
+  - penicillins
+  - penicillin
+  - beta_lactams
+  - beta_lactam_antibiotics
+  cephalosporin antibacterial [epc]:
+  - cephalosporins
+  - beta_lactams
+  - beta_lactam_antibiotics
+  carbapenem [epc]:
+  - beta_lactams
+  - beta_lactam_antibiotics
+  fluoroquinolone antibacterial [epc]:
+  - quinolones
+  quinolone antimicrobial [epc]:
+  - quinolones
+  sulfonamide antibacterial [epc]:
+  - sulfonamides
+  sulfonamide antimicrobial [epc]:
+  - sulfonamides
+  methylated sulfonamide antibacterial [epc]:
+  - sulfonamides
+  macrolide antibacterial [epc]:
+  - macrolides
+  macrolide antimicrobial [epc]:
+  - macrolides
+  macrolide [epc]:
+  - macrolides
+  aminoglycoside antibacterial [epc]:
+  - aminoglycosides
+  nonsteroidal anti-inflammatory drug [epc]:
+  - anti_inflammatory_agents_non_steroidal
+  opioid agonist [epc]:
+  - analgesics_opioid
+  partial opioid agonist [epc]:
+  - analgesics_opioid
+  benzodiazepine [epc]:
+  - benzodiazepines
+  thiazide diuretic [epc]:
+  - diuretics_thiazide
+  tricyclic antidepressant [epc]:
+  - antidepressive_agents_tricyclic
+  angiotensin converting enzyme inhibitor [epc]:
+  - angiotensin_converting_enzyme_inhibitors
+  nitrate vasodilator [epc]:
+  - nitrates
+  vitamin k antagonist [epc]:
+  - anticoagulants
+  - coumarins
+  factor xa inhibitor [epc]:
+  - anticoagulants
+  direct thrombin inhibitor [epc]:
+  - anticoagulants
+  unfractionated heparin [epc]:
+  - anticoagulants
+  - heparin
+  low molecular weight heparin [epc]:
+  - anticoagulants
+  corticosteroid [epc]:
+  - adrenal_cortex_hormones
+  antiarrhythmic [epc]:
+  - anti_arrhythmia_agents
+  local anesthetic [epc]:
+  - anesthetics_local
+  - anesthetics
+  general anesthetic [epc]:
+  - anesthetics
+  histamine-1 receptor antagonist [epc]:
+  - histamine_h1_antagonists
+  - histamine_antagonists
+  alkylating drug [epc]:
+  - alkylating_agents
+moa_slug_to_chemclass_slugs:
+  angiotensin_converting_enzyme_inhibitors:
+  - angiotensin_converting_enzyme_inhibitors
+  hiv_protease_inhibitors:
+  - hiv_protease_inhibitors
+  hydroxymethylglutaryl_coa_reductase_inhibitors:
+  - hydroxymethylglutaryl_coa_reductase_inhibitors
+  monoamine_oxidase_inhibitors:
+  - monoamine_oxidase_inhibitors
+  nitric_oxide_donors:
+  - nitric_oxide_donors
+  - nitrates
+  cyclooxygenase_inhibitors:
+  - anti_inflammatory_agents_non_steroidal
+  full_opioid_agonists:
+  - analgesics_opioid
+  opioid_mu_receptor_agonists:
+  - analgesics_opioid
+  gaba_a_agonists:
+  - benzodiazepines
+allergy_class_specs:
+  penicillins:
+    label: Penicillins
+    sc:
+    - penicillins
+    epc:
+    - penicillin-class antibacterial [epc]
+    moa: []
+    aliases:
+    - penicillin
+    - beta_lactam
+    - beta_lactams
+  cephalosporins:
+    label: Cephalosporins
+    sc:
+    - cephalosporins
+    epc:
+    - cephalosporin antibacterial [epc]
+    moa: []
+    aliases:
+    - cephalosporin
+  carbapenems:
+    label: Carbapenems
+    sc:
+    - carbapenems
+    epc:
+    - carbapenem [epc]
+    moa: []
+    aliases:
+    - carbapenem
+  sulfonamides:
+    label: Sulfonamides
+    sc:
+    - sulfonamides
+    epc:
+    - sulfonamide antibacterial [epc]
+    - sulfonamide antimicrobial [epc]
+    - methylated sulfonamide antibacterial [epc]
+    moa: []
+    aliases:
+    - sulfonamide
+    - sulfa
+  quinolones:
+    label: Fluoroquinolones / Quinolones
+    sc:
+    - fluoroquinolones
+    - quinolones
+    epc:
+    - fluoroquinolone antibacterial [epc]
+    - quinolone antimicrobial [epc]
+    moa: []
+    aliases:
+    - quinolone
+    - fluoroquinolone
+    - fluoroquinolones
+  macrolides:
+    label: Macrolides
+    sc:
+    - macrolides
+    epc:
+    - macrolide antibacterial [epc]
+    - macrolide antimicrobial [epc]
+    - macrolide [epc]
+    moa: []
+    aliases:
+    - macrolide
+  aminoglycosides:
+    label: Aminoglycosides
+    sc:
+    - aminoglycosides
+    epc:
+    - aminoglycoside antibacterial [epc]
+    moa: []
+    aliases:
+    - aminoglycoside
+  tetracyclines:
+    label: Tetracyclines
+    sc:
+    - tetracyclines
+    epc:
+    - tetracycline-class antibacterial [epc]
+    - tetracycline-class antimicrobial [epc]
+    - tetracycline-class drug [epc]
+    moa: []
+    aliases:
+    - tetracycline
+  glycopeptides:
+    label: Glycopeptides
+    sc: []
+    epc:
+    - glycopeptide antibacterial [epc]
+    - lipoglycopeptide antibacterial [epc]
+    moa: []
+    aliases:
+    - glycopeptide
+  nsaids:
+    label: Nonsteroidal Anti-Inflammatory Drugs (NSAIDs)
+    sc:
+    - anti_inflammatory_agents_non_steroidal
+    epc:
+    - nonsteroidal anti-inflammatory drug [epc]
+    moa: []
+    aliases:
+    - nsaid
+    - anti_inflammatory_agents_non_steroidal
+  benzodiazepines:
+    label: Benzodiazepines
+    sc:
+    - benzodiazepines
+    epc:
+    - benzodiazepine [epc]
+    moa: []
+    aliases:
+    - benzodiazepine
+  opioids:
+    label: Opioids
+    sc: []
+    epc:
+    - opioid agonist [epc]
+    - partial opioid agonist [epc]
+    - mu-opioid receptor agonist [epc]
+    moa: []
+    aliases:
+    - opioid
+    - analgesics_opioid
+  heparins:
+    label: Heparins
+    sc:
+    - heparin
+    - heparin_low_molecular_weight
+    epc:
+    - unfractionated heparin [epc]
+    - low molecular weight heparin [epc]
+    moa: []
+    aliases:
+    - heparin
+    - ufh
+    - lmwh
+  local_anesthetics:
+    label: Local Anesthetics
+    sc: []
+    epc:
+    - local anesthetic [epc]
+    - amide local anesthetic [epc]
+    - ester local anesthetic [epc]
+    moa: []
+    aliases:
+    - local_anesthetic
+    - anesthetics_local
+  corticosteroids:
+    label: Corticosteroids
+    sc: []
+    epc:
+    - corticosteroid [epc]
+    moa: []
+    aliases:
+    - corticosteroid
+    - steroid
+    - steroids
+  radiographic_contrast:
+    label: Iodinated Radiographic Contrast
+    sc: []
+    epc:
+    - radiographic contrast agent [epc]
+    moa: []
+    aliases:
+    - contrast
+    - iodinated_contrast
+    - iv_contrast
+    - radiocontrast
+  ace_inhibitors:
+    label: ACE Inhibitors
+    sc: []
+    epc:
+    - angiotensin converting enzyme inhibitor [epc]
+    moa:
+    - angiotensin_converting_enzyme_inhibitors
+    aliases:
+    - acei
+    - ace_inhibitor
+    - angiotensin_converting_enzyme_inhibitors
+  arbs:
+    label: Angiotensin II Receptor Blockers
+    sc: []
+    epc:
+    - angiotensin 2 receptor blocker [epc]
+    moa: []
+    aliases:
+    - arb
+    - angiotensin_receptor_blocker
+  beta_blockers:
+    label: Beta-Adrenergic Blockers
+    sc: []
+    epc:
+    - beta-adrenergic blocker [epc]
+    moa: []
+    aliases:
+    - beta_blocker
+  statins:
+    label: HMG-CoA Reductase Inhibitors (Statins)
+    sc: []
+    epc:
+    - hmg-coa reductase inhibitor [epc]
+    moa:
+    - hydroxymethylglutaryl_coa_reductase_inhibitors
+    aliases:
+    - statin
+    - hydroxymethylglutaryl_coa_reductase_inhibitors
+class_allergy_aliases:
+  penicillins:
+  - penicillin
+  - beta_lactam
+  - beta_lactams
+  penicillin:
+  - penicillins
+  - beta_lactam
+  - beta_lactams
+  beta_lactams:
+  - beta_lactam
+  - penicillin
+  - penicillins
+  - severe_betalactam
+  beta_lactam_antibiotics:
+  - beta_lactam
+  - beta_lactams
+  - penicillin
+  - penicillins
+  cephalosporins:
+  - cephalosporin
+  sulfonamides:
+  - sulfonamide
+  - sulfa
+  quinolones:
+  - quinolone
+  - fluoroquinolone
+  - fluoroquinolones
+  macrolides:
+  - macrolide
+  aminoglycosides:
+  - aminoglycoside
+  benzodiazepines:
+  - benzodiazepine
+  anti_inflammatory_agents_non_steroidal:
+  - nsaid
+  - nsaids
+  sulfites:
+  - sulfite
+  nitrates:
+  - nitrate
+  heparin:
+  - heparins
+  - ufh
+  analgesics_opioid:
+  - opioid
+  - opioids
+  ergot_alkaloids:
+  - ergot
+  - ergotamine
+  - ergotamines
+  ergotamines:
+  - ergotamine
+  - ergot
+  - ergot_alkaloids
+pe_co_med_expansion_allowlist:
+- decreased_immunologically_active_molecule_activity
+- decreased_striated_muscle_contraction
+pe_state_bridges:
+  decreased_blood_pressure:
+  - medrt_cond:hypotension
+  breast_milk_secretion:
+  - medrt_cond:lactation
+  - medrt_cond:breast_feeding
+  bronchoconstriction:
+  - medrt_cond:status_asthmaticus
+  decreased_coagulation_activity:
+  - medrt_cond:blood_coagulation_disorders
+  negative_chronotropy:
+  - medrt_cond:bradycardia
+  decreased_gi_motility:
+  - medrt_cond:intestinal_obstruction
+mesh_isa_parent_blocklist:
+- age_groups
+- cardiovascular_diseases
+- chronic_disease
+- congenital_abnormalities
+- digestive_system_diseases
+- endocrine_system_diseases
+- eye_diseases
+- fibrosis
+- gastrointestinal_diseases
+- heart_diseases
+- hematologic_diseases
+- immune_system_diseases
+- infections
+- ischemia
+- mental_disorders
+- metabolic_diseases
+- myocardial_infarction
+- myocardial_ischemia
+- neoplasms
+- nervous_system_diseases
+- pathological_conditions_signs_and_symptoms
+- persons
+- respiratory_tract_diseases
+- skin_diseases
+- urologic_diseases
+- vascular_diseases
+- wounds_and_injuries
+supplemental_cond_isa:
+  kidney_failure:
+  - kidney_diseases
+  - renal_insufficiency
+  kidney_failure_chronic:
+  - kidney_failure
+  - kidney_diseases
+  - renal_insufficiency
+  renal_insufficiency:
+  - kidney_diseases
+  heart_block:
+  - atrioventricular_block
+  atrioventricular_block:
+  - heart_block
+  heart_failure:
+  - congestive_heart_failure
+  congestive_heart_failure:
+  - heart_failure
+  liver_failure:
+  - liver_diseases
+  - hepatic_insufficiency
+  liver_cirrhosis:
+  - liver_diseases
+  - cirrhosis
+  - hepatic_insufficiency
+  cirrhosis:
+  - liver_diseases
+  - liver_cirrhosis
+  gastrointestinal_hemorrhage:
+  - hemorrhage
+  - hemorrhagic_disorders
+  intracranial_hemorrhages:
+  - hemorrhage
+  - cerebral_hemorrhage
+  cerebral_hemorrhage:
+  - hemorrhage
+  - intracranial_hemorrhages
+  status_asthmaticus:
+  - asthma
+  infant_newborn:
+  - infant
+condition_fact_aliases:
+  pregnancy:
+  - patient_state:pregnant
+  - condition:pregnant
+  - chronic:pregnant
+  lactation:
+  - patient_state:lactating
+  - patient_state:breastfeeding
+  - patient_state:breast_feeding
+  - condition:breastfeeding
+  breast_feeding:
+  - patient_state:breastfeeding
+  - patient_state:lactation
+  - patient_state:lactating
+  - condition:lactation
+  kidney_failure:
+  - chronic:ckd
+  - chronic:esrd
+  - chronic:aki
+  - chronic:renal_failure
+  - condition:renal_failure
+  - condition:aki
+  - condition:esrd
+  - condition:ckd
+  kidney_diseases:
+  - chronic:ckd
+  - chronic:esrd
+  - chronic:aki
+  - chronic:renal_disease
+  - condition:renal_disease
+  kidney_failure_chronic:
+  - chronic:ckd
+  - chronic:esrd
+  - condition:ckd
+  - condition:esrd
+  renal_insufficiency:
+  - chronic:ckd
+  - chronic:esrd
+  - chronic:aki
+  - condition:renal_failure
+  liver_diseases:
+  - chronic:cirrhosis
+  - chronic:chronic_liver_disease
+  - chronic:liver_disease
+  - condition:cirrhosis
+  - condition:liver_disease
+  liver_failure:
+  - chronic:decompensated_cirrhosis
+  - chronic:hepatic_failure
+  - condition:hepatic_failure
+  liver_cirrhosis:
+  - chronic:cirrhosis
+  - condition:cirrhosis
+  cirrhosis:
+  - chronic:liver_cirrhosis
+  - condition:liver_cirrhosis
+  hepatic_insufficiency:
+  - chronic:cirrhosis
+  - chronic:liver_failure
+  - condition:liver_failure
+  heart_failure:
+  - chronic:chf
+  - chronic:hfref
+  - chronic:hfpef
+  - condition:chf
+  congestive_heart_failure:
+  - chronic:chf
+  - condition:chf
+  shock_cardiogenic:
+  - condition:cardiogenic_shock
+  - chronic:cardiogenic_shock
+  hemorrhage:
+  - active_bleeding
+  - active_gi_bleed
+  - condition:active_bleeding
+  - condition:bleeding
+  gastrointestinal_hemorrhage:
+  - active_gi_bleed
+  - condition:gi_bleed
+  - chronic:gi_bleed
+  hemorrhagic_disorders:
+  - active_bleeding
+  - bleeding_contraindication
+  - condition:bleeding_disorder
+  intracranial_hemorrhages:
+  - condition:ich
+  - condition:intracranial_hemorrhage
+  - chronic:ich
+  cerebral_hemorrhage:
+  - condition:ich
+  - condition:intracranial_hemorrhage
+  diabetic_ketoacidosis:
+  - condition:dka
+  - chronic:dka
+  acidosis_lactic:
+  - condition:lactic_acidosis
+  - chronic:lactic_acidosis
+  disseminated_intravascular_coagulation:
+  - condition:dic
+  - chronic:dic
+  long_qt_syndrome:
+  - condition:qtc_prolongation
+  - chronic:long_qt
+  - condition:long_qt
+  glaucoma_angle_closure:
+  - condition:angle_closure_glaucoma
+  - chronic:angle_closure_glaucoma
+  atrial_fibrillation:
+  - chronic:afib
+  - condition:afib
+  atrioventricular_block:
+  - condition:av_block
+  - chronic:av_block
+  pulmonary_embolism:
+  - condition:pe
+  - chronic:pe
+  deep_vein_thrombosis:
+  - condition:dvt
+  - chronic:dvt
+  pre_eclampsia:
+  - condition:preeclampsia
+  - patient_state:preeclampsia
+  infections:
+  - active_infection
+  - condition:active_infection
+  bacterial_infections:
+  - active_infection
+  - condition:bacterial_infection
+  sepsis:
+  - syndrome:sepsis
+  - syndrome:septic_shock
+  - condition:septic_shock
+  peptic_ulcer:
+  - chronic:pud
+  - condition:peptic_ulcer_disease
+  myasthenia_gravis:
+  - chronic:mg
+  wolff_parkinson_white_syndrome:
+  - chronic:wpw
+  - condition:wpw
+  arthritis_rheumatoid:
+  - chronic:rheumatoid_arthritis
+  - chronic:ra
+  - condition:rheumatoid_arthritis
+  hypertension_malignant:
+  - condition:hypertensive_emergency
+  child_preschool:
+  - patient_state:preschool_child
+  infant_newborn:
+  - patient_state:neonate
+  - patient_state:newborn
+fda_boxed_condition_specs:
+- - - ciprofloxacin
+    - levofloxacin
+    - moxifloxacin
+    - ofloxacin
+    - delafloxacin
+    - gemifloxacin
+  - myasthenia_gravis
+  - FDA Boxed Warning (Fluoroquinolone SPL)
+  - Fluoroquinolones have neuromuscular blocking activity and may exacerbate muscle weakness in myasthenia gravis; avoid use.
+- - - levofloxacin
+    - moxifloxacin
+    - ciprofloxacin
+    - ofloxacin
+    - gemifloxacin
+  - long_qt_syndrome
+  - FDA SPL Warnings & CredibleMeds (Fluoroquinolone QTc)
+  - Fluoroquinolones prolong the QT interval and carry Torsades de Pointes risk; avoid in known QT prolongation.
+- - - gentamicin
+    - tobramycin
+    - amikacin
+    - streptomycin
+    - neomycin
+    - kanamycin
+    - plazomicin
+  - myasthenia_gravis
+  - FDA SPL Warning (Aminoglycoside Neuromuscular Blockade)
+  - Aminoglycosides exacerbate neuromuscular weakness and respiratory depression in myasthenia gravis; avoid use.
+- - - ibuprofen
+    - naproxen
+    - diclofenac
+    - meloxicam
+    - indomethacin
+    - celecoxib
+    - piroxicam
+    - etodolac
+    - nabumetone
+    - sulindac
+    - flurbiprofen
+    - oxaprozin
+  - peptic_ulcer
+  - FDA NSAID Boxed Warning (GI Bleeding/Ulceration)
+  - NSAIDs cause serious gastrointestinal bleeding, ulceration, and perforation; avoid in active peptic ulcer disease.
+- - - ibuprofen
+    - naproxen
+    - diclofenac
+    - meloxicam
+    - indomethacin
+    - celecoxib
+    - piroxicam
+    - etodolac
+    - nabumetone
+    - sulindac
+  - gastrointestinal_hemorrhage
+  - FDA NSAID Boxed Warning (GI Hemorrhage)
+  - NSAIDs are contraindicated/avoided in active gastrointestinal hemorrhage due to platelet inhibition and mucosal injury.
+- - - ibuprofen
+    - naproxen
+    - diclofenac
+    - meloxicam
+    - indomethacin
+    - celecoxib
+    - piroxicam
+    - etodolac
+    - nabumetone
+    - sulindac
+  - kidney_failure
+  - FDA NSAID SPL Warnings & KDIGO AKI Guideline
+  - NSAIDs reduce renal prostaglandin-mediated perfusion and precipitate acute kidney injury; avoid in kidney failure.
+- - - lisinopril
+    - enalapril
+    - ramipril
+    - captopril
+    - benazepril
+    - quinapril
+    - fosinopril
+    - perindopril
+    - trandolapril
+    - losartan
+    - valsartan
+    - irbesartan
+    - candesartan
+    - olmesartan
+    - telmisartan
+  - hyperkalemia
+  - FDA RAAS Inhibitor SPL Warnings & KDIGO Electrolyte Safety
+  - ACE inhibitors and ARBs suppress aldosterone and worsen hyperkalemia; hold or avoid in hyperkalemia.
+- - - metoprolol
+    - atenolol
+    - bisoprolol
+    - esmolol
+    - nebivolol
+  - status_asthmaticus
+  - FDA Beta-Blocker SPL Warnings (Acute Bronchospasm)
+  - Beta-blockers can precipitate severe bronchospasm and blunt beta-agonist rescue in status asthmaticus.
+- - - propranolol
+    - nadolol
+    - sotalol
+    - timolol
+    - carvedilol
+    - labetalol
+    - pindolol
+  - asthma
+  - FDA Non-Selective Beta-Blocker SPL Contraindications
+  - Non-selective beta-adrenergic blockers block bronchial beta-2 receptors and are contraindicated in bronchial asthma.
+- - - amiodarone
+    - sotalol
+    - dofetilide
+    - ibutilide
+    - dronedarone
+    - procainamide
+    - quinidine
+    - haloperidol
+    - droperidol
+    - ziprasidone
+    - ondansetron
+    - azithromycin
+    - clarithromycin
+    - erythromycin
+    - methadone
+    - citalopram
+    - escitalopram
+    - fluconazole
+  - long_qt_syndrome
+  - CredibleMeds Known TdP Risk & FDA QTc Warnings
+  - Known Torsades de Pointes QT-prolonging agent; avoid in patients with congenital or acquired Long QT syndrome.
+fda_boxed_ddi_specs:
+- - methotrexate
+  - sulfamethoxazole
+  - FDA Methotrexate Boxed Warning (Antifolate Myelosuppression)
+  - Concomitant methotrexate and sulfamethoxazole/trimethoprim causes severe, potentially fatal pancytopenia and megaloblastic anemia.
+- - methotrexate
+  - trimethoprim
+  - FDA Methotrexate Boxed Warning (Antifolate Myelosuppression)
+  - Concomitant methotrexate and trimethoprim causes additive folate antagonism and severe pancytopenia.
+- - lisinopril
+  - sacubitril
+  - FDA Entresto (Sacubitril/Valsartan) Boxed Warning & Contraindications
+  - Concomitant sacubitril and ACE inhibitors (or within 36 hours) is strictly contraindicated due to angioedema risk.
+- - enalapril
+  - sacubitril
+  - FDA Entresto (Sacubitril/Valsartan) Boxed Warning & Contraindications
+  - Concomitant sacubitril and ACE inhibitors (or within 36 hours) is strictly contraindicated due to angioedema risk.
+- - ramipril
+  - sacubitril
+  - FDA Entresto (Sacubitril/Valsartan) Boxed Warning & Contraindications
+  - Concomitant sacubitril and ACE inhibitors (or within 36 hours) is strictly contraindicated due to angioedema risk.
+- - captopril
+  - sacubitril
+  - FDA Entresto (Sacubitril/Valsartan) Boxed Warning & Contraindications
+  - Concomitant sacubitril and ACE inhibitors (or within 36 hours) is strictly contraindicated due to angioedema risk.
+- - benazepril
+  - sacubitril
+  - FDA Entresto (Sacubitril/Valsartan) Boxed Warning & Contraindications
+  - Concomitant sacubitril and ACE inhibitors (or within 36 hours) is strictly contraindicated due to angioedema risk.
+lab_contraindication_specs:
+- - severe_renal_impairment_egfr_lt_30
+  - - metformin
+    - ketorolac
+    - nitrofurantoin
+    - dabigatran
+    - ibuprofen
+    - naproxen
+    - diclofenac
+    - meloxicam
+    - indomethacin
+    - celecoxib
+    - spironolactone
+    - eplerenone
+    - triamterene
+    - amiloride
+    - potassium_chloride
+    - methotrexate
+    - sotalol
+    - colchicine
+    - enoxaparin
+    - rivaroxaban
+  - FDA SPL Renal Contraindications & KDIGO CKD Dosing Safety (eGFR/CrCl < 30 mL/min)
+  - Contraindicated or high-risk toxicity in severe renal impairment (eGFR or CrCl < 30 mL/min); avoid or use renal-safe alternative.
+- - severe_thrombocytopenia_plt_lt_50k
+  - - warfarin
+    - heparin
+    - enoxaparin
+    - dalteparin
+    - fondaparinux
+    - apixaban
+    - rivaroxaban
+    - dabigatran
+    - edoxaban
+    - aspirin
+    - clopidogrel
+    - prasugrel
+    - ticagrelor
+    - alteplase
+    - tenecteplase
+    - ketorolac
+  - ISTH / ACC Anticoagulation Safety (Platelets < 50 x 10^9/L)
+  - Therapeutic anticoagulants, antiplatelets, thrombolytics, and ketorolac are contraindicated with severe thrombocytopenia (platelets < 50k/uL).
+- - qtc_prolonged_gte_500ms
+  - - amiodarone
+    - sotalol
+    - dofetilide
+    - ibutilide
+    - dronedarone
+    - procainamide
+    - quinidine
+    - haloperidol
+    - droperidol
+    - ziprasidone
+    - ondansetron
+    - azithromycin
+    - clarithromycin
+    - erythromycin
+    - methadone
+    - citalopram
+    - escitalopram
+    - fluconazole
+    - levofloxacin
+    - moxifloxacin
+    - ciprofloxacin
+    - flecainide
+  - AHA/ACC Torsades Prevention & CredibleMeds (QTc >= 500 ms)
+  - QT-prolonging agent contraindicated when QTc >= 500 ms due to high Torsades de Pointes risk.
+- - severe_coagulopathy_inr_gte_3_5
+  - - warfarin
+    - heparin
+    - enoxaparin
+    - apixaban
+    - rivaroxaban
+    - dabigatran
+    - alteplase
+    - tenecteplase
+    - ketorolac
+  - ACCP / AHA Bleeding Safety Gate (INR >= 3.5)
+  - Anticoagulants, thrombolytics, and ketorolac are contraindicated during severe coagulopathy (INR >= 3.5).
+lab_gate_defs:
+- - LAB_GATE_SEVERE_RENAL_IMPAIRMENT
+  - []
+  - - - egfr
+      - lt
+      - 30.0
+    - - cockcroft_gault_crcl
+      - lt
+      - 30.0
+  - - lab_gate:severe_renal_impairment_egfr_lt_30
+    - medrt_cond:kidney_failure
+    - medrt_cond:renal_insufficiency
+    - medrt_cond:kidney_diseases
+  - KDIGO CKD Staging & FDA Renal Dosing Guidance (eGFR/CrCl < 30 mL/min)
+  - eGFR or Cockcroft-Gault CrCl < 30 mL/min defines severe renal impairment (CKD G4/G5).
+- - LAB_GATE_SEVERE_HYPOKALEMIA
+  - - - potassium
+      - lt
+      - 3.3
+  - []
+  - - lab_gate:severe_hypokalemia
+    - medrt_cond:hypokalemia
+  - ADA / AHA Electrolyte Safety (K+ < 3.3 mEq/L)
+  - Serum potassium < 3.3 mEq/L defines clinically significant hypokalemia.
+- - LAB_GATE_POTASSIUM_IN_RANGE
+  - - - potassium
+      - gte
+      - 3.3
+    - - potassium
+      - lt
+      - 5.5
+  - []
+  - - lab_state:potassium_in_range
+  - Clinical Chemistry Reference Band (3.3 <= K+ < 5.5 mEq/L)
+  - Serum potassium between 3.3 and 5.49 mEq/L is outside critical hypo/hyperkalemia contraindication gates.
+- - LAB_GATE_HYPERKALEMIA
+  - - - potassium
+      - gte
+      - 5.5
+  - []
+  - - lab_gate:hyperkalemia
+    - medrt_cond:hyperkalemia
+  - KDIGO Electrolyte Safety (K+ >= 5.5 mEq/L)
+  - Serum potassium >= 5.5 mEq/L defines clinically significant hyperkalemia.
+- - LAB_GATE_SEVERE_THROMBOCYTOPENIA
+  - - - platelets_k
+      - lt
+      - 50.0
+  - []
+  - - lab_gate:severe_thrombocytopenia_plt_lt_50k
+    - medrt_cond:thrombocytopenia
+  - ISTH / ACC Bleeding Risk Threshold (Platelets < 50 x 10^9/L)
+  - Platelet count < 50 x 10^9/L defines severe thrombocytopenia with high bleeding risk.
+- - LAB_GATE_QTC_PROLONGED_500
+  - - - qtc_ms
+      - gte
+      - 500.0
+  - []
+  - - lab_gate:qtc_prolonged_gte_500ms
+    - medrt_cond:long_qt_syndrome
+  - AHA/ACC Torsades de Pointes Prevention (QTc >= 500 ms)
+  - Corrected QT interval >= 500 ms carries high risk of Torsades de Pointes.
+- - LAB_GATE_SEVERE_COAGULOPATHY
+  - - - inr
+      - gte
+      - 3.5
+  - []
+  - - lab_gate:severe_coagulopathy_inr_gte_3_5
+    - medrt_cond:blood_coagulation_disorders
+  - ACCP Anticoagulation Safety (INR >= 3.5)
+  - INR >= 3.5 indicates severe coagulopathy with elevated hemorrhage risk.
+- - LAB_GATE_SEVERE_NEUTROPENIA
+  - - - anc
+      - lt
+      - 1.0
+  - []
+  - - lab_gate:severe_neutropenia
+    - medrt_cond:neutropenia
+  - FDA Clozapine REMS & Hematology Safety (ANC < 1.0 x 10^9/L)
+  - Absolute neutrophil count < 1.0 x 10^9/L defines clinically significant neutropenia.
+hypothesis_to_medrt_conds:
+  diabetic_ketoacidosis:
+  - diabetic_ketoacidosis
+  - metabolic_acidosis
+  dka:
+  - diabetic_ketoacidosis
+  - metabolic_acidosis
+  lactic_acidosis:
+  - acidosis_lactic
+  - metabolic_acidosis
+  normal_anion_gap_metabolic_acidosis:
+  - metabolic_acidosis
+  prerenal_aki:
+  - kidney_failure
+  - kidney_diseases
+  - renal_insufficiency
+  intrinsic_renal_aki:
+  - kidney_failure
+  - kidney_diseases
+  - renal_insufficiency
+  intrinsic_atn:
+  - kidney_failure
+  - kidney_diseases
+  - renal_insufficiency
+  postrenal_obstructive_aki:
+  - kidney_failure
+  - kidney_diseases
+  - renal_insufficiency
+  advanced_liver_fibrosis_cirrhosis:
+  - liver_diseases
+  - liver_cirrhosis
+  - cirrhosis
+  - hepatic_insufficiency
+  decompensated_cirrhosis:
+  - liver_diseases
+  - liver_failure
+  - liver_cirrhosis
+  - cirrhosis
+  - hepatic_insufficiency
+  sepsis:
+  - sepsis
+  - infections
+  - bacterial_infections
+  septic_shock_dic:
+  - sepsis
+  - disseminated_intravascular_coagulation
+  - shock
+  - infections
+  - bacterial_infections
+  cardiogenic_shock:
+  - shock_cardiogenic
+  - heart_failure
+  - shock
+  acute_decompensated_heart_failure:
+  - heart_failure
+  - pulmonary_edema
+  pulmonary_embolism:
+  - pulmonary_embolism
+  - thromboembolism
+  massive_pe:
+  - pulmonary_embolism
+  - thromboembolism
+  deep_vein_thrombosis:
+  - deep_vein_thrombosis
+  - venous_thrombosis
+  - thromboembolism
+  atrial_fibrillation_high_stroke_risk:
+  - atrial_fibrillation
+  hypercalcemia_of_malignancy:
+  - hypercalcemia
+  primary_hyperparathyroidism:
+  - hypercalcemia
+  active_rheumatoid_arthritis_flare:
+  - arthritis_rheumatoid
+  severe_preeclampsia:
+  - pre_eclampsia
+  - pregnancy
+  hellp_syndrome:
+  - pre_eclampsia
+  - pregnancy
+  - thrombocytopenia
+  - liver_diseases
+  acute_coronary_syndrome:
+  - myocardial_infarction
+  - coronary_disease
+  hyperkalemia:
+  - hyperkalemia
+  hypokalemia:
+  - hypokalemia
+finding_to_medrt_conds:
+  thrombocytopenia:
+  - thrombocytopenia
+  coagulopathy_inr:
+  - blood_coagulation_disorders
+  overt_septic_dic:
+  - disseminated_intravascular_coagulation
+  corrected_hypercalcemia:
+  - hypercalcemia
+  jaundice:
+  - jaundice
+  - liver_diseases
+  ascites:
+  - liver_diseases
+  hypotension:
+  - hypotension
+  hypotension_map:
+  - hypotension
+  hyperlactatemia:
+  - acidosis_lactic
+  high_anion_gap:
+  - metabolic_acidosis
+  high_anion_gap_acidosis:
+  - metabolic_acidosis
+  high_anion_gap_metabolic_acidosis:
+  - metabolic_acidosis
+  normal_anion_gap_acidosis:
+  - metabolic_acidosis
+  sepsis_syndrome:
+  - sepsis
+  - infections
+  septic_shock_state:
+  - sepsis
+  - shock

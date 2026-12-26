@@ -25,7 +25,7 @@ os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
 import fire
 import torch
 
-from clinical_calculator_tooluse.expert_dataset import (
+from clinical_calculator_tooluse.expert_clinical import (
     ExpertExample,
     build_expert_dataset,
     save_expert_dataset,

@@ -15,7 +15,7 @@ from clinical_calculator_tooluse import (
     format_tool_call,
     parse_tool_call,
 )
-from clinical_calculator_tooluse.expert_calculators import CLINICAL_LABEL_ATTRS
+from clinical_calculator_tooluse.expert_clinical import CLINICAL_LABEL_ATTRS
 
 # compact realistic dka / hhs + k+ safety guideline excerpt
 
@@ -828,7 +828,7 @@ def test_retraction_resolution_zero_recompute_and_unit_migration(tmp_path):
         temporal_feature,
         verify_expert_kb,
     )
-    from clinical_calculator_tooluse.consult_harness import ConsultSession
+    from clinical_calculator_tooluse.expert_harness import ConsultSession
 
     # 1. incremental measurement retraction across ReactiveEngine, ExpertSession, and ConsultSession
     bundle = _make_dka_bundle()
@@ -1107,7 +1107,7 @@ def test_retraction_resolution_zero_recompute_and_unit_migration(tmp_path):
 def test_multi_domain_engine_and_consult_session_invariants(tmp_path):
     from clinical_calculator_tooluse import ExpertEngine, audit_expert_kb, temporal_feature
     from clinical_calculator_tooluse.calculators import wells_criteria_dvt, wells_criteria_pe
-    from clinical_calculator_tooluse.consult_harness import ConsultSession
+    from clinical_calculator_tooluse.expert_harness import ConsultSession
 
     # 1. strict calculator kwarg validation (no silent drop of misspelled criteria)
     with pytest.raises(ValueError, match = 'unknown wells_criteria_pe criteria'):

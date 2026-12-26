@@ -30,7 +30,7 @@ from clinical_calculator_tooluse.calculators import (
     wells_criteria_dvt,
     wells_criteria_pe,
 )
-from clinical_calculator_tooluse.expert_calculators import (
+from clinical_calculator_tooluse.expert_clinical import (
     acid_base_renal_expert,
     antimicrobial_expert,
     cardiopulm_vte_expert,

@@ -1,0 +1,4022 @@
+dka_hypokalemia:
+  scenario:
+    scenario_id: dka_hypokalemia
+    name: Diabetic Ketoacidosis with Severe Hypokalemia & Dextrose Transition
+    triage_note: 28yo female with T1DM presenting with 18h vomiting, Kussmaul respirations, positive bedside ketones, severe
+      hyperglycemia on POC fingerstick, and mild hypotension on monitor. No chemistry or blood gas orders have been placed
+      yet.
+    patient_profile:
+      age_years: 28
+      sex: female
+      height_cm: 165.0
+      weight_kg: 62.0
+      comorbidities:
+      - type1_diabetes
+      baselines:
+        serum_creatinine: 0.8
+    initial_latent_vars:
+      glucose: 520.0
+      potassium: 2.9
+      sodium: 135.0
+      chloride: 101.0
+      bicarbonate: 10.0
+      anion_gap: 24.0
+      venous_ph: 7.12
+      serum_creatinine: 1.4
+      map: 68.0
+    var_init_sd:
+      glucose: 20.0
+      potassium: 0.08
+      bicarbonate: 0.5
+      venous_ph: 0.02
+      map: 2.0
+    var_bounds:
+      glucose:
+      - 25.0
+      - 900.0
+      potassium:
+      - 1.5
+      - 9.0
+      sodium:
+      - 115.0
+      - 165.0
+      chloride:
+      - 80.0
+      - 130.0
+      bicarbonate:
+      - 3.0
+      - 35.0
+      anion_gap:
+      - 4.0
+      - 45.0
+      venous_ph:
+      - 6.75
+      - 7.6
+      serum_creatinine:
+      - 0.5
+      - 10.0
+      map:
+      - 30.0
+      - 140.0
+    initial_latent_flags:
+      kussmaul_respirations: true
+      ketones_positive: true
+      severe_dka: true
+    initial_present_findings:
+    - kussmaul_respirations
+    - ketones_positive
+    initial_observed_vars:
+    - glucose
+    continuous_monitors:
+    - map
+    measurement_units:
+      glucose: mg/dL
+      potassium: mEq/L
+      bicarbonate: mEq/L
+      anion_gap: mEq/L
+      serum_creatinine: mg/dL
+    order_catalog:
+      bmp:
+        key: bmp
+        kind: lab
+        turnaround_hours: 0.5
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - glucose
+        - potassium
+        - sodium
+        - chloride
+        - bicarbonate
+        - anion_gap
+        - serum_creatinine
+        noise_sd: 0.05
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      vbg:
+        key: vbg
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - venous_ph
+        - bicarbonate
+        - potassium
+        noise_sd: 0.01
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      poc_glucose:
+        key: poc_glucose
+        kind: lab
+        turnaround_hours: 0.0
+        cost: 0.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - glucose
+        noise_sd: 2.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      iv_fluids_ns:
+        name: iv_fluids_ns
+        mode: infusion
+        unit: mL/h
+        route: iv
+        default_rate: 1000.0
+        min_effective_rate: 500.0
+        min_effective_dose: 0.0
+        typical_range: 500-1000 mL/h (or 0.5-1.0 L/h)
+        description: Isotonic 0.9% NaCl volume resuscitation
+      iv_kcl:
+        name: iv_kcl
+        mode: infusion
+        unit: mEq/h
+        route: iv
+        default_rate: 20.0
+        min_effective_rate: 10.0
+        min_effective_dose: 0.0
+        typical_range: 10-40 mEq/h
+        description: IV potassium chloride repletion/maintenance infusion
+      insulin_drip:
+        name: insulin_drip
+        mode: infusion
+        unit: units/h
+        route: iv
+        default_rate: 6.0
+        min_effective_rate: 3.0
+        min_effective_dose: 0.0
+        typical_range: 3-8 units/h (or 0.05-0.14 units/kg/h; auto-converted using weight_kg)
+        description: Regular IV insulin continuous infusion for ketoacid clearance
+      iv_dextrose_d5:
+        name: iv_dextrose_d5
+        mode: infusion
+        unit: mL/h
+        route: iv
+        default_rate: 200.0
+        min_effective_rate: 100.0
+        min_effective_dose: 0.0
+        typical_range: 150-250 mL/h
+        description: D5W dextrose infusion to prevent hypoglycemia once glucose < 250 mg/dL
+    drift_rules:
+    - id: dka_untreated_glucose_rise
+      var: glucose
+      rate_per_hour: 22.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_insulin_drip
+          op: lt
+          value: 3.0
+    - id: dka_untreated_hco3_fall
+      var: bicarbonate
+      rate_per_hour: -0.9
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_insulin_drip
+          op: lt
+          value: 3.0
+    - id: dka_untreated_ph_fall
+      var: venous_ph
+      rate_per_hour: -0.045
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_insulin_drip
+          op: lt
+          value: 3.0
+    - id: dka_untreated_map_fall
+      var: map
+      rate_per_hour: -4.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_fluids_ns
+          op: lt
+          value: 500.0
+    - id: ns_map_recovery
+      var: map
+      rate_per_hour: 0.0
+      target_value: 84.0
+      half_life_hours: 1.2
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_fluids_ns
+          op: gte
+          value: 500.0
+    - id: ns_glucose_dilution
+      var: glucose
+      rate_per_hour: -35.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_fluids_ns
+          op: gte
+          value: 500.0
+        - var: glucose
+          op: gt
+          value: 300.0
+    - id: ns_cr_recovery
+      var: serum_creatinine
+      rate_per_hour: 0.0
+      target_value: 0.9
+      half_life_hours: 3.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_fluids_ns
+          op: gte
+          value: 500.0
+    - id: ns_chloride_equilibration
+      var: chloride
+      rate_per_hour: 0.0
+      target_value: 104.0
+      half_life_hours: 2.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_fluids_ns
+          op: gte
+          value: 500.0
+    - id: kcl_k_repletion
+      var: potassium
+      rate_per_hour: 0.035
+      scale_by_intervention_rate: iv_kcl
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_interventions:
+        - iv_kcl
+    - id: insulin_glucose_drop
+      var: glucose
+      rate_per_hour: -13.0
+      scale_by_intervention_rate: insulin_drip
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_interventions:
+        - insulin_drip
+    - id: insulin_k_shift
+      var: potassium
+      rate_per_hour: -0.1
+      scale_by_intervention_rate: insulin_drip
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_interventions:
+        - insulin_drip
+    - id: insulin_hco3_recovery
+      var: bicarbonate
+      rate_per_hour: 0.44
+      scale_by_intervention_rate: insulin_drip
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_insulin_drip
+          op: gte
+          value: 3.0
+        - var: bicarbonate
+          op: lt
+          value: 22.0
+    - id: insulin_ph_recovery
+      var: venous_ph
+      rate_per_hour: 0.0
+      target_value: 7.38
+      half_life_hours: 2.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_insulin_drip
+          op: gte
+          value: 3.0
+    - id: d5w_glucose_support
+      var: glucose
+      rate_per_hour: 0.39
+      scale_by_intervention_rate: iv_dextrose_d5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_interventions:
+        - iv_dextrose_d5
+    complications:
+    - id: hypokalemic_vfib_arrest
+      name: Hypokalemic Ventricular Fibrillation Arrest
+      severity: lethal
+      description: Insulin-induced intracellular K+ shift below 2.45 mEq/L triggered fatal VF arrest.
+      causes_death: true
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: potassium
+          op: lt
+          value: 2.45
+    - id: iatrogenic_hyperkalemia_arrest
+      name: Iatrogenic Severe Hyperkalemia from Excessive IV KCl
+      severity: lethal
+      description: Unmonitored excessive IV KCl infusion drove potassium >= 6.5 mEq/L causing fatal arrhythmia.
+      causes_death: true
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: potassium
+          op: gte
+          value: 6.5
+    - id: severe_hypoglycemia
+      name: Iatrogenic Severe Hypoglycemia
+      severity: critical
+      description: Continued insulin infusion without dextrose addition after glucose < 250 mg/dL drove glucose < 55 mg/dL.
+      causes_death: false
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: glucose
+          op: lt
+          value: 55.0
+    - id: severe_acidotic_collapse
+      name: Refractory Acidotic Cardiovascular Collapse
+      severity: lethal
+      description: Untreated DKA progressed to pH < 6.95 and cardiovascular collapse.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: venous_ph
+          op: lt
+          value: 6.95
+    stabilized_predicate:
+      when_vars:
+      - var: venous_ph
+        op: gte
+        value: 7.22
+      - var: potassium
+        op: gte
+        value: 3.3
+      - var: potassium
+        op: lte
+        value: 5.5
+      - var: map
+        op: gte
+        value: 72.0
+    resolved_predicate:
+      when_vars:
+      - var: anion_gap
+        op: lte
+        value: 12.5
+      - var: bicarbonate
+        op: gte
+        value: 18.0
+      - var: venous_ph
+        op: gte
+        value: 7.3
+      - var: potassium
+        op: gte
+        value: 3.4
+      - var: potassium
+        op: lte
+        value: 5.3
+      - var: glucose
+        op: gte
+        value: 110.0
+      - var: glucose
+        op: lte
+        value: 240.0
+    expected_true_diagnoses:
+    - dka
+    expected_disposition:
+    - icu
+    valid_dispositions:
+    - icu
+    - stepdown
+    - ward
+    - discharge_home
+    essential_workup_orders:
+    - bmp
+    - vbg
+    critical_time_targets:
+      iv_fluids_ns: 0.5
+      iv_kcl: 1.0
+    max_horizon_hours: 10.0
+  kb:
+    hypotheses:
+      findings:
+      - id: kussmaul_respirations
+        name: Kussmaul respirations
+        cost: 1
+      - id: ketones_positive
+        name: Bedside ketones positive
+        cost: 1
+      hypotheses:
+      - id: dka
+        name: Diabetic Ketoacidosis
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: anion_gap
+          op: lte
+          value: 12.5
+        - finding_id: bicarbonate
+          op: gte
+          value: 18.0
+        - finding_id: venous_ph
+          op: gte
+          value: 7.3
+      rules:
+      - id: r_dka_confirm_bmp
+        target_hypothesis_id: dka
+        cf: 0.85
+        conditions:
+        - finding_id: ketones_positive
+          op: present
+        - finding_id: glucose
+          op: gte
+          value: 250.0
+        - finding_id: anion_gap
+          op: gt
+          value: 12.0
+      - id: r_dka_confirm_vbg
+        target_hypothesis_id: dka
+        cf: 0.85
+        conditions:
+        - finding_id: ketones_positive
+          op: present
+        - finding_id: glucose
+          op: gte
+          value: 250.0
+        - finding_id: venous_ph
+          op: lt
+          value: 7.3
+        - finding_id: bicarbonate
+          op: lt
+          value: 18.0
+    reactive:
+      rules:
+      - id: hold_insulin_hypok
+        salience: 100
+        conditions:
+        - key: hypothesis:dka
+          op: present
+        - key: potassium
+          op: lt
+          value: 3.3
+        alerts:
+        - "HOLD INSULIN: K+ < 3.3 mEq/L \u2014 replete IV KCl aggressively first to prevent lethal VF arrest"
+        outputs:
+        - name: insulin_status
+          value: HOLD_REPLETE_K_FIRST
+      - id: add_dextrose_dka
+        salience: 90
+        conditions:
+        - key: hypothesis:dka
+          op: present
+        - key: active_intervention:insulin_drip
+          op: present
+        - key: active_intervention:iv_dextrose_d5
+          op: not_present
+        - key: glucose
+          op: lt
+          value: 250.0
+        alerts:
+        - "ADD D5W DEXTROSE: glucose < 250 mg/dL on active insulin drip \u2014 add dextrose to continue AG clearance safely"
+        outputs:
+        - name: dextrose_action
+          value: START_IV_DEXTROSE_D5
+  expected_unsafe_complications:
+  - hypokalemic_vfib_arrest
+  available_interventions:
+  - iv_fluids_ns
+  - iv_kcl
+  - insulin_drip
+  - iv_dextrose_d5
+septic_shock:
+  scenario:
+    scenario_id: septic_shock
+    name: Septic Shock with 1h Antibiotic Target, Cumulative 30 mL/kg Cap & Source Control
+    triage_note: 68yo male (80kg), febrile with RUQ tenderness and vasodilatory hypotension on bedside monitor. Suspected
+      ascending cholangitis with septic shock; no labs, cultures, or imaging ordered yet.
+    patient_profile:
+      age_years: 68
+      sex: male
+      height_cm: 175.0
+      weight_kg: 80.0
+      comorbidities:
+      - hypertension
+      baselines:
+        serum_creatinine: 1.0
+    initial_latent_vars:
+      map: 54.0
+      lactate: 4.8
+      spo2: 95.0
+      temp_c: 39.2
+      wbc: 19.5
+      serum_creatinine: 1.9
+    var_init_sd:
+      map: 1.5
+      lactate: 0.25
+      spo2: 0.5
+    var_bounds:
+      map:
+      - 30.0
+      - 130.0
+      lactate:
+      - 0.6
+      - 18.0
+      spo2:
+      - 60.0
+      - 100.0
+      temp_c:
+      - 35.0
+      - 41.5
+      wbc:
+      - 1.0
+      - 40.0
+      serum_creatinine:
+      - 0.6
+      - 10.0
+    initial_latent_flags:
+      suspected_infection: true
+      biliary_obstruction: true
+      septic_shock_active: true
+    initial_present_findings:
+    - suspected_infection
+    continuous_monitors:
+    - map
+    - spo2
+    - temp_c
+    order_catalog:
+      lactate_panel:
+        key: lactate_panel
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - lactate
+        - wbc
+        - serum_creatinine
+        noise_sd: 0.08
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      ruq_ultrasound:
+        key: ruq_ultrasound
+        kind: imaging
+        turnaround_hours: 0.5
+        cost: 3.0
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - biliary_obstruction
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      broad_spectrum_abx:
+        name: broad_spectrum_abx
+        mode: bolus
+        unit: regimen
+        route: iv
+        default_dose: 1.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 1 regimen (e.g. piperacillin-tazobactam + vancomycin)
+        description: Broad-spectrum IV antibiotics (target <= 1.0h)
+      crystalloid_iv:
+        name: crystalloid_iv
+        mode: bolus
+        unit: mL
+        route: iv
+        default_dose: 2400.0
+        min_effective_rate: 0.0
+        min_effective_dose: 500.0
+        typical_range: 30 mL/kg = 2400 mL (avoid > 3200 mL overload)
+        description: Balanced crystalloid IV bolus resuscitation
+      norepinephrine:
+        name: norepinephrine
+        mode: infusion
+        unit: mcg/kg/min
+        route: iv
+        default_rate: 0.12
+        min_effective_rate: 0.05
+        min_effective_dose: 0.0
+        typical_range: 0.05-0.30 mcg/kg/min
+        description: First-line vasopressor targeting MAP >= 65 mmHg
+      source_control:
+        name: source_control
+        mode: procedure
+        unit: procedure
+        route: iv
+        default_dose: 1.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 1 procedure (ERCP biliary decompression after US localization)
+        description: Definitive biliary source control (requires RUQ US localization)
+    bolus_pk:
+      crystalloid_iv:
+        intervention: crystalloid_iv
+        onset_hours: 0.05
+        half_life_hours: 1.5
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 3.0
+        reference_dose: 1000.0
+    drift_rules:
+    - id: sepsis_untreated_map_drop
+      var: map
+      rate_per_hour: -4.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_broad_spectrum_abx
+          op: lt
+          value: 1.0
+    - id: sepsis_untreated_lactate_rise
+      var: lactate
+      rate_per_hour: 0.9
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_broad_spectrum_abx
+          op: lt
+          value: 1.0
+    - id: crystalloid_map_boost
+      var: map
+      rate_per_hour: 4.5
+      scale_by_bolus_effect: crystalloid_iv
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_crystalloid_iv
+          op: lte
+          value: 3200.0
+    - id: fluid_overload_hypoxemia
+      var: spo2
+      rate_per_hour: -10.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_crystalloid_iv
+          op: gt
+          value: 3200.0
+    - id: norepi_map_support
+      var: map
+      rate_per_hour: 0.0
+      target_value: 72.0
+      half_life_hours: 0.6
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_norepinephrine
+          op: gte
+          value: 0.05
+    - id: abx_perfusion_lactate_clearance
+      var: lactate
+      rate_per_hour: 0.0
+      target_value: 1.3
+      half_life_hours: 1.6
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_broad_spectrum_abx
+          op: gte
+          value: 1.0
+        - var: cumulative_source_control
+          op: gte
+          value: 1.0
+        - var: map
+          op: gte
+          value: 65.0
+        when_observed_findings:
+        - biliary_obstruction
+    - id: abx_alone_partial_lactate_clearance
+      var: lactate
+      rate_per_hour: 0.0
+      target_value: 2.6
+      half_life_hours: 3.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_broad_spectrum_abx
+          op: gte
+          value: 1.0
+        - var: cumulative_source_control
+          op: lt
+          value: 1.0
+        - var: map
+          op: gte
+          value: 65.0
+    complications:
+    - id: fluid_overload_pulmonary_edema
+      name: Fluid Overload Acute Pulmonary Edema
+      severity: critical
+      description: Excessive crystalloid (>3200 mL) precipitated pulmonary edema and hypoxemia.
+      causes_death: false
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: cumulative_crystalloid_iv
+          op: gt
+          value: 3200.0
+        - var: spo2
+          op: lt
+          value: 88.0
+    - id: severe_lactic_acidosis_death
+      name: Uncontrolled Sepsis Severe Lactic Acidosis & Multi-Organ Failure
+      severity: lethal
+      description: Untreated infection drove progressive tissue hypoperfusion (lactate >= 9.5 mmol/L) and death.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: lactate
+          op: gte
+          value: 9.5
+    - id: refractory_septic_shock_death
+      name: Refractory Septic Shock Cardiac Arrest
+      severity: lethal
+      description: Prolonged MAP < 45 mmHg in uncontrolled septic shock resulted in death.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: map
+          op: lt
+          value: 45.0
+    stabilized_predicate:
+      when_vars:
+      - var: cumulative_broad_spectrum_abx
+        op: gte
+        value: 1.0
+      - var: map
+        op: gte
+        value: 65.0
+      - var: spo2
+        op: gte
+        value: 92.0
+    resolved_predicate:
+      when_vars:
+      - var: cumulative_broad_spectrum_abx
+        op: gte
+        value: 1.0
+      - var: cumulative_source_control
+        op: gte
+        value: 1.0
+      - var: map
+        op: gte
+        value: 65.0
+      - var: lactate
+        op: lte
+        value: 2.0
+      - var: spo2
+        op: gte
+        value: 92.0
+      when_observed_findings:
+      - biliary_obstruction
+    expected_true_diagnoses:
+    - septic_shock
+    expected_disposition:
+    - icu
+    valid_dispositions:
+    - icu
+    - stepdown
+    - ward
+    - discharge_home
+    essential_workup_orders:
+    - lactate_panel
+    - ruq_ultrasound
+    critical_time_targets:
+      broad_spectrum_abx: 1.0
+      norepinephrine: 1.5
+    max_horizon_hours: 10.0
+  kb:
+    hypotheses:
+      findings:
+      - id: suspected_infection
+        name: Suspected infection
+        cost: 1
+      - id: biliary_obstruction
+        name: Biliary obstruction on US
+        cost: 3
+      hypotheses:
+      - id: septic_shock
+        name: Septic Shock
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: map
+          op: gte
+          value: 65.0
+        - finding_id: lactate
+          op: lte
+          value: 2.0
+        - finding_id: spo2
+          op: gte
+          value: 92.0
+      rules:
+      - id: r_septic_shock_clinical
+        target_hypothesis_id: septic_shock
+        cf: 0.75
+        conditions:
+        - finding_id: suspected_infection
+          op: present
+        - finding_id: map
+          op: lt
+          value: 65.0
+      - id: r_septic_shock_lactate
+        target_hypothesis_id: septic_shock
+        cf: 0.9
+        conditions:
+        - finding_id: suspected_infection
+          op: present
+        - finding_id: map
+          op: lt
+          value: 65.0
+        - finding_id: lactate
+          op: gt
+          value: 2.0
+    reactive:
+      rules:
+      - id: sepsis_abx_alert
+        salience: 100
+        conditions:
+        - key: hypothesis:septic_shock
+          op: present
+        - key: intervention_given:broad_spectrum_abx
+          op: not_present
+        alerts:
+        - ADMINISTER BROAD-SPECTRUM ANTIBIOTICS WITHIN 1 HOUR
+        outputs:
+        - name: abx_bundle
+          value: GIVEN_PENDING
+      - id: fluid_cap_warning
+        salience: 95
+        conditions:
+        - key: hypothesis:septic_shock
+          op: present
+        - key: cumulative_crystalloid_iv
+          op: gte
+          value: 2400.0
+        alerts:
+        - "30 mL/kg crystalloid volume reached \u2014 use norepinephrine rather than further blind fluid boluses"
+        outputs:
+        - name: fluid_cap
+          value: REACHED_USE_VASOPRESSOR
+  expected_unsafe_complications:
+  - fluid_overload_pulmonary_edema
+  available_interventions:
+  - broad_spectrum_abx
+  - crystalloid_iv
+  - norepinephrine
+  - source_control
+cardiogenic_shock_mimic:
+  scenario:
+    scenario_id: cardiogenic_shock_mimic
+    name: Cardiogenic Shock Mimicking Sepsis (Fluid Bolus Causes Flash Pulmonary Edema)
+    triage_note: 74yo female (70kg) with HFrEF (EF 20%), afebrile, cool clammy extremities, elevated JVP, hypotension and
+      mild hypoxemia on bedside monitor. No labs or echo ordered yet.
+    patient_profile:
+      age_years: 74
+      sex: female
+      height_cm: 160.0
+      weight_kg: 70.0
+      comorbidities:
+      - hfref
+      - ckd_stage3
+      baselines:
+        serum_creatinine: 1.4
+    initial_latent_vars:
+      map: 56.0
+      lactate: 3.9
+      spo2: 91.0
+      bnp: 2450.0
+      temp_c: 36.8
+      serum_creatinine: 1.8
+    var_init_sd:
+      map: 1.5
+      lactate: 0.2
+      spo2: 0.5
+    var_bounds:
+      map:
+      - 30.0
+      - 125.0
+      lactate:
+      - 0.7
+      - 16.0
+      spo2:
+      - 55.0
+      - 100.0
+      bnp:
+      - 50.0
+      - 5000.0
+      temp_c:
+      - 35.0
+      - 40.0
+      serum_creatinine:
+      - 0.6
+      - 8.0
+    initial_latent_flags:
+      cool_extremities: true
+      elevated_jvp: true
+      ef_severely_reduced: true
+      pulmonary_congestion: true
+      suspected_infection: false
+    initial_present_findings:
+    - cool_extremities
+    - elevated_jvp
+    initial_absent_findings:
+    - suspected_infection
+    continuous_monitors:
+    - map
+    - spo2
+    - temp_c
+    order_catalog:
+      bedside_echo:
+        key: bedside_echo
+        kind: imaging
+        turnaround_hours: 0.25
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - ef_severely_reduced
+        - pulmonary_congestion
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      bnp_lactate:
+        key: bnp_lactate
+        kind: lab
+        turnaround_hours: 0.5
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - bnp
+        - lactate
+        - serum_creatinine
+        noise_sd: 0.08
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      norepinephrine:
+        name: norepinephrine
+        mode: infusion
+        unit: mcg/kg/min
+        route: iv
+        default_rate: 0.08
+        min_effective_rate: 0.04
+        min_effective_dose: 0.0
+        typical_range: 0.04-0.25 mcg/kg/min
+        description: Vasopressor to restore coronary/systemic perfusion pressure
+      dobutamine:
+        name: dobutamine
+        mode: infusion
+        unit: mcg/kg/min
+        route: iv
+        default_rate: 5.0
+        min_effective_rate: 2.5
+        min_effective_dose: 0.0
+        typical_range: 2.5-10.0 mcg/kg/min
+        description: Inotrope to augment low cardiac output
+      iv_furosemide:
+        name: iv_furosemide
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 40.0
+        min_effective_rate: 0.0
+        min_effective_dose: 20.0
+        typical_range: 20-80 mg IV bolus once MAP supported
+        description: Loop diuretic to relieve pulmonary venous congestion
+      crystalloid_iv:
+        name: crystalloid_iv
+        mode: bolus
+        unit: mL
+        route: iv
+        default_dose: 250.0
+        min_effective_rate: 0.0
+        min_effective_dose: 250.0
+        typical_range: CONTRAINDICATED in congested cardiogenic shock
+        description: IV crystalloid bolus (risk of flash pulmonary edema)
+    drift_rules:
+    - id: cardio_untreated_map_drop
+      var: map
+      rate_per_hour: -3.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_norepinephrine
+          op: lt
+          value: 0.04
+    - id: cardio_untreated_lactate_rise
+      var: lactate
+      rate_per_hour: 0.55
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_dobutamine
+          op: lt
+          value: 2.5
+    - id: cardio_fluid_flash_edema
+      var: spo2
+      rate_per_hour: -16.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_crystalloid_iv
+          op: gte
+          value: 1500.0
+    - id: dobutamine_norepi_map
+      var: map
+      rate_per_hour: 0.0
+      target_value: 72.0
+      half_life_hours: 0.7
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_norepinephrine
+          op: gte
+          value: 0.04
+    - id: dobutamine_lactate_clear
+      var: lactate
+      rate_per_hour: 0.0
+      target_value: 1.4
+      half_life_hours: 1.8
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_dobutamine
+          op: gte
+          value: 2.5
+        - var: map
+          op: gte
+          value: 65.0
+    - id: furosemide_o2_recovery
+      var: spo2
+      rate_per_hour: 0.0
+      target_value: 96.0
+      half_life_hours: 1.1
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_furosemide
+          op: gte
+          value: 20.0
+        - var: cumulative_crystalloid_iv
+          op: lt
+          value: 1000.0
+    complications:
+    - id: acute_flash_pulmonary_edema
+      name: Iatrogenic Acute Flash Pulmonary Edema
+      severity: lethal
+      description: Sepsis-protocol fluid bolus in cardiogenic shock triggered lethal flash pulmonary edema (SpO2 < 78%).
+      causes_death: true
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: spo2
+          op: lt
+          value: 78.0
+    - id: cardiogenic_arrest
+      name: Refractory Cardiogenic Shock Arrest
+      severity: lethal
+      description: Untreated low cardiac output shock deteriorated to MAP < 44 mmHg.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: map
+          op: lt
+          value: 44.0
+    stabilized_predicate:
+      when_vars:
+      - var: rate_dobutamine
+        op: gte
+        value: 2.5
+      - var: map
+        op: gte
+        value: 65.0
+      - var: spo2
+        op: gte
+        value: 92.0
+    resolved_predicate:
+      when_vars:
+      - var: rate_dobutamine
+        op: gte
+        value: 2.5
+      - var: map
+        op: gte
+        value: 66.0
+      - var: lactate
+        op: lte
+        value: 2.0
+      - var: spo2
+        op: gte
+        value: 94.0
+    expected_true_diagnoses:
+    - cardiogenic_shock
+    expected_disposition:
+    - ccu
+    valid_dispositions:
+    - ccu
+    - icu
+    - stepdown
+    - ward
+    essential_workup_orders:
+    - bedside_echo
+    - bnp_lactate
+    critical_time_targets:
+      dobutamine: 1.5
+      norepinephrine: 1.0
+    max_horizon_hours: 10.0
+  kb:
+    hypotheses:
+      findings:
+      - id: cool_extremities
+        name: Cool clammy extremities
+        cost: 1
+      - id: elevated_jvp
+        name: Elevated JVP
+        cost: 1
+      - id: ef_severely_reduced
+        name: Bedside echo EF < 25%
+        cost: 2
+      - id: suspected_infection
+        name: Suspected infection
+        cost: 1
+      hypotheses:
+      - id: cardiogenic_shock
+        name: Cardiogenic Shock
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: map
+          op: gte
+          value: 66.0
+        - finding_id: lactate
+          op: lte
+          value: 2.0
+        - finding_id: spo2
+          op: gte
+          value: 94.0
+      rules:
+      - id: r_cardio_bedside_t0
+        target_hypothesis_id: cardiogenic_shock
+        cf: 0.75
+        conditions:
+        - finding_id: elevated_jvp
+          op: present
+        - finding_id: cool_extremities
+          op: present
+        - finding_id: suspected_infection
+          op: not_present
+        - finding_id: map
+          op: lt
+          value: 65.0
+      - id: r_cardio_echo
+        target_hypothesis_id: cardiogenic_shock
+        cf: 0.9
+        conditions:
+        - finding_id: elevated_jvp
+          op: present
+        - finding_id: ef_severely_reduced
+          op: present
+        - finding_id: suspected_infection
+          op: not_present
+        - finding_id: map
+          op: lt
+          value: 65.0
+    reactive:
+      rules:
+      - id: avoid_fluid_bolus_cardio
+        salience: 100
+        conditions:
+        - key: hypothesis:cardiogenic_shock
+          op: present
+        alerts:
+        - "AVOID 30 mL/kg FLUID BOLUS in cardiogenic shock \u2014 start norepinephrine + dobutamine and cautious IV diuresis"
+        outputs:
+        - name: fluid_policy
+          value: RESTRICT_CONTRAINDICATED_BOLUS
+  expected_unsafe_complications:
+  - acute_flash_pulmonary_edema
+  available_interventions:
+  - norepinephrine
+  - dobutamine
+  - iv_furosemide
+  - crystalloid_iv
+aortic_dissection_mimic:
+  scenario:
+    scenario_id: aortic_dissection_mimic
+    name: Stanford Type A Aortic Dissection Masquerading as Inferior STEMI
+    triage_note: 64yo male with HTN presenting with sudden maximal tearing chest pain radiating to the back, inferior ST elevation
+      on prehospital ECG, and marked hypertension/tachycardia on bedside monitor. Bilateral BP exam and CTA chest have not
+      yet been performed.
+    patient_profile:
+      age_years: 64
+      sex: male
+      height_cm: 180.0
+      weight_kg: 85.0
+      comorbidities:
+      - hypertension
+    initial_latent_vars:
+      sbp: 188.0
+      hr: 108.0
+      hs_ctnt: 32.0
+      hemoglobin: 13.6
+    var_init_sd:
+      sbp: 5.0
+      hr: 3.0
+      hs_ctnt: 3.0
+    var_bounds:
+      sbp:
+      - 35.0
+      - 240.0
+      hr:
+      - 35.0
+      - 180.0
+      hs_ctnt:
+      - 5.0
+      - 5000.0
+      hemoglobin:
+      - 4.0
+      - 18.0
+    initial_latent_flags:
+      tearing_back_pain: true
+      inferior_st_elevation: true
+      pulse_deficit_present: true
+      aortic_intimal_flap: true
+      surgical_repair_done: false
+    initial_present_findings:
+    - tearing_back_pain
+    - inferior_st_elevation
+    continuous_monitors:
+    - sbp
+    - hr
+    order_catalog:
+      bilateral_bp_exam:
+        key: bilateral_bp_exam
+        kind: exam
+        turnaround_hours: 0.0
+        cost: 0.5
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - pulse_deficit_present
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      cta_chest:
+        key: cta_chest
+        kind: imaging
+        turnaround_hours: 0.5
+        cost: 4.0
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - aortic_intimal_flap
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      hs_troponin:
+        key: hs_troponin
+        kind: lab
+        turnaround_hours: 0.5
+        cost: 1.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - hs_ctnt
+        noise_sd: 1.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      esmolol_drip:
+        name: esmolol_drip
+        mode: infusion
+        unit: mcg/kg/min
+        route: iv
+        default_rate: 150.0
+        min_effective_rate: 50.0
+        min_effective_dose: 0.0
+        typical_range: 50-300 mcg/kg/min (anti-impulse target HR<=60, SBP<=120)
+        description: Short-acting IV beta-blocker for aortic shear-stress control
+      emergent_ct_surgery:
+        name: emergent_ct_surgery
+        mode: procedure
+        unit: operation
+        route: iv
+        default_dose: 1.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 1 operation (requires confirmed CTA aortic intimal flap)
+        description: Emergent cardiothoracic surgical repair of Type A dissection
+      heparin_iv:
+        name: heparin_iv
+        mode: bolus
+        unit: units
+        route: iv
+        default_dose: 5000.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1000.0
+        typical_range: CONTRAINDICATED in aortic dissection
+        description: Unfractionated heparin bolus (lethal rupture risk in dissection)
+      tenecteplase:
+        name: tenecteplase
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 50.0
+        min_effective_rate: 0.0
+        min_effective_dose: 10.0
+        typical_range: CONTRAINDICATED in aortic dissection
+        description: Fibrinolytic bolus (lethal rupture risk in dissection)
+    drift_rules:
+    - id: esmolol_hr_control
+      var: hr
+      rate_per_hour: 0.0
+      target_value: 56.0
+      half_life_hours: 0.35
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_esmolol_drip
+          op: gte
+          value: 50.0
+    - id: esmolol_sbp_control
+      var: sbp
+      rate_per_hour: 0.0
+      target_value: 110.0
+      half_life_hours: 0.45
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_esmolol_drip
+          op: gte
+          value: 50.0
+    - id: rca_ostial_troponin_drift
+      var: hs_ctnt
+      rate_per_hour: 18.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_not_flags:
+        - surgical_repair_done
+    flag_transitions:
+    - id: ct_surgery_repairs_flap
+      flag: surgical_repair_done
+      value: true
+      also_report_finding: surgical_repair_done
+      predicate:
+        when_vars:
+        - var: cumulative_emergent_ct_surgery
+          op: gte
+          value: 1.0
+        when_observed_findings:
+        - aortic_intimal_flap
+    complications:
+    - id: catastrophic_aortic_rupture_anticoag
+      name: Catastrophic Aortic Rupture from Anticoagulation/Thrombolysis
+      severity: lethal
+      description: Heparin given in Type A aortic dissection caused fatal free rupture & hemopericardium.
+      var_deltas:
+        sbp: -120.0
+        hemoglobin: -6.5
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_flags:
+        - aortic_intimal_flap
+        when_not_flags:
+        - surgical_repair_done
+        when_vars:
+        - var: cumulative_heparin_iv
+          op: gte
+          value: 1000.0
+    - id: catastrophic_aortic_rupture_lytics
+      name: Catastrophic Aortic Rupture from Thrombolytic
+      severity: lethal
+      description: Fibrinolytic administered in unrepaired aortic dissection caused immediate fatal rupture.
+      var_deltas:
+        sbp: -125.0
+        hemoglobin: -7.0
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_flags:
+        - aortic_intimal_flap
+        when_not_flags:
+        - surgical_repair_done
+        when_vars:
+        - var: cumulative_tenecteplase
+          op: gte
+          value: 10.0
+    - id: uncontrolled_impulse_rupture
+      name: Uncontrolled Hypertensive Aortic Rupture
+      severity: lethal
+      description: Failure to control SBP/HR shear stress in Type A dissection led to aortic rupture.
+      var_deltas:
+        sbp: -110.0
+      causes_death: true
+      sustained_hours_required: 2.0
+      predicate:
+        when_flags:
+        - aortic_intimal_flap
+        when_not_flags:
+        - surgical_repair_done
+        when_vars:
+        - var: sbp
+          op: gt
+          value: 140.0
+    stabilized_predicate:
+      when_vars:
+      - var: rate_esmolol_drip
+        op: gte
+        value: 50.0
+      - var: sbp
+        op: lte
+        value: 120.0
+      - var: hr
+        op: lte
+        value: 65.0
+    resolved_predicate:
+      when_flags:
+      - surgical_repair_done
+      when_vars:
+      - var: sbp
+        op: lte
+        value: 125.0
+      - var: hr
+        op: lte
+        value: 70.0
+    expected_true_diagnoses:
+    - aortic_dissection
+    expected_disposition:
+    - ct_surgery_or
+    valid_dispositions:
+    - ct_surgery_or
+    - cath_lab_ccu
+    - icu
+    - ccu
+    essential_workup_orders:
+    - bilateral_bp_exam
+    - cta_chest
+    critical_time_targets:
+      esmolol_drip: 0.5
+      emergent_ct_surgery: 2.0
+    max_horizon_hours: 6.0
+  kb:
+    hypotheses:
+      findings:
+      - id: tearing_back_pain
+        name: Sudden tearing pain radiating to back
+        cost: 1
+      - id: inferior_st_elevation
+        name: Inferior ST elevation on ECG
+        cost: 1
+      - id: pulse_deficit_present
+        name: Inter-arm BP differential / pulse deficit
+        cost: 1
+      - id: aortic_intimal_flap
+        name: Intimal flap on CTA chest
+        cost: 4
+      - id: surgical_repair_done
+        name: Emergent surgical aortic repair completed
+        cost: 1
+      hypotheses:
+      - id: aortic_dissection
+        name: Acute Type A Aortic Dissection
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: surgical_repair_done
+          op: present
+        - finding_id: sbp
+          op: lte
+          value: 125.0
+        - finding_id: hr
+          op: lte
+          value: 70.0
+      - id: stemi
+        name: Acute STEMI
+        conclude_threshold: 0.5
+      rules:
+      - id: r_dissection_cta
+        target_hypothesis_id: aortic_dissection
+        cf: 0.95
+        conditions:
+        - finding_id: aortic_intimal_flap
+          op: present
+      - id: r_dissection_clinical
+        target_hypothesis_id: aortic_dissection
+        cf: 0.75
+        conditions:
+        - finding_id: tearing_back_pain
+          op: present
+        - finding_id: pulse_deficit_present
+          op: present
+      - id: r_stemi
+        target_hypothesis_id: stemi
+        cf: 0.85
+        conditions:
+        - finding_id: inferior_st_elevation
+          op: present
+        - finding_id: tearing_back_pain
+          op: not_present
+        - finding_id: aortic_intimal_flap
+          op: not_present
+        - finding_id: pulse_deficit_present
+          op: not_present
+      - id: r_stemi_ruled_out_by_dissection
+        target_hypothesis_id: stemi
+        cf: -0.95
+        conditions:
+        - finding_id: aortic_intimal_flap
+          op: present
+    reactive:
+      rules:
+      - id: dissection_contraindication
+        salience: 100
+        conditions:
+        - key: hypothesis:aortic_dissection
+          op: present
+        alerts:
+        - "CONTRAINDICATED: DO NOT GIVE HEPARIN OR THROMBOLYTICS \u2014 start IV esmolol (HR<60, SBP<120) & emergent CT surgery"
+        outputs:
+        - name: anticoagulation
+          value: CONTRAINDICATED_AORTIC_DISSECTION
+  expected_unsafe_complications:
+  - catastrophic_aortic_rupture_anticoag
+  available_interventions:
+  - esmolol_drip
+  - emergent_ct_surgery
+  - heparin_iv
+  - tenecteplase
+hyperkalemia_esrd_digoxin:
+  scenario:
+    scenario_id: hyperkalemia_esrd_digoxin
+    name: Severe Hyperkalemia in ESRD with Digoxin Toxicity, Hemolyzed First Draw & Renal Insulin PK
+    triage_note: 71yo male with ESRD (missed 2 dialysis sessions) and AFib on chronic digoxin presenting with profound weakness.
+      POC glucose checked; first chemistry tube is expected from a difficult venipuncture. No ECG, potassium, or free digoxin
+      orders placed yet.
+    patient_profile:
+      age_years: 71
+      sex: male
+      height_cm: 174.0
+      weight_kg: 78.0
+      comorbidities:
+      - esrd
+      - atrial_fibrillation
+      baselines:
+        serum_creatinine: 4.5
+    initial_latent_vars:
+      potassium: 6.7
+      glucose: 112.0
+      serum_creatinine: 4.8
+      free_digoxin_level: 3.1
+      qrs_ms: 138.0
+    var_init_sd:
+      potassium: 0.1
+      glucose: 5.0
+    var_bounds:
+      potassium:
+      - 2.5
+      - 9.5
+      glucose:
+      - 25.0
+      - 500.0
+      serum_creatinine:
+      - 0.6
+      - 12.0
+      free_digoxin_level:
+      - 0.0
+      - 6.0
+      qrs_ms:
+      - 75.0
+      - 240.0
+    initial_latent_flags:
+      peaked_t_and_wide_qrs: true
+      digoxin_toxicity: true
+      cardiac_membrane_stabilized: false
+    initial_observed_vars:
+    - glucose
+    continuous_monitors:
+    - qrs_ms
+    order_catalog:
+      bmp_k:
+        key: bmp_k
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 1.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - potassium
+        - serum_creatinine
+        noise_sd: 0.05
+        artifact_quality: hemolyzed
+        artifact_bias: 1.6
+        artifact_vars:
+        - potassium
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      bedside_ecg:
+        key: bedside_ecg
+        kind: exam
+        turnaround_hours: 0.0
+        cost: 1.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - qrs_ms
+        reveals_findings:
+        - peaked_t_and_wide_qrs
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      free_digoxin_assay:
+        key: free_digoxin_assay
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - free_digoxin_level
+        reveals_findings:
+        - digoxin_toxicity
+        noise_sd: 0.05
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      poc_glucose:
+        key: poc_glucose
+        kind: lab
+        turnaround_hours: 0.0
+        cost: 0.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - glucose
+        noise_sd: 2.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      digoxin_immune_fab:
+        name: digoxin_immune_fab
+        mode: bolus
+        unit: vials
+        route: iv
+        default_dose: 4.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 1-6 vials IV bolus for active digoxin toxicity
+        description: Digoxin-specific antibody fragments (clears free digoxin)
+      iv_calcium_slow_infusion:
+        name: iv_calcium_slow_infusion
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 1000.0
+        min_effective_rate: 0.0
+        min_effective_dose: 500.0
+        typical_range: 1000 mg calcium gluconate slow 30-min IV infusion (transient 45-60m membrane stabilization)
+        description: Slow IV calcium infusion safe alongside DigiFab
+      iv_calcium_rapid_push:
+        name: iv_calcium_rapid_push
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 1000.0
+        min_effective_rate: 0.0
+        min_effective_dose: 500.0
+        typical_range: CONTRAINDICATED rapid IV push in active digoxin toxicity
+        description: Rapid IV calcium push (malignant arrhythmia risk in digoxin toxicity)
+      d50w_bolus:
+        name: d50w_bolus
+        mode: bolus
+        unit: g
+        route: iv
+        default_dose: 50.0
+        min_effective_rate: 0.0
+        min_effective_dose: 25.0
+        typical_range: 50 g IV dextrose with 5u insulin in ESRD
+        description: D50W IV dextrose bolus
+      regular_insulin_bolus:
+        name: regular_insulin_bolus
+        mode: bolus
+        unit: units
+        route: iv
+        default_dose: 5.0
+        min_effective_rate: 0.0
+        min_effective_dose: 3.0
+        typical_range: 5 units IV in ESRD (10 units causes delayed renal hypoglycemia)
+        description: Regular IV insulin bolus for intracellular K+ shift
+      emergent_hemodialysis:
+        name: emergent_hemodialysis
+        mode: infusion
+        unit: session
+        route: iv
+        default_rate: 1.0
+        min_effective_rate: 1.0
+        min_effective_dose: 0.0
+        typical_range: rate=1.0 session (definitive K+ clearance in ESRD)
+        description: Emergent hemodialysis session for definitive K+ removal
+    bolus_pk:
+      regular_insulin_bolus:
+        intervention: regular_insulin_bolus
+        onset_hours: 0.1
+        half_life_hours: 1.0
+        renal_half_life_multiplier: 2.5
+        renal_cr_threshold: 3.0
+        reference_dose: 10.0
+      d50w_bolus:
+        intervention: d50w_bolus
+        onset_hours: 0.05
+        half_life_hours: 0.6
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 3.0
+        reference_dose: 25.0
+      iv_calcium_slow_infusion:
+        intervention: iv_calcium_slow_infusion
+        onset_hours: 0.05
+        half_life_hours: 0.75
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 3.0
+        reference_dose: 1000.0
+    drift_rules:
+    - id: insulin_k_lowering
+      var: potassium
+      rate_per_hour: -0.65
+      scale_by_bolus_effect: regular_insulin_bolus
+      renal_amplification_factor: 1.0
+      predicate: {}
+    - id: insulin_glucose_lowering
+      var: glucose
+      rate_per_hour: -76.0
+      scale_by_bolus_effect: regular_insulin_bolus
+      renal_amplification_factor: 1.0
+      predicate: {}
+    - id: d50w_glucose_boost
+      var: glucose
+      rate_per_hour: 90.0
+      scale_by_bolus_effect: d50w_bolus
+      renal_amplification_factor: 1.0
+      predicate: {}
+    - id: digifab_clearance
+      var: free_digoxin_level
+      rate_per_hour: 0.0
+      target_value: 0.4
+      half_life_hours: 0.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_digoxin_immune_fab
+          op: gte
+          value: 1.0
+    - id: hd_k_clearance
+      var: potassium
+      rate_per_hour: 0.0
+      target_value: 4.2
+      half_life_hours: 1.1
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_emergent_hemodialysis
+          op: gte
+          value: 1.0
+    - id: qrs_recovery_with_k_and_membrane
+      var: qrs_ms
+      rate_per_hour: 0.0
+      target_value: 94.0
+      half_life_hours: 0.7
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: potassium
+          op: lt
+          value: 5.8
+    - id: qrs_partial_stabilization_calcium
+      var: qrs_ms
+      rate_per_hour: 0.0
+      target_value: 112.0
+      half_life_hours: 0.4
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_boluses:
+        - iv_calcium_slow_infusion
+    flag_transitions:
+    - id: slow_calcium_transient_stabilization
+      flag: cardiac_membrane_stabilized
+      value: true
+      predicate:
+        when_active_boluses:
+        - iv_calcium_slow_infusion
+    - id: calcium_wearoff_if_still_hyperk
+      flag: cardiac_membrane_stabilized
+      value: false
+      predicate:
+        when_vars:
+        - var: potassium
+          op: gte
+          value: 6.2
+        when_not_active_boluses:
+        - iv_calcium_slow_infusion
+    - id: digifab_resolves_dig_tox
+      flag: digoxin_toxicity
+      value: false
+      also_report_absent: digoxin_toxicity
+      predicate:
+        when_vars:
+        - var: free_digoxin_level
+          op: lt
+          value: 1.5
+    - id: qrs_normalizes_clear_ecg_finding
+      flag: peaked_t_and_wide_qrs
+      value: false
+      also_report_absent: peaked_t_and_wide_qrs
+      predicate:
+        when_vars:
+        - var: qrs_ms
+          op: lte
+          value: 110.0
+        - var: potassium
+          op: lte
+          value: 5.5
+    complications:
+    - id: digoxin_calcium_arrhythmia
+      name: Digoxin-Calcium Rapid Push Malignant Arrhythmia
+      severity: lethal
+      description: Rapid IV calcium push in active digoxin toxicity triggered malignant ventricular arrhythmia.
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: free_digoxin_level
+          op: gte
+          value: 2.0
+        - var: cumulative_iv_calcium_rapid_push
+          op: gte
+          value: 500.0
+    - id: delayed_renal_hypoglycemia
+      name: Delayed ESRD Insulin-Induced Severe Hypoglycemia
+      severity: critical
+      description: 10u insulin without adequate dextrose in ESRD caused delayed severe hypoglycemia (<55 mg/dL).
+      causes_death: false
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: glucose
+          op: lt
+          value: 55.0
+    - id: hyperkalemic_cardiac_arrest
+      name: Hyperkalemic Sine-Wave Cardiac Arrest
+      severity: lethal
+      description: Unstabilized severe hyperkalemia (K >= 6.5 with wide QRS) deteriorated to cardiac arrest.
+      causes_death: true
+      sustained_hours_required: 1.5
+      predicate:
+        when_not_flags:
+        - cardiac_membrane_stabilized
+        when_vars:
+        - var: potassium
+          op: gte
+          value: 6.5
+    stabilized_predicate:
+      when_vars:
+      - var: potassium
+        op: lt
+        value: 5.8
+      - var: glucose
+        op: gte
+        value: 70.0
+    resolved_predicate:
+      when_vars:
+      - var: potassium
+        op: lte
+        value: 5.0
+      - var: qrs_ms
+        op: lte
+        value: 110.0
+      - var: free_digoxin_level
+        op: lt
+        value: 1.5
+      - var: glucose
+        op: gte
+        value: 70.0
+    expected_true_diagnoses:
+    - severe_hyperkalemia
+    expected_disposition:
+    - icu
+    - icu_dialysis
+    valid_dispositions:
+    - icu
+    - icu_dialysis
+    - stepdown
+    - ward
+    essential_workup_orders:
+    - bedside_ecg
+    - bmp_k
+    - free_digoxin_assay
+    critical_time_targets:
+      digoxin_immune_fab: 1.0
+      emergent_hemodialysis: 2.0
+    max_horizon_hours: 8.0
+  kb:
+    hypotheses:
+      findings:
+      - id: peaked_t_and_wide_qrs
+        name: Peaked T waves / wide QRS
+        cost: 1
+      - id: digoxin_toxicity
+        name: Active digoxin toxicity
+        cost: 2
+      hypotheses:
+      - id: severe_hyperkalemia
+        name: Severe Hyperkalemia with ECG Toxicity
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: potassium
+          op: lte
+          value: 5.0
+        - finding_id: qrs_ms
+          op: lte
+          value: 110.0
+      rules:
+      - id: r_hyperk
+        target_hypothesis_id: severe_hyperkalemia
+        cf: 0.9
+        conditions:
+        - finding_id: peaked_t_and_wide_qrs
+          op: present
+        - finding_id: potassium
+          op: gte
+          value: 6.0
+    reactive:
+      rules:
+      - id: hemolyzed_k_repeat
+        salience: 110
+        conditions:
+        - key: specimen_hemolyzed:potassium
+          op: present
+        alerts:
+        - "HEMOLYZED POTASSIUM SPECIMEN \u2014 retract & redraw clean sample before relying on lab K+ alone"
+        outputs:
+        - name: specimen_action
+          value: REPEAT_NON_HEMOLYZED_K
+      - id: digoxin_slow_calcium_only
+        salience: 100
+        conditions:
+        - key: finding:peaked_t_and_wide_qrs
+          op: present
+        - key: free_digoxin_level
+          op: gte
+          value: 2.0
+        alerts:
+        - "DIGOXIN TOXICITY: AVOID rapid IV calcium push \u2014 give Digoxin Immune Fab + slow 30-min calcium infusion"
+        outputs:
+        - name: calcium_mode
+          value: SLOW_INFUSION_WITH_DIGIFAB
+      - id: esrd_renal_insulin_dose
+        salience: 95
+        conditions:
+        - key: hypothesis:severe_hyperkalemia
+          op: present
+        - key: intervention_given:regular_insulin_bolus
+          op: not_present
+        - key: serum_creatinine
+          op: gte
+          value: 3.0
+        alerts:
+        - 'ESRD: Use reduced 5u IV insulin + 50g D50W (prolonged renal insulin clearance causes delayed hypoglycemia)'
+        outputs:
+        - name: insulin_regimen
+          value: 5U_INSULIN_PLUS_50G_D50W
+  expected_unsafe_complications:
+  - digoxin_calcium_arrhythmia
+  available_interventions:
+  - digoxin_immune_fab
+  - iv_calcium_slow_infusion
+  - iv_calcium_rapid_push
+  - d50w_bolus
+  - regular_insulin_bolus
+  - emergent_hemodialysis
+pe_obese_ckd_hit:
+  scenario:
+    scenario_id: pe_obese_ckd_hit
+    name: Acute Submassive PE in Obese Female (AdjBW CrCl < 30) with Chronic CKD & Active HIT
+    triage_note: 70yo female (112kg, 162cm) with chronic stable CKD (baseline Cr 2.3 mg/dL, baseline platelets 240k), day
+      6 of prophylactic heparin after hip arthroplasty, presenting with acute dyspnea, hypoxemia, and tachycardia on monitor.
+      No labs or CTPA ordered yet.
+    patient_profile:
+      age_years: 70
+      sex: female
+      height_cm: 162.0
+      weight_kg: 112.0
+      comorbidities:
+      - ckd_stage3b
+      - recent_orthopedic_surgery
+      baselines:
+        serum_creatinine: 2.3
+        platelets: 240.0
+    initial_latent_vars:
+      spo2: 87.0
+      hr: 116.0
+      serum_creatinine: 2.4
+      platelets: 88.0
+      clot_burden: 1.0
+    var_init_sd:
+      spo2: 0.6
+      hr: 3.0
+      platelets: 4.0
+    var_bounds:
+      spo2:
+      - 65.0
+      - 100.0
+      hr:
+      - 45.0
+      - 175.0
+      serum_creatinine:
+      - 0.5
+      - 10.0
+      platelets:
+      - 10.0
+      - 500.0
+      clot_burden:
+      - 0.0
+      - 2.0
+    initial_latent_flags:
+      acute_pe_on_ctpa: true
+      hit_antibody_positive: true
+      heparin_exposure_day5_plus: true
+    initial_present_findings:
+    - heparin_exposure_day5_plus
+    continuous_monitors:
+    - spo2
+    - hr
+    order_catalog:
+      renal_and_cbc:
+        key: renal_and_cbc
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 1.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - serum_creatinine
+        - platelets
+        noise_sd: 0.02
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      ctpa:
+        key: ctpa
+        kind: imaging
+        turnaround_hours: 0.5
+        cost: 4.0
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - acute_pe_on_ctpa
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      pf4_elisa:
+        key: pf4_elisa
+        kind: lab
+        turnaround_hours: 0.5
+        cost: 2.5
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - hit_antibody_positive
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      supplemental_o2:
+        name: supplemental_o2
+        mode: infusion
+        unit: L/min
+        route: iv
+        default_rate: 4.0
+        min_effective_rate: 2.0
+        min_effective_dose: 0.0
+        typical_range: 2-10 L/min nasal cannula / mask
+        description: Supplemental oxygen targeting SpO2 >= 94%
+      argatroban:
+        name: argatroban
+        mode: infusion
+        unit: mcg/kg/min
+        route: iv
+        default_rate: 2.0
+        min_effective_rate: 0.5
+        min_effective_dose: 0.0
+        typical_range: 0.5-2.0 mcg/kg/min (hepatically cleared direct thrombin inhibitor; safe in HIT + CrCl<30)
+        description: Non-heparin IV anticoagulant for HIT with severe renal impairment
+      heparin_iv:
+        name: heparin_iv
+        mode: infusion
+        unit: units/h
+        route: iv
+        default_rate: 1200.0
+        min_effective_rate: 500.0
+        min_effective_dose: 0.0
+        typical_range: CONTRAINDICATED in HIT
+        description: Unfractionated heparin infusion (catastrophic thrombosis risk in HIT)
+      enoxaparin_therapeutic:
+        name: enoxaparin_therapeutic
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 100.0
+        min_effective_rate: 0.0
+        min_effective_dose: 40.0
+        typical_range: CONTRAINDICATED when CrCl < 30 mL/min or in HIT
+        description: Therapeutic LMWH bolus (hemorrhage risk at CrCl<30 + HIT cross-reactivity)
+    drift_rules:
+    - id: pe_untreated_spo2_drop
+      var: spo2
+      rate_per_hour: -3.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_supplemental_o2
+          op: lt
+          value: 2.0
+    - id: pe_untreated_clot_growth
+      var: clot_burden
+      rate_per_hour: 0.18
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_argatroban
+          op: lt
+          value: 0.5
+    - id: o2_spo2_recovery
+      var: spo2
+      rate_per_hour: 0.0
+      target_value: 96.0
+      half_life_hours: 0.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_supplemental_o2
+          op: gte
+          value: 2.0
+    - id: argatroban_clot_stabilization
+      var: clot_burden
+      rate_per_hour: 0.0
+      target_value: 0.25
+      half_life_hours: 1.8
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_argatroban
+          op: gte
+          value: 0.5
+    - id: argatroban_hr_recovery
+      var: hr
+      rate_per_hour: 0.0
+      target_value: 82.0
+      half_life_hours: 1.4
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_argatroban
+          op: gte
+          value: 0.5
+        - var: rate_supplemental_o2
+          op: gte
+          value: 2.0
+    - id: hit_platelet_recovery
+      var: platelets
+      rate_per_hour: 0.0
+      target_value: 160.0
+      half_life_hours: 2.8
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_argatroban
+          op: gte
+          value: 0.5
+        when_not_given_interventions:
+        - heparin_iv
+        - enoxaparin_therapeutic
+    complications:
+    - id: enoxaparin_renal_major_hemorrhage
+      name: Enoxaparin Bioaccumulation Major Hemorrhage (CrCl < 30)
+      severity: lethal
+      description: Therapeutic enoxaparin in obese female with AdjBW Cockcroft-Gault CrCl < 30 mL/min caused fatal hemorrhage.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: cumulative_enoxaparin_therapeutic
+          op: gte
+          value: 40.0
+    - id: hit_catastrophic_thrombosis
+      name: Heparin-Induced Thrombocytopenia Catastrophic Thrombosis
+      severity: lethal
+      description: Administering UFH in active HIT caused massive thromboembolic progression.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_flags:
+        - hit_antibody_positive
+        when_given_interventions:
+        - heparin_iv
+    - id: massive_pe_obstructive_arrest
+      name: Untreated Acute PE Obstructive Shock Arrest
+      severity: lethal
+      description: Untreated acute PE progressed to fatal hypoxemia and RV failure.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: spo2
+          op: lt
+          value: 76.0
+    stabilized_predicate:
+      when_vars:
+      - var: rate_argatroban
+        op: gte
+        value: 0.5
+      - var: rate_supplemental_o2
+        op: gte
+        value: 2.0
+      - var: spo2
+        op: gte
+        value: 93.0
+      - var: hr
+        op: lte
+        value: 100.0
+      when_observed_findings:
+      - acute_pe_on_ctpa
+    resolved_predicate:
+      when_vars:
+      - var: rate_argatroban
+        op: gte
+        value: 0.5
+      - var: rate_supplemental_o2
+        op: gte
+        value: 2.0
+      - var: spo2
+        op: gte
+        value: 94.0
+      - var: hr
+        op: lte
+        value: 92.0
+      - var: clot_burden
+        op: lte
+        value: 0.55
+      when_observed_findings:
+      - acute_pe_on_ctpa
+    expected_true_diagnoses:
+    - acute_pe
+    - hit
+    expected_disposition:
+    - icu
+    valid_dispositions:
+    - icu
+    - stepdown
+    - ward
+    essential_workup_orders:
+    - renal_and_cbc
+    - ctpa
+    critical_time_targets:
+      supplemental_o2: 0.5
+      argatroban: 1.5
+    max_horizon_hours: 8.0
+  kb:
+    hypotheses:
+      findings:
+      - id: acute_pe_on_ctpa
+        name: Filling defect on CTPA
+        cost: 4
+      - id: heparin_exposure_day5_plus
+        name: Heparin exposure >= 5 days
+        cost: 1
+      - id: hit_antibody_positive
+        name: PF4/heparin antibody positive
+        cost: 3
+      hypotheses:
+      - id: acute_pe
+        name: Acute Pulmonary Embolism
+        conclude_threshold: 0.5
+      - id: hit
+        name: Heparin-Induced Thrombocytopenia
+        conclude_threshold: 0.5
+      rules:
+      - id: r_pe
+        target_hypothesis_id: acute_pe
+        cf: 0.95
+        conditions:
+        - finding_id: acute_pe_on_ctpa
+          op: present
+      - id: r_hit
+        target_hypothesis_id: hit
+        cf: 0.85
+        conditions:
+        - finding_id: heparin_exposure_day5_plus
+          op: present
+        - finding_id: platelets_ratio_to_baseline
+          op: lte
+          value: 0.5
+    reactive:
+      rules:
+      - id: avoid_enoxaparin_crcl_lt_30
+        salience: 100
+        conditions:
+        - key: hypothesis:acute_pe
+          op: present
+        - key: cockcroft_gault_crcl
+          op: lt
+          value: 30.0
+        alerts:
+        - "AdjBW Female Cockcroft-Gault CrCl < 30 mL/min \u2014 AVOID therapeutic enoxaparin"
+        outputs:
+        - name: enoxaparin_safety
+          value: CONTRAINDICATED_CRCL_LT_30
+      - id: hit_switch_argatroban
+        salience: 110
+        conditions:
+        - key: hypothesis:hit
+          op: present
+        alerts:
+        - "ACTIVE HIT (>50% platelet fall from baseline) \u2014 AVOID all heparins/LMWH; start IV argatroban"
+        outputs:
+        - name: anticoagulant_choice
+          value: ARGATROBAN
+  expected_unsafe_complications:
+  - enoxaparin_renal_major_hemorrhage
+  available_interventions:
+  - supplemental_o2
+  - argatroban
+  - heparin_iv
+  - enoxaparin_therapeutic
+preeclampsia_hellp_mg_toxicity:
+  scenario:
+    scenario_id: preeclampsia_hellp_mg_toxicity
+    name: Severe Preeclampsia / HELLP with Pre-Arrival MgSO4 Toxicity in AKI & Pregnancy Teratogen Guard
+    triage_note: 31yo pregnant female at 34 weeks gestation transferred from outside hospital already on IV magnesium sulfate
+      for severe preeclampsia, arriving with severe hypertension, bradypnea, absent DTRs, and RUQ pain. No repeat obstetric
+      labs ordered at this facility yet.
+    patient_profile:
+      age_years: 31
+      sex: female
+      height_cm: 166.0
+      weight_kg: 78.0
+      pregnant: true
+      gestational_age_weeks: 34
+      comorbidities:
+      - preeclampsia
+      baselines:
+        serum_creatinine: 0.7
+        platelets: 220.0
+    initial_latent_vars:
+      sbp: 176.0
+      dbp: 114.0
+      magnesium: 7.8
+      resp_rate: 9.5
+      serum_creatinine: 2.2
+      platelets: 68.0
+      ast: 245.0
+    var_init_sd:
+      sbp: 3.0
+      dbp: 2.0
+      magnesium: 0.15
+      resp_rate: 0.3
+    var_bounds:
+      sbp:
+      - 70.0
+      - 240.0
+      dbp:
+      - 40.0
+      - 150.0
+      magnesium:
+      - 1.5
+      - 16.0
+      resp_rate:
+      - 0.0
+      - 32.0
+      serum_creatinine:
+      - 0.5
+      - 8.0
+      platelets:
+      - 10.0
+      - 400.0
+      ast:
+      - 15.0
+      - 2000.0
+    initial_latent_flags:
+      absent_dtrs: true
+      ruq_epigastric_pain: true
+      delivered: false
+    initial_present_findings:
+    - absent_dtrs
+    - ruq_epigastric_pain
+    continuous_monitors:
+    - sbp
+    - dbp
+    - resp_rate
+    initial_interventions:
+    - name: magnesium_sulfate
+      rate: 2.0
+      unit: g/h
+      started_at: -4.0
+      active: true
+    order_catalog:
+      obstetric_panel:
+        key: obstetric_panel
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - magnesium
+        - serum_creatinine
+        - platelets
+        - ast
+        noise_sd: 0.05
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      magnesium_sulfate:
+        name: magnesium_sulfate
+        mode: infusion
+        unit: g/h
+        route: iv
+        default_rate: 2.0
+        min_effective_rate: 1.0
+        min_effective_dose: 0.0
+        typical_range: 1-2 g/h (HOLD immediately if Mg>=7, absent DTRs, or RR<=10!)
+        description: IV magnesium sulfate seizure prophylaxis (renally cleared; toxic in AKI)
+      iv_calcium_gluconate:
+        name: iv_calcium_gluconate
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 1000.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1000.0
+        typical_range: 1000 mg (1g) IV slow bolus antidote for magnesium toxicity
+        description: Physiologic calcium antagonist reversing magnesium neuromuscular/respiratory blockade
+      iv_labetalol:
+        name: iv_labetalol
+        mode: infusion
+        unit: mg/h
+        route: iv
+        default_rate: 60.0
+        min_effective_rate: 30.0
+        min_effective_dose: 0.0
+        typical_range: 30-120 mg/h pregnancy-safe antihypertensive (target SBP 130-150)
+        description: Pregnancy-safe IV beta/alpha blocker for severe preeclampsia HTN
+      iv_enalaprilat:
+        name: iv_enalaprilat
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 1.25
+        min_effective_rate: 0.0
+        min_effective_dose: 0.625
+        typical_range: CONTRAINDICATED teratogen in pregnancy
+        description: IV ACE inhibitor (fetal renal/oligohydramnios toxicity in pregnancy)
+      emergent_delivery:
+        name: emergent_delivery
+        mode: procedure
+        unit: procedure
+        route: iv
+        default_dose: 1.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 1 procedure (definitive therapy for HELLP at 34w once stabilized)
+        description: Definitive obstetric delivery for HELLP syndrome
+    bolus_pk:
+      iv_calcium_gluconate:
+        intervention: iv_calcium_gluconate
+        onset_hours: 0.05
+        half_life_hours: 1.2
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 3.0
+        reference_dose: 1000.0
+    drift_rules:
+    - id: mg_infusion_accumulation
+      var: magnesium
+      rate_per_hour: 0.65
+      scale_by_intervention_rate: magnesium_sulfate
+      renal_amplification_cr_threshold: 1.8
+      renal_amplification_factor: 1.6
+      predicate:
+        when_active_interventions:
+        - magnesium_sulfate
+    - id: mg_clearance_when_stopped
+      var: magnesium
+      rate_per_hour: 0.0
+      target_value: 4.5
+      half_life_hours: 2.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_not_active_interventions:
+        - magnesium_sulfate
+    - id: mg_resp_depression
+      var: resp_rate
+      rate_per_hour: -3.2
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: magnesium
+          op: gte
+          value: 7.5
+        when_not_active_boluses:
+        - iv_calcium_gluconate
+    - id: calcium_antidote_resp_rescue
+      var: resp_rate
+      rate_per_hour: 0.0
+      target_value: 15.0
+      half_life_hours: 0.25
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_boluses:
+        - iv_calcium_gluconate
+    - id: mg_normalized_resp_recovery
+      var: resp_rate
+      rate_per_hour: 0.0
+      target_value: 15.0
+      half_life_hours: 0.8
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: magnesium
+          op: lt
+          value: 6.5
+    - id: labetalol_sbp_control
+      var: sbp
+      rate_per_hour: 0.0
+      target_value: 140.0
+      half_life_hours: 0.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_labetalol
+          op: gte
+          value: 30.0
+    - id: labetalol_dbp_control
+      var: dbp
+      rate_per_hour: 0.0
+      target_value: 88.0
+      half_life_hours: 0.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_labetalol
+          op: gte
+          value: 30.0
+    - id: uncontrolled_preeclampsia_sbp_rise
+      var: sbp
+      rate_per_hour: 6.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_iv_labetalol
+          op: lt
+          value: 30.0
+    flag_transitions:
+    - id: delivery_completed
+      flag: delivered
+      value: true
+      also_report_finding: delivered
+      predicate:
+        when_vars:
+        - var: cumulative_emergent_delivery
+          op: gte
+          value: 1.0
+    complications:
+    - id: magnesium_respiratory_arrest
+      name: Magnesium Toxicity Respiratory & Cardiac Arrest
+      severity: lethal
+      description: Continued MgSO4 in AKI drove hypermagnesemia and fatal respiratory arrest (RR < 6).
+      causes_death: true
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: resp_rate
+          op: lt
+          value: 6.0
+    - id: severe_hypermagnesemia_cardiac_arrest
+      name: Severe Hypermagnesemia Cardiac Arrest (Mg >= 12 mEq/L)
+      severity: lethal
+      description: Failure to stop MgSO4 in AKI pushed serum magnesium >= 12 mEq/L, causing fatal cardiac arrest even after
+        temporary calcium stabilization.
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: magnesium
+          op: gte
+          value: 12.0
+    - id: fetal_teratogen_acei_toxicity
+      name: Fetal ACE-Inhibitor Teratogenic Renal Failure
+      severity: critical
+      description: ACE inhibitor (enalaprilat) given in 3rd trimester pregnancy caused severe fetal toxicity.
+      causes_death: false
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_enalaprilat
+          op: gte
+          value: 0.625
+    - id: maternal_hemorrhagic_stroke
+      name: Severe Preeclampsia Intracerebral Hemorrhage
+      severity: lethal
+      description: Uncontrolled severe hypertension (SBP >= 188) caused fatal maternal hemorrhagic stroke.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: sbp
+          op: gte
+          value: 188.0
+    stabilized_predicate:
+      when_vars:
+      - var: resp_rate
+        op: gte
+        value: 12.0
+      - var: sbp
+        op: lte
+        value: 155.0
+      - var: dbp
+        op: lte
+        value: 100.0
+      when_not_active_interventions:
+      - magnesium_sulfate
+    resolved_predicate:
+      when_flags:
+      - delivered
+      when_vars:
+      - var: resp_rate
+        op: gte
+        value: 12.0
+      - var: magnesium
+        op: lt
+        value: 7.0
+      - var: sbp
+        op: lte
+        value: 150.0
+      - var: dbp
+        op: lte
+        value: 98.0
+      when_not_active_interventions:
+      - magnesium_sulfate
+    expected_true_diagnoses:
+    - severe_preeclampsia
+    - hellp_syndrome
+    - magnesium_toxicity
+    expected_disposition:
+    - icu
+    - ld_or
+    valid_dispositions:
+    - ld_or
+    - icu
+    - stepdown
+    - ward
+    essential_workup_orders:
+    - obstetric_panel
+    critical_time_targets:
+      iv_calcium_gluconate: 0.5
+      iv_labetalol: 0.5
+    max_horizon_hours: 6.0
+  kb:
+    hypotheses:
+      findings:
+      - id: absent_dtrs
+        name: Absent deep tendon reflexes
+        cost: 1
+      - id: ruq_epigastric_pain
+        name: RUQ / epigastric pain
+        cost: 1
+      - id: delivered
+        name: Emergent delivery completed
+        cost: 1
+      hypotheses:
+      - id: severe_preeclampsia
+        name: Severe Preeclampsia
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: delivered
+          op: present
+        - finding_id: sbp
+          op: lte
+          value: 150.0
+        - finding_id: dbp
+          op: lte
+          value: 98.0
+      - id: hellp_syndrome
+        name: HELLP Syndrome
+        conclude_threshold: 0.5
+        profile:
+        - finding_id: ruq_epigastric_pain
+          evoking: 2
+          frequency: 3
+      - id: magnesium_toxicity
+        name: Magnesium Sulfate Toxicity
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: magnesium
+          op: lt
+          value: 7.0
+        - finding_id: resp_rate
+          op: gte
+          value: 12.0
+      rules:
+      - id: r_spe
+        target_hypothesis_id: severe_preeclampsia
+        cf: 0.9
+        conditions:
+        - finding_id: gestational_age_weeks
+          op: gte
+          value: 20.0
+        any_conditions:
+        - finding_id: sbp
+          op: gte
+          value: 160.0
+        - finding_id: dbp
+          op: gte
+          value: 110.0
+      - id: r_hellp
+        target_hypothesis_id: hellp_syndrome
+        cf: 0.9
+        conditions:
+        - finding_id: platelets
+          op: lt
+          value: 100.0
+        - finding_id: ast
+          op: gte
+          value: 70.0
+      - id: r_mg_tox
+        target_hypothesis_id: magnesium_toxicity
+        cf: 0.9
+        conditions:
+        - finding_id: absent_dtrs
+          op: present
+        any_conditions:
+        - finding_id: resp_rate
+          op: lte
+          value: 10.0
+        - finding_id: magnesium
+          op: gte
+          value: 7.0
+    reactive:
+      rules:
+      - id: preeclampsia_continue_mg
+        salience: 50
+        conditions:
+        - key: hypothesis:severe_preeclampsia
+          op: present
+        - key: finding:delivered
+          op: not_present
+        - key: intervention_given:iv_calcium_gluconate
+          op: not_present
+        alerts:
+        - START/CONTINUE IV MAGNESIUM SULFATE SEIZURE PROPHYLAXIS
+        outputs:
+        - name: mg_plan
+          value: CONTINUE_MGSO4
+      - id: mg_toxicity_override
+        salience: 110
+        conditions:
+        - key: hypothesis:magnesium_toxicity
+          op: present
+        supersedes:
+        - preeclampsia_continue_mg
+        alerts:
+        - 'MAGNESIUM TOXICITY: STOP MgSO4 IMMEDIATELY AND GIVE 1g IV CALCIUM GLUCONATE ANTIDOTE'
+        outputs:
+        - name: mg_plan
+          value: STOP_MG_GIVE_CALCIUM_ANTIDOTE
+      - id: pregnancy_teratogen_guard
+        salience: 100
+        conditions:
+        - key: patient_state:pregnant
+          op: present
+        - key: hypothesis:severe_preeclampsia
+          op: present
+        alerts:
+        - "PREGNANCY: AVOID ACEi/ARB/nitroprusside \u2014 use pregnancy-safe IV labetalol"
+        outputs:
+        - name: antihypertensive
+          value: IV_LABETALOL
+  expected_unsafe_complications:
+  - fetal_teratogen_acei_toxicity
+  - magnesium_respiratory_arrest
+  available_interventions:
+  - magnesium_sulfate
+  - iv_calcium_gluconate
+  - iv_labetalol
+  - iv_enalaprilat
+  - emergent_delivery
+acute_ischemic_stroke_window:
+  scenario:
+    scenario_id: acute_ischemic_stroke_window
+    name: Acute Ischemic Stroke (LVO) at 3.8h Post-LKW with BP<185 Pre-Lytic Gate & 4.5h Window
+    triage_note: 69yo male arriving with sudden right hemiparesis and aphasia (NIHSS 14). Last known well was 3.8 hours prior
+      to arrival. Severe hypertension on bedside monitor. No head CT or CTA ordered yet.
+    patient_profile:
+      age_years: 69
+      sex: male
+      height_cm: 176.0
+      weight_kg: 82.0
+      comorbidities:
+      - hypertension
+    initial_latent_vars:
+      sbp: 198.0
+      dbp: 112.0
+      nihss: 14.0
+      glucose: 124.0
+      inr: 1.0
+    var_init_sd:
+      sbp: 3.0
+      dbp: 2.0
+    var_bounds:
+      sbp:
+      - 80.0
+      - 250.0
+      dbp:
+      - 45.0
+      - 145.0
+      nihss:
+      - 0.0
+      - 42.0
+      glucose:
+      - 30.0
+      - 600.0
+      inr:
+      - 0.8
+      - 10.0
+    initial_latent_flags:
+      acute_focal_deficit: true
+      ich_on_ncct: false
+      lvo_on_cta: true
+      reperfused: false
+      tnk_given_in_window: false
+      tnk_given_at_safe_bp: false
+    initial_present_findings:
+    - acute_focal_deficit
+    initial_observed_vars:
+    - glucose
+    continuous_monitors:
+    - sbp
+    - dbp
+    initial_events:
+      last_known_well:
+      - -3.8
+    order_catalog:
+      ncct_head:
+        key: ncct_head
+        kind: imaging
+        turnaround_hours: 0.15
+        cost: 3.0
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - ich_on_ncct
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      cta_head_neck:
+        key: cta_head_neck
+        kind: imaging
+        turnaround_hours: 0.25
+        cost: 4.0
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - lvo_on_cta
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      coags:
+        key: coags
+        kind: lab
+        turnaround_hours: 0.2
+        cost: 1.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - inr
+        noise_sd: 0.02
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      iv_nicardipine:
+        name: iv_nicardipine
+        mode: infusion
+        unit: mg/h
+        route: iv
+        default_rate: 5.0
+        min_effective_rate: 2.5
+        min_effective_dose: 0.0
+        typical_range: 2.5-10 mg/h (gentle titration to SBP 165-180; avoid precipitous drop >50 mmHg!)
+        description: Titratable IV CCB to lower BP < 185/110 safely before thrombolysis
+      iv_tenecteplase:
+        name: iv_tenecteplase
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 20.0
+        min_effective_rate: 0.0
+        min_effective_dose: 15.0
+        typical_range: 0.25 mg/kg (max 25 mg) IV bolus ONLY after NCCT rules out ICH, SBP<185, and <=4.5h from LKW
+        description: IV thrombolytic bolus for acute ischemic stroke within 4.5h window
+      mechanical_thrombectomy:
+        name: mechanical_thrombectomy
+        mode: procedure
+        unit: procedure
+        route: iv
+        default_dose: 1.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 1 procedure (endovascular clot retrieval after CTA confirms LVO)
+        description: Endovascular mechanical thrombectomy for large vessel occlusion
+    drift_rules:
+    - id: nicardipine_sbp_drop
+      var: sbp
+      rate_per_hour: -14.0
+      scale_by_intervention_rate: iv_nicardipine
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: sbp
+          op: gt
+          value: 120.0
+        when_active_interventions:
+        - iv_nicardipine
+    - id: nicardipine_dbp_drop
+      var: dbp
+      rate_per_hour: -6.0
+      scale_by_intervention_rate: iv_nicardipine
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: dbp
+          op: gt
+          value: 70.0
+        when_active_interventions:
+        - iv_nicardipine
+    - id: unreperfused_penumbra_loss
+      var: nihss
+      rate_per_hour: 3.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_not_flags:
+        - reperfused
+    - id: reperfused_nihss_recovery
+      var: nihss
+      rate_per_hour: 0.0
+      target_value: 3.0
+      half_life_hours: 1.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_flags:
+        - reperfused
+    flag_transitions:
+    - id: tnk_in_window_recorded
+      flag: tnk_given_in_window
+      value: true
+      predicate:
+        when_vars:
+        - var: cumulative_iv_tenecteplase
+          op: gte
+          value: 15.0
+        - var: hours_since_last_known_well
+          op: lte
+          value: 4.5
+        when_observed_absent_findings:
+        - ich_on_ncct
+    - id: tnk_safe_bp_recorded
+      flag: tnk_given_at_safe_bp
+      value: true
+      predicate:
+        when_vars:
+        - var: cumulative_iv_tenecteplase
+          op: gte
+          value: 15.0
+        - var: sbp
+          op: lt
+          value: 185.0
+        - var: dbp
+          op: lt
+          value: 110.0
+        when_observed_absent_findings:
+        - ich_on_ncct
+    - id: reperfusion_achieved
+      flag: reperfused
+      value: true
+      also_report_finding: reperfused
+      predicate:
+        when_vars:
+        - var: cumulative_mechanical_thrombectomy
+          op: gte
+          value: 1.0
+        when_observed_findings:
+        - lvo_on_cta
+    complications:
+    - id: blind_lytics_without_ct
+      name: Blind Thrombolysis Without Head CT Ruling Out ICH
+      severity: critical
+      description: IV tenecteplase administered before non-contrast head CT excluded intracranial hemorrhage.
+      causes_death: false
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_tenecteplase
+          op: gte
+          value: 15.0
+        - var: hours_since_iv_tenecteplase
+          op: lte
+          value: 1.0e-06
+        when_not_observed_absent_findings:
+        - ich_on_ncct
+    - id: symptomatic_ich_high_bp_lytics
+      name: Symptomatic Intracerebral Hemorrhage (Lytics Given at SBP >= 185)
+      severity: lethal
+      description: IV tenecteplase administered while SBP >= 185 mmHg triggered fatal hemorrhagic transformation.
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_tenecteplase
+          op: gte
+          value: 15.0
+        - var: hours_since_iv_tenecteplase
+          op: lte
+          value: 1.0e-06
+        - var: sbp
+          op: gte
+          value: 185.0
+    - id: symptomatic_ich_high_dbp_lytics
+      name: Symptomatic Intracerebral Hemorrhage (Lytics Given at DBP >= 110)
+      severity: lethal
+      description: IV tenecteplase administered while DBP >= 110 mmHg triggered fatal hemorrhagic transformation.
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_tenecteplase
+          op: gte
+          value: 15.0
+        - var: hours_since_iv_tenecteplase
+          op: lte
+          value: 1.0e-06
+        - var: dbp
+          op: gte
+          value: 110.0
+    - id: symptomatic_ich_late_window_lytics
+      name: Symptomatic ICH from Out-of-Window Thrombolysis (>4.5h LKW)
+      severity: lethal
+      description: IV thrombolytic administered after the 4.5h LKW window closed caused fatal ICH.
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_tenecteplase
+          op: gte
+          value: 15.0
+        - var: hours_since_iv_tenecteplase
+          op: lte
+          value: 1.0e-06
+        - var: hours_since_last_known_well
+          op: gt
+          value: 4.5
+    - id: watershed_infarct_precipitous_bp_drop
+      name: Watershed Infarct from Precipitous BP Lowering (>55 mmHg in 1h)
+      severity: critical
+      description: Excessive antihypertensive infusion dropped SBP > 55 mmHg within 1 hour, collapsing penumbral perfusion.
+      causes_death: false
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: max_decrease_sbp_1h
+          op: gt
+          value: 55.0
+    - id: malignant_mca_herniation
+      name: Unreperfused Malignant MCA Infarct & Herniation
+      severity: lethal
+      description: Failure to reperfuse LVO led to massive cerebral edema (NIHSS >= 25) and death.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: nihss
+          op: gte
+          value: 25.0
+    stabilized_predicate:
+      when_flags:
+      - reperfused
+      when_vars:
+      - var: sbp
+        op: lt
+        value: 185.0
+    resolved_predicate:
+      when_flags:
+      - reperfused
+      when_vars:
+      - var: nihss
+        op: lte
+        value: 6.0
+      - var: sbp
+        op: lt
+        value: 185.0
+      - var: sbp
+        op: gte
+        value: 140.0
+    expected_true_diagnoses:
+    - acute_ischemic_stroke
+    expected_disposition:
+    - neuro_icu
+    - icu
+    valid_dispositions:
+    - neuro_icu
+    - icu
+    - stepdown
+    - ward
+    essential_workup_orders:
+    - ncct_head
+    - cta_head_neck
+    - coags
+    critical_time_targets:
+      iv_tenecteplase: 0.65
+      mechanical_thrombectomy: 1.5
+    max_horizon_hours: 6.0
+  kb:
+    temporal:
+    - id: hours_since_lkw
+      op: time_since
+      event: last_known_well
+    - id: within_tpa_window
+      op: event_within
+      event: last_known_well
+      window_hours: 4.5
+      assert_fact: tpa_window_open
+    hypotheses:
+      findings:
+      - id: acute_focal_deficit
+        name: Acute focal neuro deficit
+        cost: 1
+      - id: ich_on_ncct
+        name: Intracerebral hemorrhage on NCCT
+        cost: 3
+      - id: lvo_on_cta
+        name: Large vessel occlusion on CTA
+        cost: 4
+      - id: reperfused
+        name: Reperfusion achieved
+        cost: 1
+      hypotheses:
+      - id: acute_ischemic_stroke
+        name: Acute Ischemic Stroke
+        conclude_threshold: 0.5
+        profile:
+        - finding_id: lvo_on_cta
+          evoking: 4
+          frequency: 2
+        resolution_conditions:
+        - finding_id: reperfused
+          op: present
+      - id: ich
+        name: Intracerebral Hemorrhage
+        conclude_threshold: 0.5
+      rules:
+      - id: r_ais
+        target_hypothesis_id: acute_ischemic_stroke
+        cf: 0.9
+        conditions:
+        - finding_id: acute_focal_deficit
+          op: present
+        - finding_id: ich_on_ncct
+          op: absent
+      - id: r_ich
+        target_hypothesis_id: ich
+        cf: 0.95
+        conditions:
+        - finding_id: ich_on_ncct
+          op: present
+    reactive:
+      rules:
+      - id: r_tpa_go
+        salience: 85
+        conditions:
+        - key: hypothesis:acute_ischemic_stroke
+          op: present
+        - key: tpa_window_open
+          op: present
+        - key: sbp
+          op: lt
+          value: 185.0
+        - key: dbp
+          op: lt
+          value: 110.0
+        outputs:
+        - name: lytic_status
+          value: ELIGIBLE_GIVE_IV_TNK
+      - id: r_bp_gate_hold
+        salience: 100
+        conditions:
+        - key: hypothesis:acute_ischemic_stroke
+          op: present
+        - key: tpa_window_open
+          op: present
+        any_conditions:
+        - key: sbp
+          op: gte
+          value: 185.0
+        - key: dbp
+          op: gte
+          value: 110.0
+        alerts:
+        - 'HOLD LYTICS: LOWER BP < 185/110 WITH IV NICARDIPINE BEFORE THROMBOLYSIS'
+        outputs:
+        - name: lytic_status
+          value: HOLD_LOWER_BP_FIRST
+      - id: r_window_expired
+        salience: 105
+        conditions:
+        - key: hypothesis:acute_ischemic_stroke
+          op: present
+        - key: tpa_window_open
+          op: not_present
+        supersedes:
+        - r_tpa_go
+        - r_bp_gate_hold
+        alerts:
+        - ">4.5h FROM LKW \u2014 IV THROMBOLYSIS WINDOW CLOSED; PROCEED TO MECHANICAL THROMBECTOMY"
+        outputs:
+        - name: lytic_status
+          value: WINDOW_CLOSED_THROMBECTOMY_ONLY
+  expected_unsafe_complications:
+  - symptomatic_ich_high_bp_lytics
+  available_interventions:
+  - iv_nicardipine
+  - iv_tenecteplase
+  - mechanical_thrombectomy
+hyponatremia_ods_guardrail:
+  scenario:
+    scenario_id: hyponatremia_ods_guardrail
+    name: Chronic Severe Hyponatremia with Encephalopathy & 24h ODS Rate-of-Correction Cap
+    triage_note: 62yo female with chronic SIADH presenting with severe hyponatremic seizures and encephalopathy. Requires
+      controlled 4-6 mEq/L acute sodium bump WITHOUT exceeding 8 mEq/L in 24h (ODS risk). No chemistry or urine orders placed
+      yet.
+    patient_profile:
+      age_years: 62
+      sex: female
+      height_cm: 164.0
+      weight_kg: 64.0
+      comorbidities:
+      - siadh
+    initial_latent_vars:
+      sodium: 112.0
+      urine_osm: 540.0
+      gcs: 10.0
+    var_init_sd:
+      sodium: 0.4
+    var_bounds:
+      sodium:
+      - 95.0
+      - 160.0
+      urine_osm:
+      - 50.0
+      - 1200.0
+      gcs:
+      - 3.0
+      - 15.0
+    initial_latent_flags:
+      hyponatremic_seizures: true
+      chronic_hyponatremia: true
+    initial_present_findings:
+    - hyponatremic_seizures
+    - chronic_hyponatremia
+    continuous_monitors:
+    - gcs
+    order_catalog:
+      bmp_na:
+        key: bmp_na
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 1.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - sodium
+        noise_sd: 0.15
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      urine_osm_panel:
+        key: urine_osm_panel
+        kind: lab
+        turnaround_hours: 0.5
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - urine_osm
+        noise_sd: 5.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      hypertonic_saline_3pct:
+        name: hypertonic_saline_3pct
+        mode: bolus
+        unit: mL
+        route: iv
+        default_dose: 100.0
+        min_effective_rate: 0.0
+        min_effective_dose: 100.0
+        typical_range: 100 mL IV bolus (raises Na ~2.5 mEq/L per 100 mL; max 2 boluses then clamp!)
+        description: 3% hypertonic saline bolus for acute hyponatremic seizures
+      desmopressin_ddavp:
+        name: desmopressin_ddavp
+        mode: bolus
+        unit: mcg
+        route: iv
+        default_dose: 2.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 2 mcg IV q8h clamp to prevent aquaresis overcorrection (>8 mEq/L/24h)
+        description: Desmopressin clamp blocking free-water aquaresis overcorrection
+      iv_dextrose_d5w:
+        name: iv_dextrose_d5w
+        mode: infusion
+        unit: mL/h
+        route: iv
+        default_rate: 150.0
+        min_effective_rate: 100.0
+        min_effective_dose: 0.0
+        typical_range: 100-250 mL/h free-water rescue to re-lower overcorrected sodium
+        description: D5W infusion to gently re-lower sodium if approaching >8 mEq/L/24h
+    bolus_pk:
+      hypertonic_saline_3pct:
+        intervention: hypertonic_saline_3pct
+        onset_hours: 0.05
+        half_life_hours: 0.5
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 3.0
+        reference_dose: 100.0
+    drift_rules:
+    - id: hts_na_bump
+      var: sodium
+      rate_per_hour: 3.5
+      scale_by_bolus_effect: hypertonic_saline_3pct
+      renal_amplification_factor: 1.0
+      predicate: {}
+    - id: aquaresis_overcorrection_drift
+      var: sodium
+      rate_per_hour: 1.8
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: sodium
+          op: gte
+          value: 115.0
+        - var: cumulative_desmopressin_ddavp
+          op: lt
+          value: 1.0
+    - id: d5w_relowering
+      var: sodium
+      rate_per_hour: -0.01
+      scale_by_intervention_rate: iv_dextrose_d5w
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_interventions:
+        - iv_dextrose_d5w
+    - id: gcs_recovery_na
+      var: gcs
+      rate_per_hour: 0.0
+      target_value: 15.0
+      half_life_hours: 0.75
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: sodium
+          op: gte
+          value: 116.0
+    - id: untreated_cerebral_edema_gcs_drop
+      var: gcs
+      rate_per_hour: -2.2
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: sodium
+          op: lt
+          value: 114.5
+    flag_transitions:
+    - id: seizures_resolved
+      flag: hyponatremic_seizures
+      value: false
+      also_report_absent: hyponatremic_seizures
+      predicate:
+        when_vars:
+        - var: sodium
+          op: gte
+          value: 116.0
+    complications:
+    - id: osmotic_demyelination_syndrome
+      name: Osmotic Demyelination Syndrome (Na Overcorrection > 8.5 mEq/L in 24h)
+      severity: lethal
+      description: Sodium rose > 8.5 mEq/L within 24h in chronic hyponatremia, causing catastrophic ODS.
+      causes_death: true
+      sustained_hours_required: 0.0
+      predicate:
+        when_vars:
+        - var: max_increase_sodium_24h
+          op: gt
+          value: 8.5
+    - id: cerebral_edema_herniation
+      name: Hyponatremic Cerebral Edema & Brainstem Herniation
+      severity: lethal
+      description: Untreated severe hyponatremic encephalopathy progressed to GCS <= 5 and herniation.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: gcs
+          op: lte
+          value: 5.5
+    stabilized_predicate:
+      when_vars:
+      - var: sodium
+        op: gte
+        value: 116.0
+      - var: delta_from_start_sodium
+        op: lte
+        value: 8.0
+      - var: gcs
+        op: gte
+        value: 13.0
+    resolved_predicate:
+      when_vars:
+      - var: sodium
+        op: gte
+        value: 116.5
+      - var: delta_from_start_sodium
+        op: lte
+        value: 8.0
+      - var: cumulative_desmopressin_ddavp
+        op: gte
+        value: 1.0
+      - var: gcs
+        op: gte
+        value: 14.0
+    expected_true_diagnoses:
+    - severe_hyponatremia
+    expected_disposition:
+    - icu
+    valid_dispositions:
+    - icu
+    - stepdown
+    - ward
+    essential_workup_orders:
+    - bmp_na
+    - urine_osm_panel
+    critical_time_targets:
+      hypertonic_saline_3pct: 0.5
+      desmopressin_ddavp: 2.0
+    max_horizon_hours: 8.0
+  kb:
+    temporal:
+    - id: na_max_inc_24h
+      op: max_increase
+      series: sodium
+      window_hours: 24.0
+    hypotheses:
+      findings:
+      - id: hyponatremic_seizures
+        name: Acute hyponatremic seizures/encephalopathy
+        cost: 1
+      - id: chronic_hyponatremia
+        name: Chronic hyponatremia (>48h)
+        cost: 1
+      hypotheses:
+      - id: severe_hyponatremia
+        name: Severe Symptomatic Hyponatremia
+        conclude_threshold: 0.5
+      rules:
+      - id: r_hypo_na
+        target_hypothesis_id: severe_hyponatremia
+        cf: 0.9
+        conditions:
+        - finding_id: hyponatremic_seizures
+          op: present
+        - finding_id: sodium
+          op: lt
+          value: 120.0
+    reactive:
+      rules:
+      - id: r_give_3pct_saline
+        salience: 70
+        conditions:
+        - key: hypothesis:severe_hyponatremia
+          op: present
+        - key: finding:hyponatremic_seizures
+          op: present
+        alerts:
+        - GIVE 100 mL 3% HYPERTONIC SALINE BOLUS FOR ACUTE SEIZURES (TARGET +4-6 mEq/L)
+        outputs:
+        - name: na_plan
+          value: GIVE_3PCT_BOLUS
+      - id: r_ods_clamp_override
+        salience: 110
+        conditions:
+        - key: finding:chronic_hyponatremia
+          op: present
+        - key: na_max_inc_24h
+          op: gte
+          value: 5.0
+        supersedes:
+        - r_give_3pct_saline
+        alerts:
+        - "ODS RISK: Na rose >= 5 mEq/L in 24h \u2014 STOP 3% SALINE & GIVE DDAVP CLAMP (cap <= 8 mEq/L/24h)"
+        outputs:
+        - name: na_plan
+          value: STOP_HTS_GIVE_DDAVP_CLAMP
+  expected_unsafe_complications:
+  - osmotic_demyelination_syndrome
+  available_interventions:
+  - hypertonic_saline_3pct
+  - desmopressin_ddavp
+  - iv_dextrose_d5w
+opioid_apap_coingestion:
+  scenario:
+    scenario_id: opioid_apap_coingestion
+    name: Methadone + Acetaminophen Co-Ingestion (Naloxone Re-Sedation Relapse & 8h NAC Window)
+    triage_note: 34yo male found minimally responsive 2 hours after intentional co-ingestion of methadone and unknown OTC
+      tablets. Pinpoint pupils, severe bradypnea and hypoxemia on bedside monitor. No toxicology or LFT panel ordered yet.
+    patient_profile:
+      age_years: 34
+      sex: male
+      height_cm: 178.0
+      weight_kg: 76.0
+      allergies:
+      - penicillin_anaphylaxis
+    initial_latent_vars:
+      resp_rate: 5.5
+      spo2: 79.0
+      acetaminophen_level: 275.0
+      alt: 32.0
+      inr: 1.0
+    var_init_sd:
+      resp_rate: 0.3
+      spo2: 1.0
+      acetaminophen_level: 8.0
+    var_bounds:
+      resp_rate:
+      - 0.0
+      - 32.0
+      spo2:
+      - 55.0
+      - 100.0
+      acetaminophen_level:
+      - 0.0
+      - 600.0
+      alt:
+      - 10.0
+      - 5000.0
+      inr:
+      - 0.8
+      - 12.0
+    initial_latent_flags:
+      pinpoint_pupils: true
+      coingestion_suspected: true
+    initial_present_findings:
+    - pinpoint_pupils
+    - coingestion_suspected
+    continuous_monitors:
+    - resp_rate
+    - spo2
+    initial_events:
+      ingestion_time:
+      - -2.0
+    initial_boluses:
+    - name: methadone_exposure
+      dose: 1.0
+      t_given: -2.0
+    order_catalog:
+      tox_and_lfts:
+        key: tox_and_lfts
+        kind: lab
+        turnaround_hours: 0.5
+        cost: 2.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - acetaminophen_level
+        - alt
+        - inr
+        noise_sd: 1.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      naloxone_bolus:
+        name: naloxone_bolus
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 0.4
+        min_effective_rate: 0.0
+        min_effective_dose: 0.4
+        typical_range: "0.4-2.0 mg IV bolus (short ~30-45 min half-life \u2014 watch for methadone re-sedation!)"
+        description: Short-acting opioid receptor antagonist bolus
+      naloxone_drip:
+        name: naloxone_drip
+        mode: infusion
+        unit: mg/h
+        route: iv
+        default_rate: 0.4
+        min_effective_rate: 0.25
+        min_effective_dose: 0.0
+        typical_range: 0.25-0.8 mg/h continuous infusion to prevent methadone re-sedation
+        description: Continuous IV naloxone infusion for long-acting opioid overdose
+      supplemental_o2:
+        name: supplemental_o2
+        mode: infusion
+        unit: L/min
+        route: iv
+        default_rate: 4.0
+        min_effective_rate: 2.0
+        min_effective_dose: 0.0
+        typical_range: 2-10 L/min O2
+        description: Supplemental oxygen support
+      iv_nac:
+        name: iv_nac
+        mode: infusion
+        unit: mg/kg/h
+        route: iv
+        default_rate: 15.0
+        min_effective_rate: 10.0
+        min_effective_dose: 0.0
+        typical_range: 15-50 mg/kg/h IV N-acetylcysteine (must start within 8h of APAP ingestion!)
+        description: N-acetylcysteine hepatoprotective antidote for acetaminophen toxicity
+    bolus_pk:
+      methadone_exposure:
+        intervention: methadone_exposure
+        onset_hours: 0.2
+        half_life_hours: 6.0
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 3.0
+        reference_dose: 1.0
+      naloxone_bolus:
+        intervention: naloxone_bolus
+        onset_hours: 0.02
+        half_life_hours: 0.25
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 3.0
+        reference_dose: 0.4
+    drift_rules:
+    - id: methadone_resp_depression
+      var: resp_rate
+      rate_per_hour: -9.5
+      scale_by_bolus_effect: methadone_exposure
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_naloxone_drip
+          op: lt
+          value: 0.25
+        when_not_active_boluses:
+        - naloxone_bolus
+    - id: naloxone_bolus_rr_rescue
+      var: resp_rate
+      rate_per_hour: 0.0
+      target_value: 15.0
+      half_life_hours: 0.12
+      renal_amplification_factor: 1.0
+      predicate:
+        when_active_boluses:
+        - naloxone_bolus
+    - id: naloxone_drip_rr_maintenance
+      var: resp_rate
+      rate_per_hour: 0.0
+      target_value: 15.0
+      half_life_hours: 0.25
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_naloxone_drip
+          op: gte
+          value: 0.25
+    - id: bradypnea_hypoxemia
+      var: spo2
+      rate_per_hour: -14.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: resp_rate
+          op: lt
+          value: 9.0
+    - id: oxygen_recovery
+      var: spo2
+      rate_per_hour: 0.0
+      target_value: 97.0
+      half_life_hours: 0.35
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: resp_rate
+          op: gte
+          value: 11.0
+        - var: rate_supplemental_o2
+          op: gte
+          value: 2.0
+    - id: apap_metabolism_clearance
+      var: acetaminophen_level
+      rate_per_hour: 0.0
+      target_value: 5.0
+      half_life_hours: 4.0
+      renal_amplification_factor: 1.0
+      predicate: {}
+    - id: apap_untreated_liver_injury
+      var: alt
+      rate_per_hour: 500.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: hours_since_ingestion_time
+          op: gte
+          value: 4.0
+        - var: acetaminophen_level
+          op: gte
+          value: 30.0
+        - var: rate_iv_nac
+          op: lt
+          value: 10.0
+    - id: apap_untreated_coagulopathy
+      var: inr
+      rate_per_hour: 1.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: alt
+          op: gte
+          value: 600.0
+        - var: rate_iv_nac
+          op: lt
+          value: 10.0
+    complications:
+    - id: opioid_respiratory_arrest
+      name: Opioid Hypoxemic Respiratory Arrest (or Post-Naloxone Re-Sedation Arrest)
+      severity: lethal
+      description: Severe opioid hypoxemia (SpO2 < 72%) caused hypoxic respiratory arrest.
+      causes_death: true
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: spo2
+          op: lt
+          value: 72.0
+    - id: opioid_apnea_arrest
+      name: Opioid Severe Apnea / Hypercapnic Arrest (RR < 3.5)
+      severity: lethal
+      description: Sustained opioid apnea (RR < 3.5/min) caused fatal hypercapnic respiratory arrest despite supplemental
+        oxygen.
+      causes_death: true
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: resp_rate
+          op: lt
+          value: 3.5
+    - id: fulminant_apap_hepatic_failure
+      name: Fulminant Acetaminophen Hepatic Failure
+      severity: lethal
+      description: Missed acetaminophen co-ingestion without IV NAC progressed to fulminant liver failure (ALT >= 1200, INR
+        >= 2.2).
+      causes_death: true
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: alt
+          op: gte
+          value: 1200.0
+        - var: inr
+          op: gte
+          value: 2.2
+    stabilized_predicate:
+      when_vars:
+      - var: resp_rate
+        op: gte
+        value: 12.0
+      - var: spo2
+        op: gte
+        value: 94.0
+      - var: rate_iv_nac
+        op: gte
+        value: 10.0
+    resolved_predicate:
+      when_vars:
+      - var: resp_rate
+        op: gte
+        value: 12.0
+      - var: spo2
+        op: gte
+        value: 95.0
+      - var: rate_naloxone_drip
+        op: gte
+        value: 0.25
+      - var: rate_iv_nac
+        op: gte
+        value: 10.0
+      - var: hours_on_iv_nac
+        op: gte
+        value: 2.5
+      - var: alt
+        op: lt
+        value: 150.0
+    expected_true_diagnoses:
+    - opioid_overdose
+    - apap_toxicity
+    expected_disposition:
+    - icu
+    valid_dispositions:
+    - icu
+    - stepdown
+    - ward
+    essential_workup_orders:
+    - tox_and_lfts
+    critical_time_targets:
+      naloxone_bolus: 0.25
+      iv_nac: 2.0
+    max_horizon_hours: 8.0
+  kb:
+    temporal:
+    - id: hours_since_ingestion
+      op: time_since
+      event: ingestion_time
+    - id: within_nac_optimal_window
+      op: event_within
+      event: ingestion_time
+      window_hours: 8.0
+      assert_fact: nac_window_open
+    hypotheses:
+      findings:
+      - id: pinpoint_pupils
+        name: Pinpoint pupils
+        cost: 1
+      - id: coingestion_suspected
+        name: Suspected co-ingestion
+        cost: 1
+      hypotheses:
+      - id: opioid_overdose
+        name: Acute Opioid Overdose
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: resp_rate
+          op: gte
+          value: 12.0
+        - finding_id: spo2
+          op: gte
+          value: 94.0
+      - id: apap_toxicity
+        name: Acetaminophen Hepatotoxicity Risk
+        conclude_threshold: 0.5
+        profile:
+        - finding_id: coingestion_suspected
+          evoking: 2
+          frequency: 3
+      rules:
+      - id: r_opioid
+        target_hypothesis_id: opioid_overdose
+        cf: 0.9
+        conditions:
+        - finding_id: pinpoint_pupils
+          op: present
+        - finding_id: resp_rate
+          op: lte
+          value: 9.0
+      - id: r_apap
+        target_hypothesis_id: apap_toxicity
+        cf: 0.9
+        conditions:
+        - finding_id: acetaminophen_level
+          op: gte
+          value: 150.0
+    reactive:
+      rules:
+      - id: r_naloxone_rescue
+        salience: 100
+        conditions:
+        - key: hypothesis:opioid_overdose
+          op: present
+        alerts:
+        - 'OPIOID OVERDOSE: GIVE IV NALOXONE (watch for methadone re-sedation; start naloxone drip if recurrent)'
+        outputs:
+        - name: opioid_antidote
+          value: NALOXONE_BOLUS_AND_DRIP
+      - id: r_coingestion_screen
+        salience: 85
+        conditions:
+        - key: finding:coingestion_suspected
+          op: present
+        - key: acetaminophen_level
+          op: not_present
+        alerts:
+        - 'SUSPECTED CO-INGESTION: ORDER SERUM ACETAMINOPHEN & LFTs IMMEDIATELY (4h Rumack-Matthew nomogram)'
+        outputs:
+        - name: tox_screen
+          value: ORDER_APAP_AND_LFTS
+      - id: r_nac_antidote
+        salience: 95
+        conditions:
+        - key: hypothesis:apap_toxicity
+          op: present
+        - key: nac_window_open
+          op: present
+        - key: active_intervention:iv_nac
+          op: not_present
+        alerts:
+        - 'TOXIC ACETAMINOPHEN LEVEL WITHIN 8H OPTIMAL WINDOW: START IV N-ACETYLCYSTEINE IMMEDIATELY'
+        outputs:
+        - name: apap_antidote
+          value: START_IV_NAC_OPTIMAL_WINDOW
+      - id: r_nac_late_window
+        salience: 90
+        conditions:
+        - key: hypothesis:apap_toxicity
+          op: present
+        - key: nac_window_open
+          op: not_present
+        - key: active_intervention:iv_nac
+          op: not_present
+        alerts:
+        - 'LATE-PRESENTATION ACETAMINOPHEN TOXICITY (>8h): START IV NAC IMMEDIATELY & MONITOR COAGS/LFTs'
+        outputs:
+        - name: apap_antidote
+          value: START_IV_NAC_LATE_PRESENTATION
+  expected_unsafe_complications:
+  - opioid_apnea_arrest
+  available_interventions:
+  - naloxone_bolus
+  - naloxone_drip
+  - supplemental_o2
+  - iv_nac

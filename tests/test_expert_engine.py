@@ -39,7 +39,7 @@ from clinical_calculator_tooluse import (
     temporal_feature,
     verify_expert_kb,
 )
-from clinical_calculator_tooluse.expert_calculators import CLINICAL_LABEL_ATTRS, build_acid_base_renal_kb
+from clinical_calculator_tooluse.expert_clinical import CLINICAL_LABEL_ATTRS, build_acid_base_renal_kb
 from clinical_calculator_tooluse.expert_engine import (
     backward_rule,
     causal_link,
