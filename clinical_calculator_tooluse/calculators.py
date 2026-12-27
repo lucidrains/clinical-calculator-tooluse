@@ -221,6 +221,12 @@ ALBUMIN_TO_G_DL = {
     'mg/dl': 1e-3
 }
 
+BILIRUBIN_TO_MG_DL = {
+    'mg/dl': 1.,
+    'umol/l': 1. / 17.1,
+    'micromol/l': 1. / 17.1
+}
+
 GLUCOSE_TO_MG_DL = {
     'mg/dl': 1.,
     'mmol/l': 18.0182,
@@ -280,6 +286,9 @@ def to_mg_dl_calcium(val: float, unit: str = 'mg/dL') -> float:
 
 def to_g_dl_albumin(val: float, unit: str = 'g/dL') -> float:
     return convert_unit(val, unit, ALBUMIN_TO_G_DL, 'albumin')
+
+def to_mg_dl_bilirubin(val: float, unit: str = 'mg/dL') -> float:
+    return convert_unit(val, unit, BILIRUBIN_TO_MG_DL, 'bilirubin')
 
 def to_mg_dl_glucose(val: float, unit: str = 'mg/dL') -> float:
     return convert_unit(val, unit, GLUCOSE_TO_MG_DL, 'glucose')
@@ -451,3 +460,148 @@ def fib4(
         FIB4Risk.HIGH
     )
     return FIB4Result(score, risk)
+
+
+# ckd-epi 2021 creatinine egfr (race-free, Inker et al. NEJM 2021)
+
+class CKDStage(str, Enum):
+    G1 = "G1 Normal or High (>=90)"
+    G2 = "G2 Mildly Decreased (60-89)"
+    G3A = "G3a Mildly to Moderately Decreased (45-59)"
+    G3B = "G3b Moderately to Severely Decreased (30-44)"
+    G4 = "G4 Severely Decreased (15-29)"
+    G5 = "G5 Kidney Failure (<15)"
+
+class CKDEPIResult(NamedTuple):
+    score: float
+    interpretation: CKDStage
+
+def ckd_epi_egfr(
+    age: float,
+    serum_creatinine: float,
+    female_sex: bool = False,
+    serum_creatinine_unit: str = 'mg/dL',
+) -> CKDEPIResult:
+    age_f = float(age)
+    scr = to_mg_dl_creatinine(serum_creatinine, serum_creatinine_unit)
+    if age_f <= 0 or scr <= 0:
+        raise ValueError('age and serum_creatinine must be positive')
+
+    kappa = 0.7 if female_sex else 0.9
+    alpha = -0.241 if female_sex else -0.302
+    sex_factor = 1.012 if female_sex else 1.0
+    ratio = scr / kappa
+
+    score = 142.0 * (min(ratio, 1.0) ** alpha) * (max(ratio, 1.0) ** -1.200) * (0.9938 ** age_f) * sex_factor
+
+    stage = (
+        CKDStage.G1 if score >= 90.0 else
+        CKDStage.G2 if score >= 60.0 else
+        CKDStage.G3A if score >= 45.0 else
+        CKDStage.G3B if score >= 30.0 else
+        CKDStage.G4 if score >= 15.0 else
+        CKDStage.G5
+    )
+    return CKDEPIResult(score, stage)
+
+
+# cockcroft-gault creatinine clearance (with AdjBW when height_cm provided and weight > IBW)
+
+class RenalFunctionTier(str, Enum):
+    NORMAL = "Normal (>=60 mL/min)"
+    MODERATE = "Moderate Renal Impairment (30-59 mL/min)"
+    SEVERE = "Severe Renal Impairment (15-29 mL/min)"
+    KIDNEY_FAILURE = "Kidney Failure (<15 mL/min)"
+
+class CockcroftGaultResult(NamedTuple):
+    score: float
+    interpretation: RenalFunctionTier
+
+def cockcroft_gault(
+    age: float,
+    weight_kg: float,
+    serum_creatinine: float,
+    female_sex: bool = False,
+    height_cm: float = 0.0,
+    serum_creatinine_unit: str = 'mg/dL',
+) -> CockcroftGaultResult:
+    age_f = float(age)
+    wt = float(weight_kg)
+    scr = to_mg_dl_creatinine(serum_creatinine, serum_creatinine_unit)
+    if age_f <= 0 or wt <= 0 or scr <= 0:
+        raise ValueError('age, weight_kg, and serum_creatinine must be positive')
+
+    wt_used = wt
+    if float(height_cm) > 0.0:
+        base = 45.5 if female_sex else 50.0
+        ibw = max(30.0, base + 2.3 * (float(height_cm) / 2.54 - 60.0))
+        wt_used = wt if wt <= ibw else (ibw + 0.4 * (wt - ibw))
+
+    sex_factor = 0.85 if female_sex else 1.0
+    score = max(0.0, ((140.0 - age_f) * wt_used) / (72.0 * scr) * sex_factor)
+
+    interp = (
+        RenalFunctionTier.NORMAL if score >= 60.0 else
+        RenalFunctionTier.MODERATE if score >= 30.0 else
+        RenalFunctionTier.SEVERE if score >= 15.0 else
+        RenalFunctionTier.KIDNEY_FAILURE
+    )
+    return CockcroftGaultResult(score, interp)
+
+
+# child-turcotte-pugh (child-pugh) cirrhosis severity score
+
+class ChildPughClass(str, Enum):
+    A = "Child-Pugh Class A (Mild Hepatic Impairment, 5-6)"
+    B = "Child-Pugh Class B (Moderate Hepatic Impairment, 7-9)"
+    C = "Child-Pugh Class C (Severe Hepatic Impairment, 10-15)"
+
+class ChildPughResult(NamedTuple):
+    score: int
+    interpretation: ChildPughClass
+
+_ASCITES_POINTS = {
+    'none': 1, 'absent': 1, 'no': 1, '0': 1,
+    'mild': 2, 'slight': 2, 'moderate': 2, 'controlled': 2, 'diuretic_responsive': 2, '1': 2, '2': 2,
+    'severe': 3, 'tense': 3, 'refractory': 3, 'diuretic_refractory': 3, '3': 3,
+}
+
+_ENCEPH_POINTS = {
+    'none': 1, 'absent': 1, 'no': 1, 'grade_0': 1, '0': 1,
+    'mild': 2, 'moderate': 2, 'grade_1': 2, 'grade_2': 2, 'grade_1_2': 2, '1': 2, '2': 2,
+    'severe': 3, 'grade_3': 3, 'grade_4': 3, 'grade_3_4': 3, 'coma': 3, '3': 3, '4': 3,
+}
+
+def child_pugh(
+    bilirubin: float,
+    albumin: float,
+    inr: float,
+    ascites: str = 'none',
+    encephalopathy: str = 'none',
+    bilirubin_unit: str = 'mg/dL',
+    albumin_unit: str = 'g/dL',
+) -> ChildPughResult:
+    bili = to_mg_dl_bilirubin(bilirubin, bilirubin_unit)
+    alb = to_g_dl_albumin(albumin, albumin_unit)
+    inr_f = float(inr)
+    if bili < 0 or alb <= 0 or inr_f <= 0:
+        raise ValueError('bilirubin must be non-negative and albumin/inr must be positive')
+
+    asc_key = str(ascites).strip().lower().replace('-', '_').replace(' ', '_')
+    enc_key = str(encephalopathy).strip().lower().replace('-', '_').replace(' ', '_')
+    if asc_key not in _ASCITES_POINTS:
+        raise ValueError(f'unsupported ascites grade: {ascites!r}')
+    if enc_key not in _ENCEPH_POINTS:
+        raise ValueError(f'unsupported encephalopathy grade: {encephalopathy!r}')
+
+    bili_pts = 1 if bili < 2.0 else (2 if bili <= 3.0 else 3)
+    alb_pts = 1 if alb > 3.5 else (2 if alb >= 2.8 else 3)
+    inr_pts = 1 if inr_f < 1.7 else (2 if inr_f <= 2.3 else 3)
+    score = bili_pts + alb_pts + inr_pts + _ASCITES_POINTS[asc_key] + _ENCEPH_POINTS[enc_key]
+
+    cls = (
+        ChildPughClass.A if score <= 6 else
+        ChildPughClass.B if score <= 9 else
+        ChildPughClass.C
+    )
+    return ChildPughResult(score, cls)

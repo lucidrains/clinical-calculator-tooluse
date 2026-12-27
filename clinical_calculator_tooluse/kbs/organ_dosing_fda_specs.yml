@@ -1,0 +1,2717 @@
+source: FDA DailyMed SPL (openFDA drug/label API) + FDA NCTR DILIrank 2.0
+version: '2026.12'
+drugs:
+  acetaminophen:
+    renal_metric: crcl
+    openfda_queries:
+    - acetaminophen
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: extend_interval
+      dose: Extend dosing interval to >=6-8 hours and consider reduced total daily dose in severe renal impairment
+      quote: In severe renal impairment (CrCl <=30 mL/min), longer dosing intervals and reduced total daily dose
+        of acetaminophen may be warranted (Sec 8.7).
+      section: '8.7'
+    hepatic_tiers:
+    - label: child_pugh_c_or_acute
+      bands:
+      - child_pugh_c
+      - active_liver_injury
+      action: avoid
+      dose: CONTRAINDICATED in severe hepatic impairment / severe active liver disease (acute liver failure risk)
+      quote: Acetaminophen is contraindicated in patients with severe hepatic impairment or severe active liver
+        disease (Sec 4, 5.1, 8.6).
+      section: '4'
+    - label: child_pugh_a_b_cirrhosis
+      bands:
+      - child_pugh_a
+      - child_pugh_b
+      - cirrhosis_unspecified
+      action: max_dose_cap
+      dose: Cap total acetaminophen from ALL sources at <=2,000 mg/day in chronic liver disease / compensated cirrhosis
+      quote: Exceeding reduced daily limits in chronic liver disease/cirrhosis risks acute hepatic injury; cap <=2
+        g/day from all sources (Sec 2.2, 5.1).
+      section: '5.1'
+    generic_name: ACETAMINOPHEN
+    fda_set_id: 0f67c1bd-915b-4681-88dd-22f5154a80b3
+    fda_effective_time: '20240506'
+  acyclovir:
+    renal_metric: crcl
+    openfda_queries:
+    - acyclovir sodium
+    - acyclovir
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 50% of usual IV dose q24h with supplemental dose after each hemodialysis session; hydrate well
+      quote: 'CrCl 0-10 / HD: 50% dose every 24h plus additional dose after each dialysis session (~60% cleared
+        by HD) (Table 5).'
+      section: '2'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: 50% of usual IV dose every 24 hours; monitor for crystal nephropathy & neurotoxicity
+      quote: 'CrCl 0-10 mL/min/1.73m2: reduce IV acyclovir to 50% dose every 24 hours (Table 5).'
+      section: '2'
+    - label: crcl_10_24
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      action: extend_interval
+      dose: 100% of usual IV dose every 24 hours
+      quote: 'CrCl 10-25 mL/min/1.73m2: extend IV acyclovir to 100% dose every 24 hours (Table 5).'
+      section: '2'
+    - label: crcl_25_49
+      bands:
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: extend_interval
+      dose: 100% of usual IV dose every 12 hours
+      quote: 'CrCl 25-50 mL/min/1.73m2: extend IV acyclovir from q8h to every 12 hours (Table 5).'
+      section: '2'
+    generic_name: ACYCLOVIR SODIUM
+    fda_set_id: 23a7cf9e-f21b-06c2-e063-6394a90aa623
+    fda_effective_time: '20250718'
+  allopurinol:
+    renal_metric: crcl
+    openfda_queries:
+    - allopurinol
+    renal_tiers:
+    - label: crcl_lt_15_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - hemodialysis
+      action: max_dose_cap
+      dose: Start <=50 mg every other day (max ~100 mg/day; titrate slowly by 50 mg q2-4wk to urate goal; high SCAR/allopurinol
+        hypersensitivity risk)
+      quote: 'Allopurinol/oxipurinol are renally cleared: start at low dose and titrate slowly by 50 mg q2-4wk in
+        severe CKD to reduce SCAR risk (Sec 2.6, 8.6).'
+      section: '2.6'
+    - label: crcl_15_59
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Start low (50-100 mg daily; <=50 mg if CrCl <30) and titrate by 50 mg q2-4wk to serum urate target
+      quote: Initiate allopurinol at a lower dose in CKD and titrate gradually by 50 mg/day every 2-4 weeks while
+        monitoring renal function (Sec 2.6, 8.6).
+      section: '2.6'
+    generic_name: ALLOPURINOL
+    fda_set_id: 005048dd-844f-468c-bf56-1a09727e3477
+    fda_effective_time: '20240708'
+  amikacin:
+    renal_metric: crcl
+    openfda_queries:
+    - amikacin sulfate
+    - amikacin
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID amikacin in severe renal impairment if alternative exists; if used, 7.5 mg/kg load then redose
+        strictly by serum levels
+      quote: 'Boxed Warning: markedly increased nephrotoxicity/ototoxicity in impaired renal function; reduce/extend
+        dosing strictly via TDM (Boxed Warning, Sec 2).'
+      section: BW
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Normal 7.5 mg/kg loading dose, then reduce maintenance dose proportionally to CrCl with peak/trough
+        TDM
+      quote: Initiate with normal 7.5 mg/kg loading dose then reduce maintenance dose in proportion to CrCl and
+        monitor serum levels (Sec 2).
+      section: '2'
+    generic_name: AMIKACIN SULFATE
+    fda_set_id: 0b56f6df-a05d-4520-8bf0-d7cefe20f6ad
+    fda_effective_time: '20240408'
+  amoxicillin:
+    renal_metric: crcl
+    openfda_queries:
+    - amoxicillin and clavulanate potassium
+    - amoxicillin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 250-500 mg PO q24h + additional dose during/after hemodialysis; avoid 875 mg tablet
+      quote: 'Severe renal impairment/HD: avoid 875 mg tablet; dose 250-500 mg q24h with post-HD supplement (Sec
+        2.3).'
+      section: '2.3'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: 250-500 mg PO every 24 hours; do NOT use 875 mg tablet
+      quote: 'GFR <10 mL/min: reduce amoxicillin/clavulanate to 250-500 mg q24h; avoid 875 mg strength (Sec 2.3).'
+      section: '2.3'
+    - label: crcl_10_29
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: 250-500 mg PO every 12 hours; do NOT use 875 mg tablet
+      quote: 'GFR 10-30 mL/min: reduce to 250-500 mg q12h; patients with GFR <30 mL/min should not receive 875 mg
+        tablet (Sec 2.3).'
+      section: '2.3'
+    hepatic_tiers:
+    - label: hepatic_impairment
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - active_liver_injury
+      action: monitor
+      dose: Dose amoxicillin-clavulanate with caution and monitor LFTs regularly (cholestatic DILI risk)
+      quote: Hepatically impaired patients should be dosed with caution and hepatic function monitored at regular
+        intervals (Sec 2.4, 5.4).
+      section: '2.4'
+    generic_name: AMOXICILLIN AND CLAVULANATE POTASSIUM
+    fda_set_id: 00b86913-50c8-443f-8467-f4f499d358af
+    fda_effective_time: '20260723'
+  ampicillin:
+    renal_metric: crcl
+    openfda_queries:
+    - ampicillin and sulbactam
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: extend_interval
+      dose: Ampicillin/sulbactam 1.5-3 g IV q24h administered after hemodialysis
+      quote: 'CrCl 5-14 mL/min / HD: extend ampicillin/sulbactam to 1.5-3 g every 24 hours post-HD (Sec 2).'
+      section: '2'
+    - label: crcl_lt_15
+      bands:
+      - lt_10
+      - 10_to_15
+      action: extend_interval
+      dose: Ampicillin/sulbactam 1.5-3 g IV every 24 hours
+      quote: 'CrCl 5-14 mL/min: extend ampicillin/sulbactam dosing interval to every 24 hours (Sec 2).'
+      section: '2'
+    - label: crcl_15_29
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: extend_interval
+      dose: Ampicillin/sulbactam 1.5-3 g IV every 12 hours
+      quote: 'CrCl 15-29 mL/min: extend ampicillin/sulbactam dosing interval to every 12 hours (Sec 2).'
+      section: '2'
+    generic_name: AMPICILLIN AND SULBACTAM
+    fda_set_id: 35606b43-5914-423c-9bc7-fa3957eb2563
+    fda_effective_time: '20241118'
+  apixaban:
+    renal_metric: crcl
+    openfda_queries:
+    - apixaban
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: monitor
+      dose: 'NVAF on HD: 5 mg BID (reduce to 2.5 mg BID if age >=80 or weight <=60 kg); limited VTE data in ESRD/HD'
+      quote: In ESRD on HD for NVAF, 5 mg BID (2.5 mg BID if age >=80 or weight <=60 kg); observe closely for bleeding
+        (Sec 2.1, 8.6).
+      section: '8.6'
+    - label: crcl_lt_15
+      bands:
+      - lt_10
+      - 10_to_15
+      action: monitor
+      dose: 'CrCl <15 mL/min (non-dialysis): limited clinical data; check 2-of-3 dose-reduction criteria (age>=80,
+        wt<=60kg, SCr>=1.5)'
+      quote: 'NVAF dose reduction to 2.5 mg BID if >=2 of: age >=80 yr, weight <=60 kg, or SCr >=1.5 mg/dL (Sec
+        2.1, 8.6).'
+      section: '8.6'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: avoid
+      dose: AVOID apixaban in severe hepatic impairment (Child-Pugh C)
+      quote: Apixaban is not recommended in patients with severe hepatic impairment (Child-Pugh Class C) (Sec 8.7).
+      section: '8.7'
+    - label: child_pugh_b
+      bands:
+      - child_pugh_b
+      action: monitor
+      dose: Use apixaban with caution in Child-Pugh B (intrinsic coagulopathy; no formal dosing rec)
+      quote: Patients with moderate hepatic impairment (Child-Pugh B) may have intrinsic coagulation abnormalities;
+        dosing recommendations cannot be provided (Sec 8.7).
+      section: '8.7'
+    generic_name: APIXABAN
+    fda_set_id: 095a08ac-cf0e-497e-a682-ddef38d6b29c
+    fda_effective_time: '20210615'
+  atenolol:
+    renal_metric: crcl
+    openfda_queries:
+    - atenolol
+    renal_tiers:
+    - label: crcl_lt_15_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - hemodialysis
+      action: max_dose_cap
+      dose: Maximum oral dose 25 mg daily (or 25-50 mg post-HD under supervision)
+      quote: 'CrCl <15 mL/min/1.73m2: maximum oral atenolol dosage is 25 mg daily (Sec 2).'
+      section: '2'
+    - label: crcl_15_34
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      action: max_dose_cap
+      dose: Maximum oral dose 50 mg daily
+      quote: 'CrCl 15-35 mL/min/1.73m2: maximum oral atenolol dosage is 50 mg daily (Sec 2).'
+      section: '2'
+    generic_name: ATENOLOL
+    fda_set_id: 09b21985-1818-449d-9b29-98f733cf7b9f
+    fda_effective_time: '20241126'
+  atorvastatin:
+    renal_metric: crcl
+    openfda_queries:
+    - atorvastatin calcium
+    - atorvastatin
+    hepatic_tiers:
+    - label: child_pugh_c_or_acute
+      bands:
+      - child_pugh_c
+      - active_liver_injury
+      action: avoid
+      dose: CONTRAINDICATED in acute liver failure, decompensated cirrhosis (Child-Pugh C), or active liver injury
+      quote: Atorvastatin is contraindicated in acute liver failure or decompensated cirrhosis; Cmax/AUC increase
+        16x/11x in Child-Pugh B (Sec 4, 8.7).
+      section: '4'
+    - label: child_pugh_b
+      bands:
+      - child_pugh_b
+      action: dose_reduce
+      dose: Markedly increased exposure (11-16x AUC/Cmax in Child-Pugh B); avoid or use lowest dose with close LFT/CK
+        monitoring
+      quote: In Child-Pugh B chronic liver disease, atorvastatin Cmax and AUC are 16-fold and 11-fold increased
+        (Sec 8.7).
+      section: '8.7'
+    generic_name: ATORVASTATIN CALCIUM
+    fda_set_id: 00afce9b-48c9-487a-a738-e359c005c707
+    fda_effective_time: '20250828'
+  baclofen:
+    renal_metric: crcl
+    openfda_queries:
+    - baclofen
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID baclofen in severe CKD/ESRD (CrCl <30 mL/min; high risk of acute baclofen encephalopathy/coma)
+      quote: Baclofen is primarily excreted unchanged by the kidneys; severe renal impairment causes rapid neurotoxicity/encephalopathy
+        (Warnings).
+      section: '5'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Reduce baclofen dose and monitor closely for somnolence and encephalopathy
+      quote: Because baclofen is primarily excreted unchanged through the kidneys, give with caution and reduce
+        dosage in renal impairment (Warnings).
+      section: '5'
+    generic_name: BACLOFEN
+    fda_set_id: 00c6c924-ddfd-4a75-afd7-f6561ff9abbc
+    fda_effective_time: '20260916'
+  carvedilol:
+    renal_metric: crcl
+    openfda_queries:
+    - carvedilol
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: avoid
+      dose: CONTRAINDICATED in severe hepatic impairment (Child-Pugh C)
+      quote: Carvedilol is contraindicated and should not be given to patients with severe hepatic impairment (Sec
+        2.4, 4).
+      section: '2.4'
+    generic_name: CARVEDILOL
+    fda_set_id: 010290af-81f4-0037-e063-6394a90a4638
+    fda_effective_time: '20260511'
+  caspofungin:
+    renal_metric: crcl
+    openfda_queries:
+    - caspofungin acetate
+    - caspofungin
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: monitor
+      dose: No clinical experience in Child-Pugh C; if used, reduce maintenance to 35 mg daily and monitor LFTs
+      quote: No clinical experience in severe hepatic impairment (Child-Pugh C); moderate impairment requires 35
+        mg daily (Sec 2.4, 8.6).
+      section: '2.4'
+    - label: child_pugh_b
+      bands:
+      - child_pugh_b
+      action: dose_reduce
+      dose: 70 mg IV loading dose Day 1, then reduce maintenance to 35 mg IV once daily (Child-Pugh B)
+      quote: Reduce caspofungin dosage for adult patients with moderate hepatic impairment (Child-Pugh B) to 35
+        mg once daily after 70 mg load (Sec 2.4).
+      section: '2.4'
+    generic_name: CASPOFUNGIN ACETATE
+    fda_set_id: 08fb61ee-a05a-4ce1-934c-8cd26c5733db
+    fda_effective_time: '20260729'
+  cefazolin:
+    renal_metric: crcl
+    openfda_queries:
+    - cefazolin sodium
+    - cefazolin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 500 mg-1 g IV q24h or 1-2 g three times weekly post-HD
+      quote: 'Severe renal impairment/HD: halve cefazolin dose and extend interval to q24h or post-HD dosing (Sec
+        2.4, Table 5).'
+      section: '2.4'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: Half usual dose every 18-24 hours
+      quote: 'CrCl <=10 mL/min: reduce cefazolin to half usual dose every 18-24 hours (Sec 2.4, Table 5).'
+      section: '2.4'
+    - label: crcl_10_34
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      action: dose_reduce
+      dose: Half usual dose every 12 hours
+      quote: 'CrCl 11-34 mL/min: reduce cefazolin to half recommended dose every 12 hours (Sec 2.4, Table 5).'
+      section: '2.4'
+    - label: crcl_35_54
+      bands:
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: extend_interval
+      dose: Full usual dose at >=8 hour intervals
+      quote: 'CrCl 35-54 mL/min: administer full cefazolin dose at intervals of >=8 hours (Sec 2.4, Table 5).'
+      section: '2.4'
+    generic_name: CEFAZOLIN SODIUM
+    fda_set_id: 17f8f038-c204-4dab-80d7-6f7ac41ddbec
+    fda_effective_time: '20250310'
+  cefepime:
+    renal_metric: crcl
+    openfda_queries:
+    - cefepime hydrochloride
+    - cefepime
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 1 g Day 1 load, then 500 mg q24h (1 g q24h for febrile neutropenia) administered after HD
+      quote: Hemodialysis removes ~68% of cefepime; dose 1 g Day 1 then 500 mg-1 g q24h post-HD to prevent neurotoxicity/NCSE
+        (Sec 2.3, Table 2).
+      section: '2.3'
+    - label: crrt
+      bands:
+      - crrt
+      action: dose_reduce
+      dose: 1-2 g IV q12h (adjust for high effluent rates; monitor for encephalopathy)
+      quote: Adjust cefepime maintenance dosing during renal replacement therapy and monitor closely for neurotoxicity
+        (Sec 2.3, 8.6).
+      section: '2.3'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: 250-500 mg IV q24h (1 g q24h for severe/febrile neutropenia)
+      quote: 'CrCl <11 mL/min: reduce cefepime to 250-500 mg q24h (1 g q24h for severe/FN); unadjusted dosing risks
+        encephalopathy/seizures (Sec 2.3, Table 2).'
+      section: '2.3'
+    - label: crcl_10_29
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: 500 mg-1 g IV q24h (2 g q24h for severe/febrile neutropenia)
+      quote: 'CrCl 11-29 mL/min: extend cefepime to 500 mg-1 g q24h (2 g q24h for severe/FN) to avoid neurotoxicity
+        (Sec 2.3, Table 2).'
+      section: '2.3'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: extend_interval
+      dose: 1-2 g IV q24h (2 g q12h for severe/febrile neutropenia)
+      quote: 'CrCl 30-60 mL/min: reduce cefepime frequency to q24h (or 2 g q12h for febrile neutropenia) (Sec 2.3,
+        Table 2).'
+      section: '2.3'
+    generic_name: CEFEPIME HYDROCHLORIDE
+    fda_set_id: 57517a0e-ec1b-4605-a7cc-7e3801158ec9
+    fda_effective_time: '20260407'
+  ceftazidime:
+    renal_metric: crcl
+    openfda_queries:
+    - ceftazidime
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 1 g IV load, then 1 g after each hemodialysis session
+      quote: 'Hemodialysis: give 1 g loading dose followed by 1 g ceftazidime after each dialysis period (Sec 2,
+        Table 4).'
+      section: '2'
+    - label: crcl_lt_15
+      bands:
+      - lt_10
+      - 10_to_15
+      action: dose_reduce
+      dose: 500 mg IV every 24-48 hours (q24h for CrCl 6-15; q48h for CrCl <=5)
+      quote: 'CrCl <=15 mL/min: reduce ceftazidime to 500 mg q24h (6-15) or 500 mg q48h (<=5 mL/min) (Table 4).'
+      section: '2'
+    - label: crcl_15_29
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: extend_interval
+      dose: 1 g IV every 24 hours
+      quote: 'CrCl 16-30 mL/min: extend ceftazidime to 1 g every 24 hours (Table 4).'
+      section: '2'
+    - label: crcl_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: extend_interval
+      dose: 1 g IV every 12 hours
+      quote: 'CrCl 31-50 mL/min: extend ceftazidime to 1 g every 12 hours (Table 4).'
+      section: '2'
+    generic_name: CEFTAZIDIME
+    fda_set_id: 112c5457-8d71-49f5-b531-9761d7d38c93
+    fda_effective_time: '20260803'
+  ciprofloxacin:
+    renal_metric: crcl
+    openfda_queries:
+    - ciprofloxacin hydrochloride
+    - ciprofloxacin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 250-500 mg PO q24h (or 200-400 mg IV q24h) after dialysis
+      quote: 'Hemodialysis: 250-500 mg PO every 24 hours administered after dialysis (Sec 2.3, Table 4).'
+      section: '2.3'
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: extend_interval
+      dose: 250-500 mg PO every 18 hours (or 400 mg IV q18-24h)
+      quote: 'CrCl 5-29 mL/min: reduce ciprofloxacin to 250-500 mg PO every 18 hours (Sec 2.3, Table 4).'
+      section: '2.3'
+    - label: crcl_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: max_dose_cap
+      dose: 250-500 mg PO every 12 hours (avoid 750 mg q12h unless severe infection)
+      quote: 'CrCl 30-50 mL/min: recommended ciprofloxacin dose is 250-500 mg PO every 12 hours (Sec 2.3, Table
+        4).'
+      section: '2.3'
+    generic_name: CIPROFLOXACIN HYDROCHLORIDE
+    fda_set_id: 0fac4466-fbe5-49d2-96e3-e3ac2739bd5b
+    fda_effective_time: '20260407'
+  clarithromycin:
+    renal_metric: crcl
+    openfda_queries:
+    - clarithromycin
+    renal_tiers:
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: dose_reduce
+      dose: Reduce clarithromycin dosage by 50% (by 75% if with atazanavir/ritonavir)
+      quote: 'Severe renal impairment (CLcr <30 mL/min): reduce clarithromycin dosage by 50% (Sec 2.6, Table 2).'
+      section: '2.6'
+    generic_name: CLARITHROMYCIN
+    fda_set_id: 0be243c6-de02-45dd-8210-cab1bbc8dfa7
+    fda_effective_time: '20261109'
+  codeine:
+    renal_metric: crcl
+    openfda_queries:
+    - codeine sulfate
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID codeine in severe renal impairment (CrCl <30 mL/min; active morphine-6-glucuronide accumulation)
+      quote: Codeine clearance decreases and active metabolites accumulate to much higher levels in renal failure
+        (Sec 8.7).
+      section: '8.7'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: avoid
+      dose: AVOID codeine in severe hepatic impairment (unpredictable bioactivation & prolonged sedation)
+      quote: Start lower/longer intervals or avoid codeine in severe hepatic impairment due to unpredictable metabolism
+        and sedation risk (Sec 8.6).
+      section: '8.6'
+    generic_name: CODEINE SULFATE
+    fda_set_id: 010905f9-3bcb-4b50-9fe8-a3ad0010f14c
+    fda_effective_time: '20251222'
+  colchicine:
+    renal_metric: crcl
+    openfda_queries:
+    - colchicine
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: max_dose_cap
+      dose: 'Prophylaxis: start 0.3 mg TWICE weekly; acute flare: single 0.6 mg dose, do not repeat for >=14 days;
+        NEVER combine with CYP3A4/P-gp inhibitors'
+      quote: 'Dialysis reduces colchicine clearance by 75%: start prophylaxis 0.3 mg twice weekly; flare 0.6 mg
+        single dose max q2wk; CI with CYP3A4/P-gp inhibitors (Sec 2.5, 4, 8.6).'
+      section: '2.5'
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: max_dose_cap
+      dose: 'Prophylaxis: start 0.3 mg once daily; acute flare: do not repeat course >1x every 2 weeks; CONTRAINDICATED
+        with CYP3A4/P-gp inhibitors'
+      quote: 'Severe renal impairment (CrCl <30 mL/min): start colchicine prophylaxis at 0.3 mg/day; do not repeat
+        flare course within 2 weeks; CI with CYP3A4/P-gp inhibitors (Sec 2.5, 4).'
+      section: '2.5'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: max_dose_cap
+      dose: 'Reduce prophylaxis dose; acute flare: do not repeat course >1x every 2 weeks; CONTRAINDICATED with
+        CYP3A4/P-gp inhibitors'
+      quote: 'Severe hepatic impairment: consider dose reduction for prophylaxis and limit flare courses to <=1x/2wk;
+        CI with CYP3A4/P-gp inhibitors (Sec 2.6, 4).'
+      section: '2.6'
+    generic_name: COLCHICINE
+    fda_set_id: 0f69b9c6-8c00-45e2-b950-34dc5ae62352
+    fda_effective_time: '20250701'
+  dabigatran:
+    renal_metric: crcl
+    openfda_queries:
+    - dabigatran etexilate mesylate
+    - dabigatran etexilate
+    renal_tiers:
+    - label: crcl_lt_15_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - hemodialysis
+      action: avoid
+      dose: AVOID dabigatran when CrCl <15 mL/min or on dialysis
+      quote: Dosing recommendations for dabigatran in patients with CrCl <15 mL/min or on dialysis cannot be provided;
+        avoid use (Sec 2.1, 8.6).
+      section: '2.1'
+    - label: crcl_15_29
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: 'NVAF: reduce to 75 mg PO BID (avoid if with P-gp inhibitors); DVT/PE: AVOID when CrCl <=30 mL/min'
+      quote: 'CrCl 15-30 mL/min: NVAF dose is 75 mg BID; DVT/PE treatment/prophylaxis not recommended for CrCl <=30
+        mL/min (Sec 2.1, 8.6).'
+      section: '2.1'
+    generic_name: DABIGATRAN ETEXILATE MESYLATE
+    fda_set_id: ba74e3cd-b06f-4145-b284-5fd6b84ff3c9
+    fda_effective_time: '20250625'
+  dapagliflozin:
+    renal_metric: egfr
+    openfda_queries:
+    - dapagliflozin
+    renal_tiers:
+    - label: dialysis
+      bands:
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: AVOID initiation on dialysis (not studied for initiation in dialysis)
+      quote: Do not initiate dapagliflozin in patients on dialysis (Sec 2.3, 8.6).
+      section: '8.6'
+    - label: egfr_lt_25
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      action: avoid
+      dose: Do NOT initiate dapagliflozin when eGFR <25 mL/min/1.73m2 (if already on therapy for CKD/HF, may continue
+        10 mg daily)
+      quote: Initiation of dapagliflozin is not recommended in patients with eGFR <25 mL/min/1.73m2 (Sec 2.3).
+      section: '2.3'
+    generic_name: DAPAGLIFLOZIN
+    fda_set_id: 01f90c94-71cb-4a1f-81ff-8004b850529b
+    fda_effective_time: '20260710'
+  daptomycin:
+    renal_metric: crcl
+    openfda_queries:
+    - daptomycin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: extend_interval
+      dose: 4 mg/kg (cSSSI) or 6 mg/kg (bacteremia) IV every 48 hours after hemodialysis; check CPK >1x/week
+      quote: 'CLcr <30 mL/min including HD/CAPD: dose 4-6 mg/kg once every 48 hours after HD; monitor CPK more frequently
+        than weekly (Sec 2.6, 8.6).'
+      section: '2.6'
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: extend_interval
+      dose: 4 mg/kg (cSSSI) or 6 mg/kg (bacteremia) IV every 48 hours; monitor CPK closely
+      quote: 'CLcr <30 mL/min: extend daptomycin interval to every 48 hours and monitor renal function and CPK >1x/week
+        (Sec 2.6, Table 3).'
+      section: '2.6'
+    generic_name: DAPTOMYCIN
+    fda_set_id: 01f3f32a-fac1-4a8f-b205-4601046f0b5c
+    fda_effective_time: '20230419'
+  digoxin:
+    renal_metric: crcl
+    openfda_queries:
+    - digoxin
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: dose_reduce
+      dose: Reduce maintenance dose to 62.5-125 mcg q24-48h (not removed by HD); target trough 0.5-0.9 ng/mL
+      quote: Digoxin clearance scales with CrCl (% daily loss = 14 + CrCl/5); reduce maintenance dose and monitor
+        serum levels/K+ closely (Sec 2, 8.6).
+      section: '2'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Reduce maintenance dose (~125 mcg daily) and monitor serum digoxin concentration & potassium
+      quote: Reduce digoxin maintenance dosage in renal impairment and monitor closely for toxicity (Sec 2, Table
+        3).
+      section: '2'
+    generic_name: DIGOXIN
+    fda_set_id: 03612934-62f4-4002-85af-6c66cd172acb
+    fda_effective_time: '20240904'
+  dofetilide:
+    renal_metric: crcl
+    openfda_queries:
+    - dofetilide
+    renal_tiers:
+    - label: crcl_lt_20_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - hemodialysis
+      action: avoid
+      dose: CONTRAINDICATED when calculated CrCl <20 mL/min (extreme Torsades de Pointes risk)
+      quote: Dofetilide (Tikosyn) is contraindicated in severe renal impairment (calculated CrCl <20 mL/min) (Sec
+        4, Dos & Admin).
+      section: '4'
+    - label: crcl_20_39
+      bands:
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      action: dose_reduce
+      dose: Start at 125 mcg PO BID (75% reduction from 500 mcg BID) with mandatory 3-day inpatient telemetry/QTc
+        monitoring
+      quote: 'CrCl 20 to <40 mL/min: reduce dofetilide starting dose to 125 mcg twice daily with continuous ECG/QTc
+        monitoring (Sec 2).'
+      section: '2'
+    - label: crcl_40_59
+      bands:
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Start at 250 mcg PO BID (50% reduction from 500 mcg BID) with mandatory 3-day inpatient telemetry/QTc
+        monitoring
+      quote: 'CrCl 40 to 60 mL/min: reduce dofetilide starting dose to 250 mcg twice daily with continuous ECG/QTc
+        monitoring (Sec 2).'
+      section: '2'
+    generic_name: DOFETILIDE
+    fda_set_id: 02438044-d6a3-49e9-a1ac-3aad21ef2c8c
+    fda_effective_time: '20260421'
+  duloxetine:
+    renal_metric: crcl
+    openfda_queries:
+    - duloxetine hydrochloride
+    - duloxetine
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID duloxetine when CrCl/GFR <30 mL/min
+      quote: Avoid use of duloxetine in patients with severe renal impairment (GFR <30 mL/min) (Sec 2.7, 8.10).
+      section: '2.7'
+    hepatic_tiers:
+    - label: cirrhosis_any
+      bands:
+      - child_pugh_a
+      - child_pugh_b
+      - child_pugh_c
+      - active_liver_injury
+      - cirrhosis_unspecified
+      action: avoid
+      dose: AVOID duloxetine in chronic liver disease or cirrhosis (any Child-Pugh class)
+      quote: Avoid use of duloxetine in patients with chronic liver disease or cirrhosis (Sec 2.7, 5.14, 8.9).
+      section: '2.7'
+    generic_name: DULOXETINE HYDROCHLORIDE
+    fda_set_id: 00628e5e-4c5b-2573-e063-6294a90a0e3b
+    fda_effective_time: '20260820'
+  edoxaban:
+    renal_metric: crcl
+    openfda_queries:
+    - edoxaban tosylate
+    - edoxaban
+    renal_tiers:
+    - label: crcl_gt_95_nvaf
+      bands:
+      - gt_95
+      action: avoid
+      dose: 'AVOID edoxaban for NVAF when CrCl >95 mL/min (FDA Boxed Warning: reduced efficacy / ischemic stroke)'
+      quote: Do not use edoxaban (Savaysa) in NVAF patients with CrCl >95 mL/min due to increased risk of ischemic
+        stroke (Boxed Warning, Sec 2.1).
+      section: '2.1'
+    - label: crcl_lt_15_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - hemodialysis
+      action: avoid
+      dose: AVOID edoxaban when CrCl <15 mL/min or on dialysis
+      quote: Edoxaban is not recommended in patients with CrCl <15 mL/min or on dialysis (Sec 2.1, 8.6).
+      section: '8.6'
+    - label: crcl_15_49
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: dose_reduce
+      dose: Reduce edoxaban from 60 mg to 30 mg PO once daily
+      quote: Reduce edoxaban dose to 30 mg once daily in patients with CrCl 15 to 50 mL/min (Sec 2.1, 2.2).
+      section: '2.1'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      action: avoid
+      dose: AVOID edoxaban in moderate or severe hepatic impairment (Child-Pugh B and C)
+      quote: Edoxaban is not recommended in patients with moderate or severe hepatic impairment (Child-Pugh B and
+        C) (Sec 8.7).
+      section: '8.7'
+    generic_name: EDOXABAN TOSYLATE
+    fda_set_id: e77d3400-56ad-11e3-949a-0800200c9a66
+    fda_effective_time: '20250710'
+  empagliflozin:
+    renal_metric: egfr
+    openfda_queries:
+    - empagliflozin
+    renal_tiers:
+    - label: dialysis
+      bands:
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: CONTRAINDICATED in patients on dialysis
+      quote: Empagliflozin (Jardiance) is contraindicated in patients on dialysis (Sec 4, 8.6).
+      section: '4'
+    - label: egfr_lt_20
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      action: avoid
+      dose: AVOID initiation when eGFR <20 mL/min/1.73m2 (insufficient HF/CKD data; glycemic efficacy lost)
+      quote: Data are insufficient to recommend initiation of empagliflozin when eGFR <20 mL/min/1.73m2 (HF/CKD)
+        or <30 (glycemic control) (Sec 2, 8.6).
+      section: '2'
+    - label: egfr_20_29
+      bands:
+      - 20_to_25
+      - 25_to_30
+      action: monitor
+      dose: Not recommended for glycemic control alone (eGFR <30); may use 10 mg daily for HF/CKD cardioprotection
+        if eGFR >=20
+      quote: Not recommended for glycemic control if eGFR <30 mL/min/1.73m2; monitor volume status and renal function
+        (Sec 2, 8.6).
+      section: '2'
+    generic_name: EMPAGLIFLOZIN
+    fda_set_id: 1782b947-4a72-4feb-a488-1469d9af82bd
+    fda_effective_time: '20230503'
+  enoxaparin:
+    renal_metric: crcl
+    openfda_queries:
+    - enoxaparin sodium
+    renal_tiers:
+    - label: crcl_lt_15_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - hemodialysis
+      action: avoid
+      dose: AVOID enoxaparin in ESRD/HD (CrCl <15 mL/min) due to bioaccumulation & hemorrhage; use UFH
+      quote: Enoxaparin exposure is markedly elevated in ESRD/dialysis; avoid LMWH and prefer unfractionated heparin
+        (Sec 2.3, 8.7).
+      section: '8.7'
+    - label: crcl_15_29
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: 'Therapeutic: 1 mg/kg SC q24h (NOT q12h); Prophylaxis: 30 mg SC q24h; monitor anti-Xa or use UFH'
+      quote: 'Severe renal impairment (CrCl <30 mL/min): reduce enoxaparin to 30 mg SC q24h (prophylaxis) or 1 mg/kg
+        SC q24h (treatment) (Sec 2.3, Table 1).'
+      section: '2.3'
+    generic_name: ENOXAPARIN SODIUM
+    fda_set_id: 014c6710-f2c4-fd1e-e063-6394a90ae525
+    fda_effective_time: '20240621'
+  eplerenone:
+    renal_metric: crcl
+    openfda_queries:
+    - eplerenone
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: CONTRAINDICATED when CrCl <=30 mL/min (life-threatening hyperkalemia)
+      quote: Eplerenone is contraindicated in all patients with creatinine clearance <=30 mL/min (Sec 4).
+      section: '4'
+    - label: crcl_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: monitor
+      dose: Contraindicated for hypertension if CrCl <50 mL/min; in HFrEF start 25 mg qod-daily and monitor K+ closely
+      quote: Contraindicated for hypertension if CrCl <50 mL/min; increased hyperkalemia risk in moderate renal
+        impairment (Sec 4, 8.5).
+      section: '4'
+    generic_name: EPLERENONE
+    fda_set_id: 1a52bedc-8e2c-4116-a296-a87770676b4a
+    fda_effective_time: '20250623'
+  ertapenem:
+    renal_metric: crcl
+    openfda_queries:
+    - ertapenem sodium
+    - ertapenem
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 500 mg IV q24h; add 150 mg supplemental dose if given within 6 h prior to HD
+      quote: 'ESRD/HD: 500 mg daily; administer 150 mg supplemental dose if dosed within 6 hours before hemodialysis
+        (Sec 2.4, 2.5).'
+      section: '2.4'
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: 500 mg IV/IM once daily (50% reduction)
+      quote: 'CrCl <=30 mL/min: reduce adult ertapenem dose from 1 g to 500 mg once daily (Sec 2.4).'
+      section: '2.4'
+    generic_name: ERTAPENEM SODIUM
+    fda_set_id: 124775ed-1271-4581-be52-b7a08c91283d
+    fda_effective_time: '20260109'
+  famotidine:
+    renal_metric: crcl
+    openfda_queries:
+    - famotidine
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: max_dose_cap
+      dose: Max 20 mg every other day (or 20 mg QD max for erosive esophagitis; high CNS delirium/QTc risk)
+      quote: 'CrCl <30 mL/min: reduce famotidine to max 20 mg every other day (risk of CNS delirium and QT prolongation)
+        (Sec 2.2, Table 2, 8.6).'
+      section: '2.2'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: max_dose_cap
+      dose: 'Reduce by 50%: max 20 mg once daily (or 40 mg every other day)'
+      quote: 'CrCl 30-60 mL/min: reduce famotidine to max 20 mg once daily or 40 mg every other day (Sec 2.2, Table
+        2).'
+      section: '2.2'
+    generic_name: FAMOTIDINE
+    fda_set_id: 002875d2-8c30-2d2e-e063-6294a90ae01e
+    fda_effective_time: '20261028'
+  fluconazole:
+    renal_metric: crcl
+    openfda_queries:
+    - fluconazole
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: Give 100% of recommended dose after each hemodialysis session (50% on non-dialysis days if needed)
+      quote: Patients on hemodialysis should receive 100% of recommended fluconazole dose after each hemodialysis
+        session (Sec 2).
+      section: '2'
+    - label: crcl_lt_50
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: dose_reduce
+      dose: Full Day 1 loading dose, then reduce maintenance dose by 50%
+      quote: 'CrCl <=50 mL/min (non-dialysis): give loading dose then 50% of usual daily fluconazole dose (Sec 2).'
+      section: '2'
+    generic_name: FLUCONAZOLE
+    fda_set_id: 01df20c4-7b94-044e-e063-6394a90a406a
+    fda_effective_time: '20251117'
+  fondaparinux:
+    renal_metric: crcl
+    openfda_queries:
+    - fondaparinux sodium
+    renal_tiers:
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: CONTRAINDICATED when CrCl <30 mL/min (prolonged half-life, severe bleeding)
+      quote: Fondaparinux is contraindicated in severe renal impairment (CrCl <30 mL/min); discontinue immediately
+        if CrCl falls <30 (Sec 4, 8.6).
+      section: '4'
+    - label: crcl_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: monitor
+      dose: Use with caution in CrCl 30-50 mL/min; monitor renal function & bleeding signs closely
+      quote: Patients with moderate renal impairment (CrCl 30-50 mL/min) have increased bleeding risk due to reduced
+        clearance (Sec 8.6).
+      section: '8.6'
+    generic_name: FONDAPARINUX SODIUM
+    fda_set_id: 49e0d7bc-3f49-849b-c77c-98682d1c0d19
+    fda_effective_time: '20210910'
+  gabapentin:
+    renal_metric: crcl
+    openfda_queries:
+    - gabapentin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: max_dose_cap
+      dose: Maintenance 100-300 mg QD based on residual CrCl + 125-350 mg supplemental dose post-HD
+      quote: 'Hemodialysis: reduce gabapentin maintenance per CrCl plus post-HD supplemental dose of 125-350 mg
+        (Sec 2.3, Table 1).'
+      section: '2.3'
+    - label: crcl_lt_15
+      bands:
+      - lt_10
+      - 10_to_15
+      action: max_dose_cap
+      dose: Max 100-300 mg PO once daily (reduce proportionally below CrCl 15; severe sedation/myoclonus risk)
+      quote: 'CrCl <=15 mL/min: limit gabapentin to 100-300 mg once daily (reduce proportionally if <15) (Sec 2.3,
+        Table 1).'
+      section: '2.3'
+    - label: crcl_15_29
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: max_dose_cap
+      dose: Max 200-700 mg PO once daily
+      quote: 'CrCl >15 to 29 mL/min: reduce gabapentin to 200-700 mg once daily (Sec 2.3, Table 1).'
+      section: '2.3'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: max_dose_cap
+      dose: Max 400-1400 mg/day PO divided BID (200-700 mg BID)
+      quote: 'CrCl >30 to 59 mL/min: reduce gabapentin to 400-1400 mg/day in two divided doses (Sec 2.3, Table 1).'
+      section: '2.3'
+    generic_name: GABAPENTIN
+    fda_set_id: 01b810b7-f4c8-4412-bbc5-b9220d8770d8
+    fda_effective_time: '20240402'
+  ganciclovir:
+    renal_metric: crcl
+    openfda_queries:
+    - ganciclovir sodium
+    - ganciclovir
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: Induction max 1.25 mg/kg 3x/week post-HD; maintenance max 0.625 mg/kg 3x/week post-HD
+      quote: 'Hemodialysis: induction <=1.25 mg/kg 3x/wk and maintenance <=0.625 mg/kg 3x/wk shortly after HD (Sec
+        2.5).'
+      section: '2.5'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: Induction 1.25 mg/kg 3x/week; maintenance 0.625 mg/kg 3x/week
+      quote: 'CrCl <10 mL/min: reduce ganciclovir to 1.25 mg/kg (induction) or 0.625 mg/kg (maintenance) 3x/week
+        (Sec 2.5).'
+      section: '2.5'
+    - label: crcl_10_24
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      action: dose_reduce
+      dose: Induction 1.25 mg/kg q24h; maintenance 0.625 mg/kg q24h
+      quote: 'CrCl 10-24 mL/min: reduce ganciclovir to 1.25 mg/kg q24h (induction) or 0.625 mg/kg q24h (maintenance)
+        (Sec 2.5).'
+      section: '2.5'
+    - label: crcl_25_49
+      bands:
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: dose_reduce
+      dose: Induction 2.5 mg/kg q24h; maintenance 1.25 mg/kg q24h
+      quote: 'CrCl 25-49 mL/min: reduce ganciclovir to 2.5 mg/kg q24h (induction) or 1.25 mg/kg q24h (maintenance)
+        (Sec 2.5).'
+      section: '2.5'
+    - label: crcl_50_69
+      bands:
+      - 50_to_60
+      - 60_to_80
+      action: dose_reduce
+      dose: Induction 2.5 mg/kg q12h; maintenance 2.5 mg/kg q24h (if CrCl 50-69)
+      quote: 'CrCl 50-69 mL/min: reduce IV ganciclovir by 50% (2.5 mg/kg q12h induction; 2.5 mg/kg q24h maintenance)
+        (Sec 2.5).'
+      section: '2.5'
+    generic_name: GANCICLOVIR SODIUM
+    fda_set_id: 3059c2da-d4a7-4aea-828c-20e671cb875c
+    fda_effective_time: '20221221'
+  gentamicin:
+    renal_metric: crcl
+    openfda_queries:
+    - gentamicin sulfate
+    - gentamicin
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID aminoglycosides if non-nephrotoxic alternative exists; if essential, single load then redose strictly
+        by levels
+      quote: 'Boxed Warning: severe nephrotoxicity/ototoxicity in renal impairment; monitor serum peak/trough and
+        renal function closely (Boxed Warning, Sec 2).'
+      section: BW
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: extend_interval
+      dose: Extend dosing interval (q24-48h) and guide maintenance by peak/trough TDM
+      quote: In renal impairment, extend dosing interval or reduce maintenance dose guided by serum gentamicin concentrations
+        (Sec 2).
+      section: '2'
+    generic_name: GENTAMICIN SULFATE
+    fda_set_id: 09cf88af-59da-f147-e063-6294a90aac99
+    fda_effective_time: '20231110'
+  glyburide:
+    renal_metric: crcl
+    openfda_queries:
+    - glyburide
+    renal_tiers:
+    - label: crcl_lt_50_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - hemodialysis
+      action: avoid
+      dose: AVOID glyburide in moderate-to-severe renal impairment (CrCl <50 mL/min; active renally cleared metabolites
+        cause prolonged severe hypoglycemia)
+      quote: Glyburide and active metabolites accumulate in renal impairment causing severe prolonged hypoglycemia;
+        prefer glipizide or non-sulfonylurea (Sec 2/Precautions).
+      section: '2'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      action: avoid
+      dose: AVOID glyburide in moderate-to-severe hepatic impairment (impaired gluconeogenesis & severe hypoglycemia)
+      quote: Impaired hepatic function diminishes gluconeogenic capacity and increases severe hypoglycemia risk
+        with glyburide (Sec 2/Precautions).
+      section: '2'
+    generic_name: GLYBURIDE
+    fda_set_id: 21786ac0-da3c-16cb-e063-6394a90a4596
+    fda_effective_time: '20240906'
+  hydromorphone:
+    renal_metric: crcl
+    openfda_queries:
+    - hydromorphone hydrochloride
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: dose_reduce
+      dose: Start at 25-50% of usual hydromorphone dose, extend interval, and monitor for H3G neurotoxicity/myoclonus
+      quote: Initiate hydromorphone with one-fourth to one-half the usual starting dose depending on degree of renal
+        impairment (Sec 2.5, 8.7).
+      section: '2.5'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Start at 50% of usual hydromorphone dose and titrate carefully
+      quote: Initiate hydromorphone with 25-50% of usual starting dose in moderate-to-severe renal impairment (Sec
+        2.5).
+      section: '2.5'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - cirrhosis_unspecified
+      action: dose_reduce
+      dose: Start at 25-50% of usual hydromorphone dose and monitor closely for sedation/encephalopathy
+      quote: Initiate hydromorphone with one-fourth to one-half the usual starting dose depending on degree of hepatic
+        impairment (Sec 2.4, 8.6).
+      section: '2.4'
+    generic_name: HYDROMORPHONE HYDROCHLORIDE
+    fda_set_id: 18f6f54e-1537-4181-9d07-54ddf881a9ee
+    fda_effective_time: '20251204'
+  ibuprofen:
+    renal_metric: crcl
+    openfda_queries:
+    - ibuprofen
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: AVOID ibuprofen when CrCl <30 mL/min (prostaglandin-mediated AKI, hyperkalemia, fluid retention)
+      quote: NSAIDs are not recommended in advanced renal disease (CrCl <30 mL/min) due to acute renal decompensation
+        (Sec 5, 8.6).
+      section: '8.6'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: monitor
+      dose: Use lowest effective dose for shortest duration or avoid; monitor SCr and K+
+      quote: Monitor renal function in patients with mild-to-moderate renal impairment receiving NSAIDs (Sec 5).
+      section: '5'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      action: avoid
+      dose: AVOID NSAIDs in cirrhosis Child-Pugh B/C (precipitates hepatorenal syndrome, ascites, variceal bleeding)
+      quote: Avoid systemic NSAIDs in moderate-to-severe cirrhosis due to high risk of hepatorenal syndrome and
+        GI bleeding (Warnings).
+      section: '5'
+    generic_name: IBUPROFEN AND FAMOTIDINE
+    fda_set_id: 03733e49-7db4-4d98-b363-d0d23686ec72
+    fda_effective_time: '20230315'
+  ketorolac:
+    renal_metric: crcl
+    openfda_queries:
+    - ketorolac tromethamine
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: CONTRAINDICATED in advanced renal impairment (CrCl <30 mL/min) or volume-depletion AKI risk
+      quote: Ketorolac is contraindicated in patients with advanced renal impairment or at risk for renal failure
+        due to volume depletion (Sec 4).
+      section: '4'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: max_dose_cap
+      dose: 'Reduce dose by 50%: 15 mg IV/IM q6h, max 60 mg/day (max 5 days total)'
+      quote: 'Renally impaired patients: recommended dose is 15 mg IV/IM q6h, max 60 mg/day (Sec 2).'
+      section: '2'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      action: avoid
+      dose: AVOID NSAIDs/ketorolac in decompensated cirrhosis (hepatorenal syndrome & GI bleeding)
+      quote: Avoid ketorolac in moderate-to-severe hepatic impairment/cirrhosis due to hepatorenal syndrome and
+        GI hemorrhage risk (Warnings).
+      section: '5'
+    generic_name: KETOROLAC TROMETHAMINE
+    fda_set_id: 004588ba-e109-4a53-9c9d-a42dea9bb848
+    fda_effective_time: '20221012'
+  levetiracetam:
+    renal_metric: crcl
+    openfda_queries:
+    - levetiracetam
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 500-1000 mg q24h + 250-500 mg supplemental dose after hemodialysis
+      quote: 'ESRD on dialysis: 500-1000 mg every 24h plus 250-500 mg supplemental dose after dialysis (Sec 2.5,
+        Table 1).'
+      section: '2.5'
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: max_dose_cap
+      dose: 250-500 mg every 12 hours (max 1000 mg/day)
+      quote: 'Severe renal impairment (CrCl <30 mL/min): reduce levetiracetam to 250-500 mg every 12 hours (Sec
+        2.5, Table 1).'
+      section: '2.5'
+    - label: crcl_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: max_dose_cap
+      dose: 250-750 mg every 12 hours (max 1500 mg/day)
+      quote: 'Moderate renal impairment (CrCl 30-50 mL/min): reduce levetiracetam to 250-750 mg every 12 hours (Sec
+        2.5, Table 1).'
+      section: '2.5'
+    - label: crcl_50_79
+      bands:
+      - 50_to_60
+      - 60_to_80
+      action: max_dose_cap
+      dose: 500-1000 mg every 12 hours (max 2000 mg/day)
+      quote: 'Mild renal impairment (CrCl 50-80 mL/min): limit levetiracetam to 500-1000 mg every 12 hours (Sec
+        2.5, Table 1).'
+      section: '2.5'
+    generic_name: LEVETIRACETAM
+    fda_set_id: 01aef7f7-6092-4e39-8451-dc02d8db9254
+    fda_effective_time: '20251121'
+  levofloxacin:
+    renal_metric: crcl
+    openfda_queries:
+    - levofloxacin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 750 mg initial dose then 500 mg q48h (or 500 mg load then 250 mg q48h); no post-HD supplement
+      quote: 'HD/CAPD: 750 mg initial then 500 mg q48h (500 mg regimen: 500 mg load then 250 mg q48h); not removed
+        by HD (Sec 2.3, Table 3).'
+      section: '2.3'
+    - label: crcl_lt_20
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      action: dose_reduce
+      dose: 750 mg initial dose then 500 mg q48h (or 500 mg initial then 250 mg q48h)
+      quote: 'CrCl 10-19 mL/min: give 750 mg initial then 500 mg q48h (or 500 mg load then 250 mg q48h) (Sec 2.3,
+        Table 3).'
+      section: '2.3'
+    - label: crcl_20_49
+      bands:
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: extend_interval
+      dose: 750 mg every 48 hours (or 500 mg initial then 250 mg q24h)
+      quote: 'CrCl 20-49 mL/min: extend 750 mg levofloxacin to q48h (or 500 mg initial then 250 mg q24h) (Sec 2.3,
+        Table 3).'
+      section: '2.3'
+    generic_name: LEVOFLOXACIN
+    fda_set_id: 05d179f5-b200-8597-e063-6394a90a10cc
+    fda_effective_time: '20250304'
+  lisinopril:
+    renal_metric: crcl
+    openfda_queries:
+    - lisinopril
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: Initial dose 2.5 mg PO once daily; titrate carefully for BP/hyperkalemia
+      quote: 'CrCl <10 mL/min or hemodialysis: recommended initial lisinopril dose is 2.5 mg once daily (Sec 2.4).'
+      section: '2.4'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: Initial dose 2.5 mg PO once daily
+      quote: 'CrCl <10 mL/min: recommended initial lisinopril dose is 2.5 mg once daily (Sec 2.4).'
+      section: '2.4'
+    - label: crcl_10_29
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: Halve usual initial lisinopril dose (start 2.5-5 mg daily) and monitor SCr/K+
+      quote: 'CrCl >10 and <30 mL/min: halve usual initial lisinopril dose (Sec 2.4).'
+      section: '2.4'
+    generic_name: LISINOPRIL
+    fda_set_id: 021831ab-dfeb-40fc-aede-4aa1fbb8d918
+    fda_effective_time: '20230818'
+  lithium:
+    renal_metric: crcl
+    openfda_queries:
+    - lithium carbonate
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID lithium in severe renal impairment (CrCl <30 mL/min; life-threatening neurotoxicity)
+      quote: 'Severe Renal Impairment (CLcr <30 mL/min): avoid use of lithium (Sec 2.5).'
+      section: '2.5'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Start with lower lithium dose (reduce 25-50%), titrate slowly, and monitor serum lithium & renal function
+        frequently
+      quote: 'Mild-to-moderate renal impairment (CLcr 30-89 mL/min): start lower doses, titrate slowly, and monitor
+        serum lithium frequently (Sec 2.5).'
+      section: '2.5'
+    generic_name: LITHIUM CARBONATE
+    fda_set_id: 01c4facd-ed79-4078-ba33-2044de372d0f
+    fda_effective_time: '20260427'
+  losartan:
+    renal_metric: crcl
+    openfda_queries:
+    - losartan potassium
+    - losartan
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: dose_reduce
+      dose: Not studied in severe hepatic impairment; if used, start 25 mg PO daily and monitor BP/renal function
+      quote: Losartan has not been studied in severe hepatic impairment; mild-to-moderate hepatic impairment requires
+        starting at 25 mg daily (Sec 2.4, 8.8).
+      section: '2.4'
+    - label: child_pugh_a_b
+      bands:
+      - child_pugh_a
+      - child_pugh_b
+      - cirrhosis_unspecified
+      action: dose_reduce
+      dose: Reduce starting dose of losartan from 50 mg to 25 mg PO once daily
+      quote: In patients with mild-to-moderate hepatic impairment, the recommended starting dose of losartan is
+        25 mg once daily (Sec 2.4).
+      section: '2.4'
+    generic_name: LOSARTAN POTASSIUM
+    fda_set_id: 021cd76a-b093-4704-8410-5e7d01e20a54
+    fda_effective_time: '20260827'
+  meperidine:
+    renal_metric: crcl
+    openfda_queries:
+    - meperidine hydrochloride
+    renal_tiers:
+    - label: crcl_lt_60_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      - hemodialysis
+      action: avoid
+      dose: AVOID meperidine in renal impairment (CrCl <60 mL/min; normeperidine accumulation causes seizures/neurotoxicity)
+      quote: Accumulation of normeperidine occurs in renal impairment causing CNS excitation and seizures; avoid
+        use (Sec 8.7).
+      section: '8.7'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - cirrhosis_unspecified
+      action: avoid
+      dose: AVOID meperidine in moderate-to-severe hepatic impairment (normeperidine accumulation & CNS excitation)
+      quote: Accumulation of meperidine and normeperidine occurs in hepatic impairment causing CNS excitatory toxicity
+        (Sec 8.6).
+      section: '8.6'
+    generic_name: MEPERIDINE HYDROCHLORIDE
+    fda_set_id: 15bc51a8-1e24-4d33-9a2f-05a41c29acf0
+    fda_effective_time: '20260227'
+  meropenem:
+    renal_metric: crcl
+    openfda_queries:
+    - meropenem
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 500 mg IV q24h administered after hemodialysis (1 g q24h post-HD for severe/CNS)
+      quote: Hemodialysis removes meropenem; reduce maintenance dose and administer after HD sessions (Sec 2.2).
+      section: '2.2'
+    - label: crrt
+      bands:
+      - crrt
+      action: dose_reduce
+      dose: 500 mg-1 g IV q8-12h depending on CRRT effluent flow rate
+      quote: Adjust meropenem interval in CRRT to balance clearance and seizure risk (Sec 2.2).
+      section: '2.2'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: Half recommended dose (250-500 mg IV) every 24 hours
+      quote: 'CrCl <10 mL/min: administer one-half recommended meropenem dose every 24 hours (Sec 2.2).'
+      section: '2.2'
+    - label: crcl_10_24
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      action: dose_reduce
+      dose: Half recommended dose (250-500 mg IV) every 12 hours
+      quote: 'CrCl 10-25 mL/min: administer one-half recommended meropenem dose every 12 hours (Sec 2.2).'
+      section: '2.2'
+    - label: crcl_25_49
+      bands:
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: extend_interval
+      dose: Full recommended dose (500 mg-1 g IV) every 12 hours
+      quote: 'CrCl 26-50 mL/min: extend meropenem dosing interval to every 12 hours (Sec 2.2).'
+      section: '2.2'
+    generic_name: MEROPENEM
+    fda_set_id: 06d84c55-94ff-46e5-8477-b8881c12eb0a
+    fda_effective_time: '20240710'
+  metformin:
+    renal_metric: egfr
+    openfda_queries:
+    - metformin hydrochloride
+    - metformin
+    renal_tiers:
+    - label: egfr_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: CONTRAINDICATED when eGFR <30 mL/min/1.73m2 or on dialysis (fatal lactic acidosis risk)
+      quote: Do not use metformin in patients with eGFR below 30 mL/min/1.73m2; discontinue if eGFR falls below
+        30 (Sec 2.3, 4).
+      section: '2.3'
+    - label: egfr_30_44
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      action: max_dose_cap
+      dose: Initiation NOT recommended; if already on metformin, assess risk/benefit and cap <=1000 mg/day
+      quote: Initiation of metformin is not recommended in eGFR 30-45 mL/min/1.73m2; assess benefit/risk of continuing
+        (Sec 2.3).
+      section: '2.3'
+    hepatic_tiers:
+    - label: hepatic_impairment
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - active_liver_injury
+      - cirrhosis_unspecified
+      action: avoid
+      dose: AVOID metformin in hepatic impairment / cirrhosis (impaired lactate clearance, FDA Boxed Warning)
+      quote: Avoid use of metformin in patients with clinical or laboratory evidence of hepatic disease due to lactic
+        acidosis risk (Boxed Warning, Sec 8.7).
+      section: '8.7'
+    generic_name: METFORMIN HYDROCHLORIDE
+    fda_set_id: 011de1a5-1ac0-4831-9e8d-26ec79ba2205
+    fda_effective_time: '20240821'
+  methotrexate:
+    renal_metric: crcl
+    openfda_queries:
+    - methotrexate
+    - methotrexate sodium
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: AVOID methotrexate when CrCl <30 mL/min or on dialysis (fatal pancytopenia & mucositis)
+      quote: Methotrexate elimination is severely reduced in renal impairment; avoid in CrCl <30 mL/min / ESRD due
+        to life-threatening myelosuppression (Sec 5.8, 8.6).
+      section: '8.6'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Reduce methotrexate dose by 50% and monitor CBC, SCr, and mucositis closely
+      quote: Patients with renal impairment have reduced methotrexate clearance and high toxicity risk; reduce dosage
+        and monitor closely (Sec 8.6).
+      section: '8.6'
+    hepatic_tiers:
+    - label: cirrhosis_or_acute
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - active_liver_injury
+      - cirrhosis_unspecified
+      action: avoid
+      dose: AVOID methotrexate in cirrhosis / moderate-to-severe hepatic impairment (FDA Boxed Warning hepatotoxicity)
+      quote: Avoid methotrexate in patients with chronic liver disease/cirrhosis or active hepatic dysfunction due
+        to severe hepatotoxicity risk (Sec 5, 8.7).
+      section: '8.7'
+    generic_name: METHOTREXATE
+    fda_set_id: 04a95db9-a124-4b97-bd71-1c37a6b3b0c8
+    fda_effective_time: '20260518'
+  metronidazole:
+    renal_metric: crcl
+    openfda_queries:
+    - metronidazole
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: monitor
+      dose: Administer dose after HD or supplement post-hemodialysis (hemodialysis removes metronidazole)
+      quote: Hemodialysis removes significant amounts of metronidazole and metabolites; supplement after HD if not
+        separated (Sec 2).
+      section: '2'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: dose_reduce
+      dose: Reduce metronidazole dose by 50% in severe hepatic impairment (Child-Pugh C)
+      quote: For patients with severe hepatic impairment (Child-Pugh C), the dose of metronidazole should be reduced
+        by 50% (Sec 2).
+      section: '2'
+    generic_name: METRONIDAZOLE
+    fda_set_id: 02046a22-a5eb-4bb7-bec7-e5a2aa55e142
+    fda_effective_time: '20260318'
+  midazolam:
+    renal_metric: crcl
+    openfda_queries:
+    - midazolam hydrochloride
+    - midazolam
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: dose_reduce
+      dose: Reduce initial dose & avoid prolonged infusions (active alpha-hydroxymidazolam glucuronide accumulates
+        causing prolonged coma)
+      quote: Patients with chronic renal failure eliminate midazolam/active metabolites more slowly; reduce initial
+        dosage and anticipate prolonged sedation (Warnings).
+      section: '5'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - cirrhosis_unspecified
+      action: dose_reduce
+      dose: Reduce initial dose by >=50% and titrate slowly (reduced clearance & hepatic encephalopathy risk)
+      quote: Midazolam clearance is reduced in hepatic impairment/cirrhosis; reduce initial dosage and monitor for
+        profound/prolonged sedation (Warnings).
+      section: '5'
+    generic_name: MIDAZOLAM HYDROCHLORIDE
+    fda_set_id: 06e4f754-72df-4eb4-aaed-b538524f5277
+    fda_effective_time: '20231205'
+  morphine:
+    renal_metric: crcl
+    openfda_queries:
+    - morphine sulfate
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID morphine when CrCl <30 mL/min or on HD (active M3G/M6G metabolites cause neurotoxicity & prolonged
+        respiratory depression; prefer fentanyl or low-dose hydromorphone)
+      quote: Morphine pharmacokinetics are markedly altered in renal failure with active metabolite accumulation
+        causing sedation/respiratory depression (Sec 8.7).
+      section: '8.7'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: dose_reduce
+      dose: Start with lower-than-usual morphine dose, extend interval, and monitor closely for sedation/respiratory
+        depression
+      quote: Start renally impaired patients on lower-than-usual morphine dosage and titrate slowly while monitoring
+        respiratory depression (Sec 8.7).
+      section: '8.7'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: avoid
+      dose: AVOID morphine in Child-Pugh C cirrhosis (markedly prolonged half-life & hepatic encephalopathy precipitation)
+      quote: Morphine pharmacokinetics are significantly altered in cirrhosis; high risk of encephalopathy and respiratory
+        depression in severe hepatic failure (Sec 8.6).
+      section: '8.6'
+    - label: child_pugh_b
+      bands:
+      - child_pugh_b
+      - cirrhosis_unspecified
+      action: dose_reduce
+      dose: Start with reduced morphine dose and extend interval; monitor closely for encephalopathy & sedation
+      quote: Morphine pharmacokinetics are altered in cirrhosis; start lower than usual dosage and titrate slowly
+        (Sec 8.6).
+      section: '8.6'
+    generic_name: MORPHINE SULFATE
+    fda_set_id: 07593aa4-f2c4-4d6e-b186-ab2a4ecaa38a
+    fda_effective_time: '20261124'
+  naproxen:
+    renal_metric: crcl
+    openfda_queries:
+    - naproxen
+    - naproxen sodium
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: AVOID naproxen when CrCl <30 mL/min
+      quote: Naproxen-containing products are not recommended for use in patients with moderate-to-severe and severe
+        renal impairment (CrCl <30 mL/min) (Sec 8.7).
+      section: '8.7'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      action: avoid
+      dose: AVOID naproxen in moderate-to-severe cirrhosis (hepatorenal syndrome & GI hemorrhage)
+      quote: Use caution or avoid naproxen in moderate-to-severe hepatic impairment/cirrhosis due to hepatorenal
+        and bleeding risks (Sec 8.6).
+      section: '8.6'
+    generic_name: NAPROXEN
+    fda_set_id: 000155a8-709c-44e5-a75f-cd890f3a7caf
+    fda_effective_time: '20260129'
+  nitrofurantoin:
+    renal_metric: crcl
+    openfda_queries:
+    - nitrofurantoin
+    renal_tiers:
+    - label: crcl_lt_60
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: AVOID nitrofurantoin when CrCl <60 mL/min (subtherapeutic urine levels & systemic toxicity)
+      quote: Contraindicated in significant renal impairment (CrCl <60 mL/min) due to impaired excretion and toxicity
+        risk (Sec 4).
+      section: '4'
+    generic_name: NITROFURANTOIN
+    fda_set_id: 04af8b73-7e15-7da8-e063-6294a90af284
+    fda_effective_time: '20240329'
+  ondansetron:
+    renal_metric: crcl
+    openfda_queries:
+    - ondansetron hydrochloride
+    - ondansetron
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: max_dose_cap
+      dose: DO NOT EXCEED total daily dose of 8 mg/day in severe hepatic impairment (Child-Pugh C)
+      quote: 'Patients with severe hepatic impairment (Child-Pugh >=10): do not exceed a total daily dose of 8 mg
+        ondansetron (Sec 2.2, 8.6).'
+      section: '2.2'
+    generic_name: ONDANSETRON HYDROCHLORIDE
+    fda_set_id: 00327696-c496-4c83-a63e-9e29fd6246d4
+    fda_effective_time: '20240424'
+  oxycodone:
+    renal_metric: crcl
+    openfda_queries:
+    - oxycodone hydrochloride
+    renal_tiers:
+    - label: crcl_lt_60_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      - hemodialysis
+      action: dose_reduce
+      dose: Start with 33-50% of usual oxycodone dose and extend interval; monitor closely for respiratory depression
+      quote: Oxycodone is substantially excreted by the kidney; initiate with lower-than-usual dosage and titrate
+        carefully in renal impairment (Sec 8.7).
+      section: '8.7'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - cirrhosis_unspecified
+      action: dose_reduce
+      dose: Start at 33-50% of usual oxycodone dose and titrate slowly (extensively hepatically metabolized)
+      quote: Oxycodone is extensively metabolized in the liver; initiate with lower-than-usual dosage in hepatic
+        impairment (Sec 8.6).
+      section: '8.6'
+    generic_name: OXYCODONE HYDROCHLORIDE
+    fda_set_id: 01db4606-d49c-4b10-a78a-1cf41880a9fb
+    fda_effective_time: '20260114'
+  phenytoin:
+    renal_metric: crcl
+    openfda_queries:
+    - phenytoin sodium
+    - phenytoin
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: monitor
+      dose: Monitor FREE (unbound) phenytoin levels (target 1-2 mcg/mL); total phenytoin underestimates active drug
+        in uremia
+      quote: In renal disease or hypoalbuminemia, unbound phenytoin fraction increases; guide dosing via unbound
+        phenytoin concentrations (Sec 2.5).
+      section: '2.5'
+    hepatic_tiers:
+    - label: hepatic_impairment
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - active_liver_injury
+      - cirrhosis_unspecified
+      action: monitor
+      dose: Monitor FREE (unbound) phenytoin levels (target 1-2 mcg/mL) and reduce maintenance dose as needed
+      quote: In hepatic disease or hypoalbuminemia, unbound phenytoin fraction increases and clearance falls; base
+        monitoring on unbound fraction (Sec 2.5).
+      section: '2.5'
+    generic_name: PHENYTOIN SODIUM
+    fda_set_id: 035a8d4e-2063-4240-83cb-d7eebcabe301
+    fda_effective_time: '20240409'
+  piperacillin:
+    renal_metric: crcl
+    openfda_queries:
+    - piperacillin and tazobactam
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 2.25 g IV q12h (2.25 g q8h for nosocomial pneumonia) + 0.75 g after each HD session
+      quote: 'Hemodialysis: reduce piperacillin/tazobactam to 2.25 g q12h (q8h nosocomial PNA) plus 0.75 g post-HD
+        (Sec 2.3, Table 1).'
+      section: '2.3'
+    - label: crrt
+      bands:
+      - crrt
+      action: dose_reduce
+      dose: 2.25-3.375 g IV q6-8h depending on CRRT effluent rate
+      quote: Adjust piperacillin/tazobactam dose in dialysis/RRT per degree of clearance (Sec 2.3).
+      section: '2.3'
+    - label: crcl_lt_20
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      action: dose_reduce
+      dose: 2.25 g IV q8h (2.25 g q6h for nosocomial pneumonia)
+      quote: 'CrCl <20 mL/min: reduce piperacillin/tazobactam to 2.25 g q8h (2.25 g q6h nosocomial PNA) (Sec 2.3,
+        Table 1).'
+      section: '2.3'
+    - label: crcl_20_39
+      bands:
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      action: dose_reduce
+      dose: 2.25 g IV q6h (3.375 g q6h for nosocomial pneumonia)
+      quote: 'CrCl 20-40 mL/min: reduce piperacillin/tazobactam to 2.25 g q6h (3.375 g q6h nosocomial PNA) (Sec
+        2.3, Table 1).'
+      section: '2.3'
+    generic_name: PIPERACILLIN AND TAZOBACTAM
+    fda_set_id: 17a400ae-cbaa-4d07-95f4-c6917dfc0585
+    fda_effective_time: '20260922'
+  pregabalin:
+    renal_metric: crcl
+    openfda_queries:
+    - pregabalin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: max_dose_cap
+      dose: 25-75 mg PO once daily + 25-100 mg supplemental dose immediately after each 4-h HD session
+      quote: 'Hemodialysis: reduce daily pregabalin dose for CrCl <15 plus supplemental dose immediately after every
+        4-hour HD treatment (Sec 2.7).'
+      section: '2.7'
+    - label: crcl_lt_15
+      bands:
+      - lt_10
+      - 10_to_15
+      action: max_dose_cap
+      dose: Max 75 mg/day PO once daily (25-75 mg QD)
+      quote: 'CrCl <15 mL/min: reduce pregabalin total daily dose to 25-75 mg once daily (Sec 2.7, Table 2).'
+      section: '2.7'
+    - label: crcl_15_29
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: max_dose_cap
+      dose: Max 150 mg/day PO QD or divided BID (25-150 mg/day)
+      quote: 'CrCl 15-29 mL/min: reduce pregabalin to 25-150 mg/day QD or BID (Sec 2.7, Table 2).'
+      section: '2.7'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: max_dose_cap
+      dose: Reduce pregabalin total daily dose by ~50% (max 300 mg/day divided BID-TID)
+      quote: 'CrCl 30-59 mL/min: reduce pregabalin total daily dose by approximately 50% (max 300 mg/day) (Sec 2.7,
+        Table 2).'
+      section: '2.7'
+    generic_name: PREGABALIN
+    fda_set_id: 0101cd1f-4a95-40e9-86a8-ccde8d656e3d
+    fda_effective_time: '20250923'
+  propranolol:
+    renal_metric: crcl
+    openfda_queries:
+    - propranolol hydrochloride
+    - propranolol
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - cirrhosis_unspecified
+      action: dose_reduce
+      dose: Start low and titrate cautiously (3x higher unbound concentration and t1/2 11h vs 4h in cirrhosis; monitor
+        HR/BP)
+      quote: In cirrhosis, steady-state unbound propranolol concentration increased 3-fold and half-life increased
+        from 4 to 11 hours (Sec 8/Clinical Pharm).
+      section: '8'
+    generic_name: PROPRANOLOL HYDROCHLORIDE
+    fda_set_id: 062a1734-00d1-4871-8e7e-450b0ff5864c
+    fda_effective_time: '20261111'
+  ranolazine:
+    renal_metric: crcl
+    openfda_queries:
+    - ranolazine
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID ranolazine in severe renal impairment (CrCl <30 mL/min; acute renal failure observed in FDA PK
+        study)
+      quote: PK study in severe renal impairment (CrCl <30 mL/min) was halted after acute renal failure; avoid/discontinue
+        if AKI develops (Sec 8.7).
+      section: '8.7'
+    hepatic_tiers:
+    - label: cirrhosis_any
+      bands:
+      - child_pugh_a
+      - child_pugh_b
+      - child_pugh_c
+      - cirrhosis_unspecified
+      action: avoid
+      dose: CONTRAINDICATED in liver cirrhosis (any Child-Pugh class; QT prolongation & 30-80% Cmax increase)
+      quote: Ranolazine is contraindicated in patients with liver cirrhosis (Sec 4, 8.6).
+      section: '4'
+    generic_name: RANOLAZINE
+    fda_set_id: 00979fb3-d70f-493d-94ca-2914cbadaa9d
+    fda_effective_time: '20260129'
+  rivaroxaban:
+    renal_metric: crcl
+    openfda_queries:
+    - rivaroxaban
+    renal_tiers:
+    - label: crcl_lt_15_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - hemodialysis
+      action: avoid
+      dose: AVOID rivaroxaban for VTE when CrCl <15 mL/min; avoid unstudied ESRD/HD dosing
+      quote: 'Treatment of DVT/PE with CrCl <15 mL/min: avoid use of rivaroxaban (Sec 2.1, 8.6).'
+      section: '2.1'
+    - label: crcl_15_49
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: dose_reduce
+      dose: 'NVAF: reduce to 15 mg PO once daily with evening meal (CrCl <=50); VTE: avoid if CrCl <15, monitor
+        closely if <30'
+      quote: 'NVAF with CrCl <=50 mL/min: reduce rivaroxaban from 20 mg to 15 mg once daily with evening meal (Sec
+        2.1, Table 1).'
+      section: '2.1'
+    hepatic_tiers:
+    - label: child_pugh_b_c
+      bands:
+      - child_pugh_b
+      - child_pugh_c
+      - active_liver_injury
+      action: avoid
+      dose: AVOID rivaroxaban in Child-Pugh B or C hepatic impairment or hepatic coagulopathy
+      quote: Avoid use of rivaroxaban in patients with moderate (Child-Pugh B) or severe (Child-Pugh C) hepatic
+        impairment or hepatic disease with coagulopathy (Sec 8.7).
+      section: '8.7'
+    generic_name: RIVAROXABAN
+    fda_set_id: 10db92f9-2300-4a80-836b-673e1ae91610
+    fda_effective_time: '20260910'
+  rosuvastatin:
+    renal_metric: crcl
+    openfda_queries:
+    - rosuvastatin calcium
+    - rosuvastatin
+    renal_tiers:
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: max_dose_cap
+      dose: Start at 5 mg PO once daily; DO NOT EXCEED 10 mg daily (non-HD CrCl <30)
+      quote: 'Severe renal impairment (not on HD): initiate rosuvastatin at 5 mg once daily; do not exceed 10 mg
+        once daily (Sec 2.5, 8.6).'
+      section: '2.5'
+    hepatic_tiers:
+    - label: child_pugh_c_or_acute
+      bands:
+      - child_pugh_c
+      - active_liver_injury
+      action: avoid
+      dose: CONTRAINDICATED in acute liver failure or decompensated cirrhosis (Child-Pugh C)
+      quote: Rosuvastatin is contraindicated in patients with acute liver failure or decompensated cirrhosis (Sec
+        4, 8.7).
+      section: '4'
+    generic_name: ROSUVASTATIN CALCIUM
+    fda_set_id: 02797697-300a-43db-92cf-9b78f08626be
+    fda_effective_time: '20261117'
+  sacubitril:
+    renal_metric: egfr
+    openfda_queries:
+    - sacubitril and valsartan
+    renal_tiers:
+    - label: egfr_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: dose_reduce
+      dose: Start sacubitril/valsartan at half usual starting dose (24/26 mg PO BID) and titrate slowly
+      quote: 'Severe renal impairment (eGFR <30 mL/min/1.73m2): start Entresto at half usual starting dose (24/26
+        mg BID) (Sec 2.7).'
+      section: '2.7'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: avoid
+      dose: AVOID sacubitril/valsartan in severe hepatic impairment (Child-Pugh C)
+      quote: Use of sacubitril/valsartan (Entresto) in patients with severe hepatic impairment (Child-Pugh C) is
+        not recommended (Sec 2.8, 8.6).
+      section: '2.8'
+    - label: child_pugh_b
+      bands:
+      - child_pugh_b
+      action: dose_reduce
+      dose: Start sacubitril/valsartan at half usual starting dose (24/26 mg PO BID) in Child-Pugh B
+      quote: 'Moderate hepatic impairment (Child-Pugh B): start Entresto at half the usually recommended starting
+        dose (Sec 2.8).'
+      section: '2.8'
+    generic_name: SACUBITRIL AND VALSARTAN
+    fda_set_id: 000dc81d-ab91-450c-8eae-8eb74e72296f
+    fda_effective_time: '20261120'
+  simvastatin:
+    renal_metric: crcl
+    openfda_queries:
+    - simvastatin
+    renal_tiers:
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: dose_reduce
+      dose: Start simvastatin at 5 mg PO once daily and monitor closely for myopathy/rhabdomyolysis
+      quote: 'Severe renal impairment: recommended starting dosage is simvastatin 5 mg once daily (Sec 2.4, 8.6).'
+      section: '2.4'
+    hepatic_tiers:
+    - label: child_pugh_c_or_acute
+      bands:
+      - child_pugh_c
+      - active_liver_injury
+      action: avoid
+      dose: CONTRAINDICATED in acute liver failure or decompensated cirrhosis (Child-Pugh C)
+      quote: Simvastatin is contraindicated in patients with acute liver failure or decompensated cirrhosis (Sec
+        4, 8.7).
+      section: '4'
+    generic_name: SIMVASTATIN
+    fda_set_id: 00896fff-081d-4553-be8c-1999a8a73dda
+    fda_effective_time: '20260226'
+  sitagliptin:
+    renal_metric: egfr
+    openfda_queries:
+    - sitagliptin phosphate
+    - sitagliptin
+    renal_tiers:
+    - label: egfr_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: dose_reduce
+      dose: Reduce sitagliptin from 100 mg to 25 mg PO once daily (without regard to timing of HD)
+      quote: 'eGFR <30 mL/min/1.73m2 (including ESRD on dialysis): reduce sitagliptin to 25 mg once daily (Sec 2.2).'
+      section: '2.2'
+    - label: egfr_30_44
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      action: dose_reduce
+      dose: Reduce sitagliptin from 100 mg to 50 mg PO once daily
+      quote: 'eGFR >=30 to <45 mL/min/1.73m2: reduce sitagliptin to 50 mg once daily (Sec 2.2).'
+      section: '2.2'
+    generic_name: SITAGLIPTIN PHOSPHATE
+    fda_set_id: cebc8388-c9db-4e27-8d6b-0d9bdc9d766d
+    fda_effective_time: '20260510'
+  sotalol:
+    renal_metric: crcl
+    openfda_queries:
+    - sotalol hydrochloride
+    - sotalol
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID sotalol when CrCl <30-40 mL/min (contraindicated in AFib CrCl <40; high Torsades risk; if essential
+        for VT, q36-48h with inpatient QTc monitoring)
+      quote: Sotalol is renally excreted; contraindicated in AFib with CrCl <40 mL/min and high Torsades risk when
+        CrCl <30 mL/min (Sec 2.5, Table 1).
+      section: '2.5'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: extend_interval
+      dose: Extend dosing interval from q12h to q24h (80 mg q24h initial); avoid in AFib if CrCl <40; monitor QTc
+      quote: 'CrCl 30-59 mL/min: extend sotalol dosing interval to every 24 hours and monitor QTc/HR closely (Sec
+        2.5, Table 1).'
+      section: '2.5'
+    generic_name: SOTALOL HYDROCHLORIDE
+    fda_set_id: 0fd4afc7-dbf8-46be-9657-aa83bbb2c026
+    fda_effective_time: '20240403'
+  spironolactone:
+    renal_metric: egfr
+    openfda_queries:
+    - spironolactone
+    renal_tiers:
+    - label: egfr_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: avoid
+      dose: AVOID spironolactone when eGFR <30 mL/min or anuria (severe hyperkalemia risk)
+      quote: Spironolactone is renally excreted with high hyperkalemia risk; contraindicated in hyperkalemia/anuria
+        and generally avoided if eGFR <30 (Sec 2, 8.6).
+      section: '8.6'
+    - label: egfr_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: dose_reduce
+      dose: 'Heart failure: consider initiating at 25 mg every other day and monitor K+ closely'
+      quote: In patients with eGFR 30-50 mL/min/1.73m2, consider initiating spironolactone at 25 mg every other
+        day and monitor K+ closely (Sec 2.2, 8.6).
+      section: '2.2'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: monitor
+      dose: In cirrhosis with ascites, initiate in hospital and titrate slowly (risk of precipitating hepatic encephalopathy)
+      quote: Spironolactone can precipitate worsening hepatic encephalopathy/coma in cirrhosis with ascites; initiate
+        in hospital and titrate slowly (Sec 2.4, 8.7).
+      section: '8.7'
+    generic_name: SPIRONOLACTONE
+    fda_set_id: 0347c155-4164-46bb-a554-2d5b96489b6f
+    fda_effective_time: '20261210'
+  sulfamethoxazole:
+    renal_metric: crcl
+    openfda_queries:
+    - sulfamethoxazole and trimethoprim
+    renal_tiers:
+    - label: crcl_lt_15_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - hemodialysis
+      action: avoid
+      dose: AVOID TMP-SMX when CrCl <15 mL/min (hyperkalemia, crystalluria, myelosuppression)
+      quote: 'CrCl <15 mL/min: use of sulfamethoxazole and trimethoprim is not recommended (Sec 2).'
+      section: '2'
+    - label: crcl_15_29
+      bands:
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: Reduce TMP-SMX dose by 50% and monitor potassium and SCr closely
+      quote: 'CrCl 15-30 mL/min: administer one-half the usual sulfamethoxazole/trimethoprim regimen (Sec 2).'
+      section: '2'
+    hepatic_tiers:
+    - label: severe_hepatic
+      bands:
+      - child_pugh_c
+      - active_liver_injury
+      action: avoid
+      dose: AVOID TMP-SMX in marked hepatic damage / severe hepatic impairment
+      quote: Contraindicated in patients with marked hepatic damage (Sec 4).
+      section: '4'
+    generic_name: SULFAMETHOXAZOLE AND TRIMETHOPRIM
+    fda_set_id: 079c828c-148f-45b9-966e-d8906043b2a2
+    fda_effective_time: '20241217'
+  tenofovir_disoproxil:
+    renal_metric: crcl
+    openfda_queries:
+    - tenofovir disoproxil fumarate
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: extend_interval
+      dose: 300 mg PO every 7 days (after ~12 hours total hemodialysis)
+      quote: 'Hemodialysis: TDF 300 mg every 7 days or after approximately 12 hours of dialysis (Sec 2.3).'
+      section: '2.3'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: avoid
+      dose: No dosing recommendation for non-HD CrCl <10 mL/min; avoid TDF (prefer TAF if eligible)
+      quote: No dosing recommendations available for non-hemodialysis patients with CrCl <10 mL/min (Sec 2.3).
+      section: '2.3'
+    - label: crcl_10_29
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: extend_interval
+      dose: 300 mg PO every 72 to 96 hours (twice weekly)
+      quote: 'CrCl 10-29 mL/min: extend TDF 300 mg to every 72 to 96 hours (Sec 2.3).'
+      section: '2.3'
+    - label: crcl_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: extend_interval
+      dose: 300 mg PO every 48 hours
+      quote: 'CrCl 30-49 mL/min: extend TDF 300 mg to every 48 hours (Sec 2.3).'
+      section: '2.3'
+    generic_name: TENOFOVIR DISOPROXIL FUMARATE
+    fda_set_id: 08a30772-02fc-4f63-e063-6394a90afd43
+    fda_effective_time: '20261030'
+  tramadol:
+    renal_metric: crcl
+    openfda_queries:
+    - tramadol hydrochloride
+    renal_tiers:
+    - label: crcl_lt_30_or_hd
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - hemodialysis
+      action: max_dose_cap
+      dose: 'IR: extend to q12h and max 200 mg/day; ER: AVOID in CrCl <30 mL/min'
+      quote: 'Severe renal impairment (CrCl <30 mL/min): tramadol ER not recommended; IR must be reduced to q12h
+        max 200 mg/day (Sec 8.7).'
+      section: '8.7'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: avoid
+      dose: AVOID tramadol ER in Child-Pugh C; if IR used, cap at 50 mg q12h (max 100 mg/day)
+      quote: Tramadol ER should not be used in severe hepatic impairment (Child-Pugh C); metabolism of tramadol
+        and M1 is reduced in cirrhosis (Sec 8.6).
+      section: '8.6'
+    generic_name: TRAMADOL HYDROCHLORIDE
+    fda_set_id: 004de5a4-80f8-4040-a6ea-be5e99352a36
+    fda_effective_time: '20251120'
+  valacyclovir:
+    renal_metric: crcl
+    openfda_queries:
+    - valacyclovir hydrochloride
+    - valacyclovir
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 500 mg PO q24h (herpes zoster/genital herpes) administered after hemodialysis
+      quote: 'CrCl <10 mL/min or HD: reduce valacyclovir to 500 mg q24h (post-HD) to prevent neurotoxicity (Sec
+        2.4, Table 1).'
+      section: '2.4'
+    - label: crcl_lt_10
+      bands:
+      - lt_10
+      action: dose_reduce
+      dose: 500 mg PO q24h (herpes zoster / HSV)
+      quote: 'CrCl <10 mL/min: reduce valacyclovir to 500 mg every 24 hours (Sec 2.4, Table 1).'
+      section: '2.4'
+    - label: crcl_10_29
+      bands:
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: extend_interval
+      dose: 1 g PO q24h (herpes zoster / initial HSV) or 500 mg q24h (recurrent HSV)
+      quote: 'CrCl 10-29 mL/min: extend valacyclovir to 1 g q24h (zoster/initial HSV) or 500 mg q24h (recurrent)
+        (Sec 2.4, Table 1).'
+      section: '2.4'
+    - label: crcl_30_49
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      action: extend_interval
+      dose: 1 g PO q12h for herpes zoster (no change for genital HSV)
+      quote: 'CrCl 30-49 mL/min: reduce herpes zoster valacyclovir from 1 g q8h to 1 g q12h (Sec 2.4, Table 1).'
+      section: '2.4'
+    generic_name: VALACYCLOVIR HYDROCHLORIDE
+    fda_set_id: 1864bf8b-07a2-4b82-8592-bf8ad6f9f8f9
+    fda_effective_time: '20240711'
+  valproic_acid:
+    renal_metric: crcl
+    openfda_queries:
+    - divalproex sodium
+    - valproic acid
+    hepatic_tiers:
+    - label: hepatic_disease
+      bands:
+      - child_pugh_a
+      - child_pugh_b
+      - child_pugh_c
+      - active_liver_injury
+      - cirrhosis_unspecified
+      action: avoid
+      dose: CONTRAINDICATED in hepatic disease or significant hepatic dysfunction (FDA Boxed Warning fatal hepatotoxicity)
+      quote: Valproate/divalproex is contraindicated in patients with hepatic disease or significant hepatic dysfunction
+        (Boxed Warning, Sec 4).
+      section: '4'
+    generic_name: DIVALPROEX SODIUM
+    fda_set_id: 00332c65-edad-a153-9c78-628931daa732
+    fda_effective_time: '20260715'
+  vancomycin:
+    renal_metric: crcl
+    openfda_queries:
+    - vancomycin hydrochloride
+    - vancomycin
+    renal_tiers:
+    - label: hemodialysis
+      bands:
+      - hemodialysis
+      action: dose_reduce
+      dose: 15-20 mg/kg loading dose, then redose 500-1000 mg post-HD guided by pre-dialysis trough/AUC
+      quote: Administer initial load >=15 mg/kg; redose guided by serum vancomycin concentrations in functionally
+        anephric/HD patients (Sec 2.4).
+      section: '2.4'
+    - label: crrt
+      bands:
+      - crrt
+      action: dose_reduce
+      dose: 15-25 mg/kg loading dose, then 7.5-15 mg/kg q12-24h guided by AUC/trough TDM
+      quote: Adjust maintenance vancomycin interval during CRRT and measure serum concentrations to guide therapy
+        (Sec 2.4).
+      section: '2.4'
+    - label: crcl_lt_30
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      action: dose_reduce
+      dose: 15-20 mg/kg loading dose, then extend interval (q24-48h+) and dose by trough/AUC
+      quote: Initial dose >=15 mg/kg; markedly extend maintenance interval and measure serum vancomycin concentrations
+        in severe renal impairment (Sec 2.4).
+      section: '2.4'
+    - label: crcl_30_59
+      bands:
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - 50_to_60
+      action: monitor
+      dose: 15-20 mg/kg loading dose, then 15 mg/kg q12-24h guided by AUC/trough TDM
+      quote: Dosage adjustment and serum concentration monitoring required in patients with impaired renal function
+        (Sec 2.4).
+      section: '2.4'
+    generic_name: VANCOMYCIN HYDROCHLORIDE
+    fda_set_id: 0543b2b5-b1c7-4ad6-b38c-3be0086f0e06
+    fda_effective_time: '20251223'
+  voriconazole:
+    renal_metric: crcl
+    openfda_queries:
+    - voriconazole
+    renal_tiers:
+    - label: crcl_lt_50_iv_avoid
+      bands:
+      - lt_10
+      - 10_to_15
+      - 15_to_20
+      - 20_to_25
+      - 25_to_30
+      - 30_to_35
+      - 35_to_40
+      - 40_to_45
+      - 45_to_50
+      - hemodialysis
+      - crrt
+      action: avoid
+      dose: AVOID IV voriconazole when CrCl <50 mL/min (SBECD vehicle accumulation); use ORAL voriconazole
+      quote: Avoid intravenous voriconazole in adult patients with moderate-to-severe renal impairment (CrCl <50
+        mL/min) due to SBECD vehicle accumulation (Sec 2.6).
+      section: '2.6'
+    hepatic_tiers:
+    - label: child_pugh_c
+      bands:
+      - child_pugh_c
+      action: dose_reduce
+      dose: Not studied in Child-Pugh C; use only if benefit outweighs risk with >=50% maintenance reduction and
+        strict trough TDM
+      quote: Voriconazole has not been studied in severe hepatic impairment (Child-Pugh C); monitor closely for
+        hepatotoxicity/troughs (Sec 2.5, 8.6).
+      section: '2.5'
+    - label: child_pugh_a_b
+      bands:
+      - child_pugh_a
+      - child_pugh_b
+      - cirrhosis_unspecified
+      action: dose_reduce
+      dose: Standard loading dose, then REDUCE maintenance dose by 50% (Child-Pugh A & B)
+      quote: Use half the maintenance dose of voriconazole in adult patients with mild-to-moderate hepatic impairment
+        (Child-Pugh A and B) (Sec 2.5).
+      section: '2.5'
+    generic_name: VORICONAZOLE
+    fda_set_id: 08d08721-1f4c-478a-8abf-d9c402d50553
+    fda_effective_time: '20260320'

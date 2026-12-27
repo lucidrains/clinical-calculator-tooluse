@@ -19,11 +19,11 @@ build:
     mkdir -p build
     {{nim}} c -d:release --opt:speed --hints:off -o:{{kb_bin}} {{kb_src}}
 
-# download MED-RT + MeSH + DDInter into /tmp cache, compile the 55k contraindications kb, and load it in nim
+# download MED-RT + MeSH + DDInter + openFDA NDC + OnSIDES + CPIC + FDA DILIrank into /tmp cache, compile all 4 public kbs, and load them in nim
 kb-fetch out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}}
 
-# force re-download upstream MED-RT + MeSH + DDInter into /tmp cache, recompile, and load in nim
+# force re-download upstream public databases into /tmp cache, recompile all 4 public kbs, and load them in nim
 kb-refresh out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}} --force
 

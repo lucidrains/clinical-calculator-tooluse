@@ -12,11 +12,63 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from clinical_calculator_tooluse.calculators import (
-    anion_gap, calcium_correction, cdai, chads2_vasc, das28_crp, das28_esr,
-    fena, fib4, sodium_correction, wells_criteria_dvt, wells_criteria_pe,
+    anion_gap, calcium_correction, cdai, chads2_vasc, child_pugh, ckd_epi_egfr,
+    cockcroft_gault, das28_crp, das28_esr, fena, fib4, sodium_correction,
+    wells_criteria_dvt, wells_criteria_pe,
 )
 from clinical_calculator_tooluse.expert_engine import (
     ExpertEngine, _iter_keyed, default, exists, load_kb, run_calculators, save_kb, slugify_label,
+)
+from clinical_calculator_tooluse.public_kbs import (
+    CPIC_SQL_GZ_URL,
+    DEFAULT_ADES_KB_PATH,
+    DEFAULT_ORGAN_DOSING_KB_PATH,
+    DEFAULT_PGX_KB_PATH,
+    FDA_DILIRANK_XLSX_URL,
+    ONSIDES_ZIP_URL,
+    OPENFDA_LABEL_API_URL,
+    OPENFDA_NDC_ZIP_URL,
+    ORGAN_DOSING_SPECS_PATH,
+    SUPPLEMENTAL_BRAND_TO_INGREDIENTS,
+    CPICData,
+    CPICRecommendationRecord,
+    DILIrankData,
+    DILIrankRecord,
+    OnSIDESData,
+    OnSIDESEdge,
+    OpenFDANDCData,
+    attach_ades,
+    attach_organ_dosing,
+    attach_pharmacogenomics,
+    build_ades_engine,
+    build_and_save_cpic_kb,
+    build_and_save_onsides_kb,
+    build_and_save_organ_dosing_kb,
+    build_organ_dosing_engine,
+    build_pharmacogenomics_engine,
+    check_drug_induced_ades,
+    check_organ_dosing,
+    check_pharmacogenomics,
+    compile_brand_bridge_rules,
+    compile_cpic_pgx_kb,
+    compile_onsides_ades_kb,
+    compile_organ_dosing_kb,
+    compose_with_ades,
+    compose_with_organ_dosing,
+    compose_with_pharmacogenomics,
+    download_cpic_sql_dump,
+    download_fda_dilirank,
+    download_onsides_zip,
+    download_openfda_ndc,
+    expand_drug_inputs,
+    fetch_openfda_organ_labels,
+    load_ades_kb,
+    load_organ_dosing_kb,
+    load_pharmacogenomics_kb,
+    parse_cpic_sql_dump,
+    parse_fda_dilirank_xlsx,
+    parse_onsides_zip,
+    parse_openfda_ndc_json,
 )
 
 # constants & declarative contraindication mappings (loaded from kbs/contraindications_mappings.yml)
@@ -51,6 +103,9 @@ CLINICAL_CALCULATOR_FNS = dict(
     calcium_correction = calcium_correction,
     sodium_correction = sodium_correction,
     fib4 = fib4,
+    ckd_epi_egfr = ckd_epi_egfr,
+    cockcroft_gault = cockcroft_gault,
+    child_pugh = child_pugh,
 )
 
 CLINICAL_LABEL_ATTRS = (
@@ -65,6 +120,9 @@ BUNDLE_FILES = dict(
     hor = 'hepato_onco_rheum.yml',
     icu = 'icu_multiorgan.yml',
     contraindications = 'contraindications_medrt.json.gz',
+    ades = 'ades_onsides.json.gz',
+    pharmacogenomics = 'pharmacogenomics_cpic.json.gz',
+    organ_dosing = 'organ_dosing_fda.json.gz',
 )
 
 _CI_CFG = load_kb(KB_DIR / 'contraindications_mappings.yml')
@@ -566,6 +624,7 @@ def compile_medrt_contraindications_kb(
     *,
     mesh_isa: dict[str, set[str]] | None = None,
     ddinter: DDInterMajorData | None = None,
+    ndc: OpenFDANDCData | None = None,
     drug_filter: Iterable[str] | None = None,
     include_ci_with: bool = True,
     include_allergy: bool = True,
@@ -577,6 +636,7 @@ def compile_medrt_contraindications_kb(
     include_fda_boxed_layer: bool = True,
     include_lab_contraindications: bool = True,
     include_ddinter_major: bool = True,
+    include_openfda_brands: bool = True,
 ) -> dict[str, Any]:
     canonical_set = {drug for drug in data.all_ci_drugs() if drug not in data.salt_to_base}
     extra_names: dict[str, str] = {}
@@ -1018,6 +1078,18 @@ def compile_medrt_contraindications_kb(
                 quote = f'Concomitant exposure/state maps to {desc} {meta["name"]} ({meta["ns"]}:{meta["code"]}).',
             ))
 
+    brand_map: dict[str, list[str]] = {}
+    if include_openfda_brands:
+        all_kb_drugs = used_eval_drugs | used_present_drugs
+        raw_brands = dict(ndc.brand_to_ingredients) if exists(ndc) else dict(SUPPLEMENTAL_BRAND_TO_INGREDIENTS)
+        brand_rules, brand_map = compile_brand_bridge_rules(
+            raw_brands, all_kb_drugs,
+            version = ndc.version if exists(ndc) else 'supplemental',
+            brand_display = ndc.brand_display if exists(ndc) else None,
+            include_comed_bridges = True,
+        )
+        rules.extend(brand_rules)
+
     databases = ['MED-RT (VA/NIH/NCI EVS)']
     if exists(mesh_isa):
         databases.append('NLM MeSH Descriptor Trees (2025)')
@@ -1025,6 +1097,10 @@ def compile_medrt_contraindications_kb(
         databases.append(f'{ddinter.version} (Major DDIs)')
     if include_fda_boxed_layer or include_lab_contraindications:
         databases.append('FDA Boxed Warnings & KDIGO/ISTH/AHA Lab Gates')
+    if include_openfda_brands and brand_map:
+        databases.append(
+            f'openFDA NDC Directory ({ndc.version})' if exists(ndc) else 'Supplemental Brand/Combo Normalization'
+        )
 
     return dict(
         name = f'Public Clinical Contraindications & Major DDI KB ({version})',
@@ -1032,14 +1108,15 @@ def compile_medrt_contraindications_kb(
         source = dict(
             database = (
                 'MED-RT (Medication Reference Terminology) + NLM MeSH '
-                '+ DDInter 2.0 Major + FDA Boxed/Lab Gates'
+                '+ DDInter 2.0 Major + openFDA NDC + FDA Boxed/Lab Gates'
             ),
             databases = databases,
-            authority = 'US VA / NIH / NCI EVS / NLM (Public Domain) + DDInter 2.0 (Open Access)',
+            authority = 'US VA / NIH / NCI EVS / NLM / FDA (Public Domain) + DDInter 2.0 (Open Access)',
             urls = dict(
                 medrt = MEDRT_XML_ZIP_URL,
                 mesh_trees = MESH_TREES_URL,
                 ddinter_template = DDINTER_CSV_URL_TEMPLATE,
+                openfda_ndc = OPENFDA_NDC_ZIP_URL,
             ),
             release = version,
             referenced_namespaces = dict(data.source_versions),
@@ -1056,12 +1133,14 @@ def compile_medrt_contraindications_kb(
                 ddinter_major_rules = ddi_count,
                 fda_boxed_rules = boxed_count,
                 lab_contraindication_rules = lab_count,
+                openfda_brand_mappings = len(brand_map),
                 collapsed_salt_variants = sum(len(data.base_aliases.get(drug, ())) for drug in canonical_ci),
             ),
             salt_aliases = {
                 drug: list(data.base_aliases[drug])
                 for drug in canonical_ci if drug in data.base_aliases
             },
+            brand_to_ingredients = brand_map,
         ),
         reactive = dict(binds = [], rules = rules),
     )
@@ -1072,12 +1151,15 @@ def build_and_save_medrt_kb(
     source_path: str | Path | None = None,
     mesh_trees_path: str | Path | None = None,
     ddinter_dir: str | Path | None = None,
+    ndc_path: str | Path | None = None,
     include_mesh_hierarchy: bool = True,
     include_ddinter_major: bool = True,
+    include_openfda_brands: bool = True,
     url: str = MEDRT_XML_ZIP_URL,
     mesh_url: str = MESH_TREES_URL,
+    ndc_url: str = OPENFDA_NDC_ZIP_URL,
     drug_filter: Iterable[str] | None = None,
-    timeout: float = 60.,
+    timeout: float = 120.,
 ) -> dict[str, Any]:
     medrt_source = Path(source_path) if exists(source_path) else _fetch_bytes(url, timeout)
     data = parse_medrt_xml(medrt_source)
@@ -1097,9 +1179,27 @@ def build_and_save_medrt_kb(
                 csv_paths = download_ddinter_csvs(tmp_dir, timeout = timeout)
                 ddi_data = parse_ddinter_csvs(csv_paths, levels = ('Major',), salt_to_base = data.salt_to_base)
 
+    ndc_data = None
+    if include_openfda_brands:
+        known_drugs = set(data.all_ci_drugs())
+        if exists(ddi_data):
+            known_drugs.update(ddi_data.drugs())
+        for drugs, *_ in FDA_BOXED_CONDITION_SPECS:
+            known_drugs.update(drugs)
+        for drug_a, drug_b, *_ in FDA_BOXED_DDI_SPECS:
+            known_drugs.update((drug_a, drug_b))
+        for _, drugs, *_ in LAB_CONTRAINDICATION_SPECS:
+            known_drugs.update(drugs)
+        known_drugs = {data.salt_to_base.get(d, d) for d in known_drugs}
+        ndc_source = Path(ndc_path) if exists(ndc_path) else _fetch_bytes(ndc_url, timeout)
+        ndc_data = parse_openfda_ndc_json(
+            ndc_source, known_drugs = known_drugs, salt_to_base = data.salt_to_base,
+        )
+
     kb = compile_medrt_contraindications_kb(
-        data, mesh_isa = mesh_isa, ddinter = ddi_data,
+        data, mesh_isa = mesh_isa, ddinter = ddi_data, ndc = ndc_data,
         drug_filter = drug_filter, include_ddinter_major = include_ddinter_major,
+        include_openfda_brands = include_openfda_brands,
     )
     save_kb(kb, output_path, json_indent = None)
     return kb
@@ -1157,11 +1257,12 @@ def _filter_compiled_medrt_rules(
     drug_filter: Iterable[str],
     salt_aliases: dict[str, list[str]],
     *,
+    brand_to_ingredients: dict[str, list[str]] | None = None,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
 ) -> list[dict[str, Any]]:
     alias_to_canon = _alias_map(salt_aliases)
-    wanted_drugs = {alias_to_canon.get(slug, slug) for slug in _norm_drug_keys(drug_filter)}
+    wanted_drugs = set(expand_drug_inputs(drug_filter, brand_to_ingredients, alias_to_canon))
     needed: dict[str, set[str]] = dict(
         medrt_cond = set(), medrt_co_cc = set(), medrt_co_moa = set(), medrt_co_pe = set(),
         medrt_drug = set(wanted_drugs), med_present = set(), lab_gate = set(),
@@ -1241,6 +1342,11 @@ def _filter_compiled_medrt_rules(
                 or any(f'medrt_cond:{cond}' in asserts for cond in needed['medrt_cond'])
             ):
                 out.append(rule)
+        elif rule_id.startswith(('NDC_BRAND_', 'NDC_COMED_')):
+            asserts = rule.get('assert_facts', ())
+            needed_drugs = needed['medrt_drug'] | needed['med_present']
+            if any(a.split(':', 1)[1] in needed_drugs for a in asserts if isinstance(a, str) and ':' in a):
+                out.append(rule)
 
     return out
 
@@ -1266,9 +1372,12 @@ def compose_with_contraindications(
     ci_rules = list((ci_kb.get('reactive') or {}).get('rules', ()))
 
     if exists(drug_filter):
-        salt_aliases = (ci_kb.get('provenance') or {}).get('salt_aliases') or {}
+        prov = ci_kb.get('provenance') or {}
+        salt_aliases = prov.get('salt_aliases') or {}
+        brand_map = prov.get('brand_to_ingredients') or {}
         ci_rules = _filter_compiled_medrt_rules(
             ci_rules, drug_filter, salt_aliases,
+            brand_to_ingredients = brand_map,
             include_ddinter_major = include_ddinter_major,
             include_lab_contraindications = include_lab_contraindications,
         )
@@ -1415,8 +1524,15 @@ def check_contraindications(
         if cond_slug:
             base_conds.append(f'condition:{cond_slug}')
 
-    salt_aliases = (ci_engine.metadata.get('provenance') or {}).get('salt_aliases') or {}
+    prov_meta = ci_engine.metadata.get('provenance') or {}
+    salt_aliases = prov_meta.get('salt_aliases') or {}
+    brand_map = prov_meta.get('brand_to_ingredients') or {}
     alias_to_canon = _alias_map(salt_aliases)
+
+    def _canon_set(slug: str) -> set[str]:
+        if slug in brand_map:
+            return {alias_to_canon.get(ing, ing) for ing in brand_map[slug]}
+        return {alias_to_canon.get(slug, slug)}
 
     if check_pairwise_drugs and len(drug_slugs) > 1:
         batches = [
@@ -1424,7 +1540,7 @@ def check_contraindications(
                 drug,
                 [
                     other for other in drug_slugs
-                    if alias_to_canon.get(other, other) != alias_to_canon.get(drug, drug)
+                    if not (_canon_set(other) <= _canon_set(drug))
                 ],
             )
             for drug in drug_slugs
@@ -1536,6 +1652,194 @@ def build_icu_multiorgan_engine() -> ExpertEngine:
 
 def build_contraindications_kb() -> dict[str, Any]:
     return load_kb(KB_DIR / BUNDLE_FILES['contraindications'])
+
+def compose_with_clinical_safety(
+    base_kb: dict[str, Any] | str | Path | ExpertEngine,
+    *,
+    contraindications_kb = None,
+    ades_kb = None,
+    pgx_kb = None,
+    organ_kb = None,
+    drug_filter: Iterable[str] | None = None,
+    include_contraindications: bool = True,
+    include_ades: bool = True,
+    include_pharmacogenomics: bool = True,
+    include_organ_dosing: bool = True,
+    include_ddinter_major: bool = True,
+    include_lab_contraindications: bool = True,
+    include_wp: bool = True,
+    include_dose_adjust: bool = True,
+    include_dilirank: bool = True,
+) -> dict[str, Any]:
+    merged = _resolve_base_bundle(base_kb)
+    if include_contraindications:
+        merged = compose_with_contraindications(
+            merged, contraindications_kb = contraindications_kb, drug_filter = drug_filter,
+            include_ddinter_major = include_ddinter_major,
+            include_lab_contraindications = include_lab_contraindications,
+        )
+    if include_ades:
+        merged = compose_with_ades(
+            merged, ades_kb = ades_kb, drug_filter = drug_filter,
+            include_wp = include_wp, include_lab_gates = include_lab_contraindications,
+        )
+    if include_pharmacogenomics:
+        merged = compose_with_pharmacogenomics(
+            merged, pgx_kb = pgx_kb, drug_filter = drug_filter,
+            include_dose_adjust = include_dose_adjust,
+        )
+    if include_organ_dosing:
+        merged = compose_with_organ_dosing(
+            merged, organ_kb = organ_kb, drug_filter = drug_filter,
+            include_dilirank = include_dilirank,
+        )
+    return merged
+
+def attach_clinical_safety(
+    base_kb: dict[str, Any] | str | Path | ExpertEngine,
+    *,
+    contraindications_kb = None,
+    ades_kb = None,
+    pgx_kb = None,
+    organ_kb = None,
+    drug_filter: Iterable[str] | None = None,
+    include_contraindications: bool = True,
+    include_ades: bool = True,
+    include_pharmacogenomics: bool = True,
+    include_organ_dosing: bool = True,
+    include_ddinter_major: bool = True,
+    include_lab_contraindications: bool = True,
+    include_wp: bool = True,
+    include_dose_adjust: bool = True,
+    include_dilirank: bool = True,
+    calculators = None,
+    label_attrs: tuple[str, ...] = (),
+) -> ExpertEngine:
+    merged = compose_with_clinical_safety(
+        base_kb,
+        contraindications_kb = contraindications_kb,
+        ades_kb = ades_kb,
+        pgx_kb = pgx_kb,
+        organ_kb = organ_kb,
+        drug_filter = drug_filter,
+        include_contraindications = include_contraindications,
+        include_ades = include_ades,
+        include_pharmacogenomics = include_pharmacogenomics,
+        include_organ_dosing = include_organ_dosing,
+        include_ddinter_major = include_ddinter_major,
+        include_lab_contraindications = include_lab_contraindications,
+        include_wp = include_wp,
+        include_dose_adjust = include_dose_adjust,
+        include_dilirank = include_dilirank,
+    )
+    if isinstance(base_kb, ExpertEngine):
+        calculators = default(calculators, base_kb.calculators)
+        label_attrs = label_attrs or base_kb.label_attrs
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+
+def screen_clinical_medications(
+    drugs: str | Iterable[str] = (),
+    *,
+    home_medications: Iterable[str] = (),
+    active_medications: Iterable[str] = (),
+    conditions: Iterable[str] = (),
+    findings: Iterable[str] = (),
+    allergies: Iterable[str] = (),
+    pgx: dict[str, Any] | Iterable[str] | None = None,
+    egfr: float | None = None,
+    crcl: float | None = None,
+    child_pugh: str | int | float | None = None,
+    dialysis: str | bool | None = None,
+    patient_profile: dict[str, Any] | None = None,
+    measurements: dict[str, Any] | None = None,
+    include_major_ddi: bool = True,
+    include_wp: bool = True,
+    include_dose_adjust: bool = True,
+    include_dilirank: bool = True,
+    ci_engine: ExpertEngine | None = None,
+    ade_engine: ExpertEngine | None = None,
+    pgx_engine: ExpertEngine | None = None,
+    organ_engine: ExpertEngine | None = None,
+) -> dict[str, Any]:
+    cand_list = [drugs] if isinstance(drugs, str) else list(drugs)
+    home_list = list(home_medications)
+    active_list = list(active_medications)
+    profile_meds = list((patient_profile or {}).get('home_medications') or ()) + list(
+        (patient_profile or {}).get('medications') or ()
+    )
+    # Causal exposure split:
+    # - forward contraindications, PGx, and organ dosing screen candidate + active/home medications
+    # - reverse iatrogenic ADE attribution ONLY blames exposed (home/active) medications, never unstarted candidates
+    exposed_meds = list(dict.fromkeys([*home_list, *active_list, *profile_meds]))
+    all_meds = list(dict.fromkeys([*cand_list, *exposed_meds]))
+
+    meas_all = dict(measurements or {})
+    if exists(egfr):
+        meas_all['egfr'] = float(egfr)
+    if exists(crcl):
+        meas_all['cockcroft_gault_crcl'] = float(crcl)
+
+    ci_res = check_contraindications(
+        cand_list,
+        conditions = conditions,
+        allergies = allergies,
+        home_medications = list(dict.fromkeys([*home_list, *active_list])),
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        include_major_ddi = include_major_ddi,
+        engine = ci_engine,
+    ) if cand_list else dict(contraindicated = False, contraindicated_drugs = [], contraindications = [], alerts = [])
+
+    pgx_res = check_pharmacogenomics(
+        all_meds,
+        pgx = pgx,
+        conditions = conditions,
+        patient_profile = patient_profile,
+        include_dose_adjust = include_dose_adjust,
+        engine = pgx_engine,
+    ) if all_meds else dict(actionable = False, avoid_drugs = [], dose_adjust_drugs = [], recommendations = [], alerts = [])
+
+    ade_res = check_drug_induced_ades(
+        exposed_meds,
+        findings = findings,
+        conditions = conditions,
+        measurements = meas_all or None,
+        patient_profile = patient_profile,
+        include_wp = include_wp,
+        engine = ade_engine,
+    ) if exposed_meds else dict(suspected_ade = False, suspected_drugs = [], suspected_syndromes = [], suspected_ades = [], alerts = [])
+
+    organ_res = check_organ_dosing(
+        all_meds,
+        egfr = egfr,
+        crcl = crcl,
+        child_pugh = child_pugh,
+        dialysis = dialysis,
+        conditions = conditions,
+        measurements = meas_all or None,
+        patient_profile = patient_profile,
+        include_dilirank = include_dilirank,
+        engine = organ_engine,
+    ) if all_meds else dict(
+        actionable = False, avoid_drugs = [], dose_adjust_drugs = [],
+        dili_risk_drugs = [], recommendations = [], outputs = {}, alerts = [],
+    )
+
+    all_alerts = sorted(
+        set(ci_res['alerts']) | set(pgx_res['alerts']) | set(ade_res['alerts']) | set(organ_res['alerts'])
+    )
+    return dict(
+        queried_drugs = cand_list,
+        home_medications = home_list,
+        active_medications = active_list,
+        any_alert = bool(all_alerts),
+        contraindicated = bool(ci_res['contraindicated'] or pgx_res['avoid_drugs'] or organ_res['avoid_drugs']),
+        contraindications = ci_res,
+        pharmacogenomics = pgx_res,
+        drug_induced_ades = ade_res,
+        organ_dosing = organ_res,
+        alerts = all_alerts,
+    )
 
 def antimicrobial_expert(
     age: int = 55, temperature_c: float = 37., heart_rate: float = 80., resp_rate: float = 16.,

@@ -60,7 +60,7 @@ _BRIDGE_FACT_PREFIXES = (
     'hypothesis:', 'active_hypothesis:', 'critical_differential:', 'finding:', 'absent_finding:',
     'hyp_alert:', 'calc:', 'backward:', 'specimen_invalid:', 'specimen_', 'active_intervention:',
     'intervention_given:', 'chronic:', 'patient_sex:', 'patient_state:', 'allergy:',
-    'home_med:', 'profile:',
+    'home_med:', 'profile:', 'pgx:', 'hepatic:',
 )
 _DERIVED_MEAS_PREFIXES = (
     'hyp_score_', 'hyp_cf_', 'metric_', 'backward_cf_', 'calc_',
@@ -69,7 +69,7 @@ _DERIVED_MEAS_PREFIXES = (
 _DERIVED_MEAS_SUFFIXES = ('_baseline', '_delta_from_baseline', '_ratio_to_baseline')
 _PROFILE_MEAS_KEYS = frozenset({
     'sex_female', 'bmi', 'ibw_kg', 'adj_bw_kg', 'bsa_m2', 'age_adjusted_ddimer_uln',
-    'cockcroft_gault_crcl', 'gestational_age_weeks', 'trimester',
+    'cockcroft_gault_crcl', 'ckd_epi_egfr', 'child_pugh_score', 'gestational_age_weeks', 'trimester',
     'age_years', 'age_days', 'age_months',
 })
 _TEMPORAL_SOURCE_KEYS = ('series', 'event', 'from_event', 'to_event', 'ref_event')
@@ -820,6 +820,29 @@ def derive_patient_profile_metrics(
         crcl = max(0., ((140. - age_f) * wt_cg) / (72. * scr) * sex_factor)
         d_meas['cockcroft_gault_crcl'] = round(crcl, DEFAULT_SCORE_DIGITS)
 
+    if not is_ped and exists(age_f) and exists(sex_norm) and exists(scr) and scr > CF_EPS:
+        kappa = 0.7 if sex_norm == 'female' else 0.9
+        alpha = -0.241 if sex_norm == 'female' else -0.302
+        sex_mult = 1.012 if sex_norm == 'female' else 1.0
+        ratio = scr / kappa
+        egfr_val = 142. * (min(ratio, 1.) ** alpha) * (max(ratio, 1.) ** -1.200) * (0.9938 ** age_f) * sex_mult
+        egfr_round = round(max(0., egfr_val), DEFAULT_SCORE_DIGITS)
+        d_meas['ckd_epi_egfr'] = egfr_round
+        if 'egfr' not in current_meas:
+            d_meas['egfr'] = egfr_round
+
+    raw_rrt = profile.get('dialysis', profile.get('renal_replacement', profile.get('rrt')))
+    if isinstance(raw_rrt, bool) and raw_rrt:
+        d_facts['patient_state:hemodialysis'] = 'true'
+    elif isinstance(raw_rrt, str) and raw_rrt.strip():
+        rrt_slug = slugify_label(raw_rrt)
+        if rrt_slug in ('hd', 'ihd', 'hemodialysis', 'esrd_hd', 'esrd_on_hd'):
+            d_facts['patient_state:hemodialysis'] = 'true'
+        elif rrt_slug in ('crrt', 'cvvh', 'cvvhd', 'cvvhdf', 'continuous_renal_replacement_therapy'):
+            d_facts['patient_state:crrt'] = 'true'
+        elif rrt_slug in ('pd', 'capd', 'ccpd', 'peritoneal_dialysis'):
+            d_facts['patient_state:peritoneal_dialysis'] = 'true'
+
     raw_preg = profile.get('pregnant')
     has_preg = exists(raw_preg)
     if not has_preg:
@@ -853,6 +876,109 @@ def derive_patient_profile_metrics(
                 slug = slugify_label(item)
                 if slug:
                     d_facts[f'{pfx}:{slug}'] = 'true'
+
+    # Child-Pugh class / score derivation (explicit grade/score, or computed from labs when liver staging inputs exist)
+    cp_class_set = False
+    raw_cp_score = _safe_float(profile.get('child_pugh_score'))
+    raw_cp = profile.get('child_pugh_class', profile.get('child_pugh'))
+    if not exists(raw_cp_score) and exists(raw_cp) and not isinstance(raw_cp, bool):
+        maybe_num = _safe_float(raw_cp)
+        if exists(maybe_num):
+            raw_cp_score = maybe_num
+    if exists(raw_cp_score) and 5. <= raw_cp_score <= 15.:
+        d_meas['child_pugh_score'] = round(raw_cp_score, DEFAULT_SCORE_DIGITS)
+        cp_cls = 'a' if raw_cp_score <= 6. else ('b' if raw_cp_score <= 9. else 'c')
+        d_facts[f'hepatic:child_pugh_{cp_cls}'] = 'true'
+        cp_class_set = True
+    elif isinstance(raw_cp, str) and raw_cp.strip():
+        cp_slug = slugify_label(raw_cp)
+        cp_map = {
+            'a': 'a', 'class_a': 'a', 'child_pugh_a': 'a', 'child_pugh_class_a': 'a', 'mild': 'a',
+            'b': 'b', 'class_b': 'b', 'child_pugh_b': 'b', 'child_pugh_class_b': 'b', 'moderate': 'b',
+            'c': 'c', 'class_c': 'c', 'child_pugh_c': 'c', 'child_pugh_class_c': 'c', 'severe': 'c',
+        }
+        if cp_slug in cp_map:
+            d_facts[f'hepatic:child_pugh_{cp_map[cp_slug]}'] = 'true'
+            cp_class_set = True
+
+    if not cp_class_set:
+        has_asc_or_enc = exists(profile.get('ascites')) or exists(
+            profile.get('encephalopathy', profile.get('hepatic_encephalopathy'))
+        )
+        has_cirr_tag = any(
+            k in d_facts for k in (
+                'chronic:cirrhosis', 'chronic:liver_cirrhosis',
+                'chronic:decompensated_cirrhosis', 'chronic:chronic_liver_disease',
+            )
+        )
+        bili_v = _safe_float(current_meas.get('bilirubin', current_meas.get('total_bilirubin')))
+        alb_v = _safe_float(current_meas.get('albumin'))
+        inr_v = _safe_float(current_meas.get('inr'))
+        if (has_asc_or_enc or has_cirr_tag) and exists(bili_v) and exists(alb_v) and exists(inr_v):
+            if bili_v >= 0. and alb_v > 0. and inr_v > 0.:
+                asc_map = {
+                    'none': 1, 'absent': 1, 'no': 1, '0': 1,
+                    'mild': 2, 'slight': 2, 'moderate': 2, 'controlled': 2, '1': 2, '2': 2,
+                    'severe': 3, 'tense': 3, 'refractory': 3, 'diuretic_refractory': 3, '3': 3,
+                }
+                enc_map = {
+                    'none': 1, 'absent': 1, 'no': 1, 'grade_0': 1, '0': 1,
+                    'mild': 2, 'moderate': 2, 'grade_1': 2, 'grade_2': 2, 'grade_1_2': 2, '1': 2, '2': 2,
+                    'severe': 3, 'grade_3': 3, 'grade_4': 3, 'grade_3_4': 3, 'coma': 3, '3': 3, '4': 3,
+                }
+                asc_raw = slugify_label(str(profile.get('ascites', 'none')))
+                enc_raw = slugify_label(str(profile.get('encephalopathy', profile.get('hepatic_encephalopathy', 'none'))))
+                if asc_raw in asc_map and enc_raw in enc_map:
+                    cp_pts = (
+                        (1 if bili_v < 2.0 else (2 if bili_v <= 3.0 else 3))
+                        + (1 if alb_v > 3.5 else (2 if alb_v >= 2.8 else 3))
+                        + (1 if inr_v < 1.7 else (2 if inr_v <= 2.3 else 3))
+                        + asc_map[asc_raw]
+                        + enc_map[enc_raw]
+                    )
+                    d_meas['child_pugh_score'] = float(cp_pts)
+                    cp_cls = 'a' if cp_pts <= 6 else ('b' if cp_pts <= 9 else 'c')
+                    d_facts[f'hepatic:child_pugh_{cp_cls}'] = 'true'
+
+    def _add_pgx_fact(gene_raw: str, state_raw: str):
+        gslug = slugify_label(gene_raw)
+        sslug = slugify_label(state_raw)
+        if not gslug or not sslug:
+            return
+        if sslug.startswith(f'{gslug}_'):
+            sslug = sslug[len(gslug) + 1:]
+        if sslug:
+            d_facts[f'pgx:{gslug}:{sslug}'] = 'true'
+
+    for pgx_key in ('pgx', 'pharmacogenomics'):
+        raw_pgx = profile.get(pgx_key)
+        if isinstance(raw_pgx, dict):
+            for gk, gv in raw_pgx.items():
+                if not exists(gv):
+                    continue
+                vals = gv if isinstance(gv, (list, tuple, set)) else (gv,)
+                for sv in vals:
+                    if isinstance(sv, str) and sv.strip():
+                        _add_pgx_fact(str(gk), sv)
+        else:
+            for item in _tags(raw_pgx):
+                text = item.strip()
+                if text.lower().startswith('pgx:'):
+                    text = text[4:]
+                if ':' in text and '*' not in text.split(':', 1)[0]:
+                    gene_part, state_part = text.split(':', 1)
+                    _add_pgx_fact(gene_part, state_part)
+                elif '*' in text:
+                    gene_part, state_part = text.split('*', 1)
+                    _add_pgx_fact(gene_part, state_part)
+                else:
+                    parts = text.split(None, 1)
+                    if len(parts) == 2:
+                        _add_pgx_fact(parts[0], parts[1])
+                    else:
+                        slug = slugify_label(text)
+                        if slug:
+                            d_facts[f'pgx:{slug}'] = 'true'
 
     if isinstance(profile.get('attributes'), dict):
         for ak, av in profile['attributes'].items():
@@ -2489,6 +2615,324 @@ def _active_reactive_fact_keys(temporal_rf: list[str], reactive_facts: Any) -> s
         extra = set(reactive_facts or ())
     return set(temporal_rf) | extra
 
+_SAFETY_STOP_TOKENS = frozenset({
+    'iv', 'po', 'im', 'sc', 'plus', 'or', 'and', 'high', 'dose',
+    'std', 'standard', 'renal', 'adj', 'crrt', 'desensitized',
+})
+
+def _regimen_drug_tokens(regimen: str, reactive_spec: dict[str, Any]) -> set[str]:
+    slug = slugify_label(regimen)
+    tokens = {t for t in slug.split('_') if t and t not in _SAFETY_STOP_TOKENS}
+    if slug:
+        tokens.add(slug)
+    reg_fact = f'therapy.regimen:{regimen}'
+    for rule in reactive_spec.get('rules', ()):
+        conds = (*rule.get('conditions', ()), *rule.get('any_conditions', ()))
+        if any(c.get('key') == reg_fact for c in conds):
+            for af in rule.get('assert_facts', ()):
+                if isinstance(af, str) and ':' in af:
+                    pfx, val = af.split(':', 1)
+                    if pfx in ('medrt_drug', 'cpic_drug', 'organ_drug', 'drug'):
+                        tokens.add(val)
+    return tokens
+
+def _veto_alerts_for_drugs(
+    reactive_out: dict[str, Any], drug_tokens: set[str],
+) -> tuple[list[str], list[dict[str, str]]]:
+    alerts: list[str] = []
+    details: list[dict[str, str]] = []
+    prov = reactive_out.get('active_rule_provenance') or {}
+    active = set(reactive_out.get('active_rules') or ())
+    veto_prefixes = (
+        'contraindication:', 'boxed_warning:', 'lab_contraindication:',
+        'pgx_avoid:', 'major_ddi:', 'renal_avoid:', 'hepatic_avoid:',
+    )
+
+    for alert in reactive_out.get('alerts') or ():
+        if not alert.startswith(veto_prefixes):
+            continue
+        parts = alert.split(':', 3)
+        if len(parts) < 4:
+            continue
+        pfx, drug, kind, target = parts
+        hits_regimen = (drug in drug_tokens) or (kind == 'ddi' and target in drug_tokens)
+        if not hits_regimen:
+            continue
+        alerts.append(alert)
+        matched_prov: dict[str, str] = {}
+        for rid in sorted(active):
+            if pfx == 'pgx_avoid':
+                if rid.startswith(f'CPIC_AVOID_{drug}__') and all(g in rid for g in kind.split('+')):
+                    matched_prov = prov.get(rid, {})
+                    break
+            elif pfx == 'renal_avoid':
+                if rid.startswith(f'ORGAN_RENAL_AVOID_{drug}__'):
+                    matched_prov = prov.get(rid, {})
+                    break
+            elif pfx == 'hepatic_avoid':
+                if rid.startswith(f'ORGAN_HEPATIC_AVOID_{drug}__'):
+                    matched_prov = prov.get(rid, {})
+                    break
+            elif drug in rid and (target in rid or kind == 'allergy'):
+                matched_prov = prov.get(rid, {})
+                break
+        details.append(dict(
+            alert = alert, drug = drug, kind = kind, target = target, severity = pfx,
+            citation = matched_prov.get('citation', ''), quote = matched_prov.get('quote', ''),
+        ))
+    return sorted(dict.fromkeys(alerts)), details
+
+def _coerce_backward_val(val: Any) -> Any:
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low == 'true':
+            return True
+        if low == 'false':
+            return False
+    return val
+
+def _eval_backward_premise(prem: dict[str, Any], known_vals: dict[str, Any]) -> tuple[bool, Any]:
+    key = f"{prem.get('context', 'root')}.{prem['param']}"
+    if key not in known_vals:
+        return False, None
+    actual = _coerce_backward_val(known_vals[key])
+    op = str(prem.get('op', '==')).lower()
+    if op in ('in', 'not_in'):
+        vals = [_coerce_backward_val(v) for v in prem.get('values', prem.get('value', ()))]
+        hit = actual in vals
+        return (hit if op == 'in' else not hit), actual
+    target = _coerce_backward_val(prem.get('value'))
+    if op in ('==', 'eq'):
+        return actual == target, actual
+    if op in ('!=', 'ne'):
+        return actual != target, actual
+    if is_finite_number(actual) and is_finite_number(target):
+        return _eval_num_cmp(op, float(actual), float(target)), actual
+    return False, actual
+
+def _collect_pruned_regimen_rules(
+    bkb: dict[str, Any], backward_facts: dict[str, Any], backward_out: dict[str, Any],
+) -> list[dict[str, Any]]:
+    known = dict(backward_facts)
+    fired_ids = set()
+    for step in backward_out.get('how_trace', ()):
+        fired_ids.add(step['rule_id'])
+        if float(step.get('combined_cf', 0.)) >= CF_CUTOFF:
+            known[step['target']] = step['value']
+    for target, entries in (backward_out.get('goal_findings') or {}).items():
+        if entries:
+            known[target] = entries[0]['value']
+
+    pruned: list[dict[str, Any]] = []
+    context_keys = {'organism.identity', 'resistance.profile'}
+    for rule in bkb.get('rules', ()):
+        rid = rule.get('id', '')
+        if rid in fired_ids:
+            continue
+        reg_concls = [
+            c for c in rule.get('conclusions', ())
+            if c.get('context') == 'therapy' and c.get('param') == 'regimen'
+        ]
+        if not reg_concls:
+            continue
+        premises = list(rule.get('premises', ()))
+        ctx_prems = [p for p in premises if f"{p.get('context', 'root')}.{p['param']}" in context_keys]
+        if ctx_prems and not all(_eval_backward_premise(p, known)[0] for p in ctx_prems):
+            continue
+        failed = []
+        for p in premises:
+            ok, actual = _eval_backward_premise(p, known)
+            if not ok:
+                failed.append(dict(
+                    param = f"{p.get('context', 'root')}.{p['param']}",
+                    op = p.get('op', '=='),
+                    expected = p.get('values', p.get('value')),
+                    actual = actual,
+                ))
+        if failed:
+            pruned.append(dict(
+                rule_id = rid,
+                rule_name = rule.get('name', rid),
+                regimen = reg_concls[0]['value'],
+                failed_premises = failed,
+            ))
+    return pruned
+
+def _infer_constraint_overrides(
+    bkb: dict[str, Any],
+    veto_details: list[dict[str, str]],
+    derived_facts: dict[str, Any],
+    current_bf: dict[str, Any],
+) -> dict[str, Any]:
+    declared = {
+        f"{p.get('context', p.get('context_name', 'root'))}.{p['name']}"
+        for p in bkb.get('parameters', ())
+    }
+    updates: dict[str, Any] = {}
+
+    def _set_if_declared(key: str, val: Any):
+        if key in declared and current_bf.get(key) != val:
+            updates[key] = val
+
+    for item in veto_details:
+        drug = item['drug']
+        kind = item['kind']
+        target = item['target']
+        _set_if_declared(f'patient.{drug}_contraindicated', True)
+        if kind in ('allergy', 'class_allergy'):
+            _set_if_declared(f'patient.{drug}_allergy', True)
+            if target in ('penicillins', 'penicillin', 'beta_lactams', 'beta_lactam_antibiotics', 'cephalosporins'):
+                _set_if_declared('patient.penicillin_allergy', True)
+                _set_if_declared('patient.severe_betalactam_allergy', True)
+        if target in ('qtc_prolonged_gte_500ms', 'long_qt_syndrome'):
+            _set_if_declared('toxicity.avoid_fluoroquinolones', True)
+        if target == 'severe_renal_impairment_egfr_lt_30' or item.get('severity') == 'renal_avoid':
+            _set_if_declared('toxicity.avoid_nephrotoxins', True)
+        if item.get('severity') == 'hepatic_avoid':
+            _set_if_declared('host.hepatic_impairment', True)
+
+    if 'lab_gate:qtc_prolonged_gte_500ms' in derived_facts:
+        _set_if_declared('toxicity.avoid_fluoroquinolones', True)
+    if 'lab_gate:severe_renal_impairment_egfr_lt_30' in derived_facts:
+        _set_if_declared('toxicity.avoid_nephrotoxins', True)
+    return updates
+
+def _run_safety_backtrack(
+    engine: 'ExpertEngine',
+    *,
+    auto_bf: dict[str, Any],
+    backward_goals,
+    backward_out: dict[str, Any],
+    base_facts: dict[str, str],
+    r_meas: dict[str, float],
+    initial_reactive_out: dict[str, Any],
+    max_backtracks: int = 4,
+) -> dict[str, Any] | None:
+    if not exists(engine.backward) or not exists(engine.reactive) or not exists(backward_out):
+        return None
+    regimens = backward_out.get('goal_findings', {}).get('therapy.regimen') or []
+    if not regimens:
+        return None
+
+    initial_reg = str(regimens[0]['value'])
+    initial_cf = round(float(regimens[0]['cf']), 4)
+    pruned = _collect_pruned_regimen_rules(engine.backward.kb, auto_bf, backward_out)
+    initial_tokens = _regimen_drug_tokens(initial_reg, engine.reactive.spec)
+    init_alerts, init_details = _veto_alerts_for_drugs(initial_reactive_out, initial_tokens)
+
+    if not init_alerts:
+        return dict(
+            triggered = False,
+            status = 'initial_regimen_cleared',
+            initial_regimen = initial_reg,
+            selected_regimen = initial_reg,
+            selected_cf = initial_cf,
+            vetoed_candidates = [],
+            injected_constraints = {},
+            pruned_backward_rules = pruned,
+            backtrack_steps = [],
+        )
+
+    vetoed_set: set[str] = {initial_reg}
+    vetoed_candidates: list[dict[str, Any]] = [dict(
+        regimen = initial_reg, cf = initial_cf,
+        vetoed_drugs = sorted({d['drug'] for d in init_details}),
+        veto_alerts = init_alerts, veto_details = init_details,
+    )]
+    injected_all: dict[str, Any] = {}
+    steps: list[dict[str, Any]] = []
+    cur_bf = dict(auto_bf)
+    cur_details = init_details
+    cur_derived = initial_reactive_out.get('derived_facts') or {}
+
+    base_without_regimen = {k: v for k, v in base_facts.items() if not k.startswith('therapy.regimen:')}
+
+    def _screen_candidate(cand_reg: str) -> tuple[dict[str, Any], list[str], list[dict[str, str]]]:
+        engine.reactive.reset()
+        test_facts = {**base_without_regimen, f'therapy.regimen:{cand_reg}': 'true'}
+        r_out = engine.reactive.update(assert_facts = test_facts, measurements = r_meas)
+        toks = _regimen_drug_tokens(cand_reg, engine.reactive.spec)
+        v_alerts, v_details = _veto_alerts_for_drugs(r_out, toks)
+        return r_out, v_alerts, v_details
+
+    # 1. Try remaining lower-CF backward candidates from the initial consult first
+    candidate_queue: list[tuple[str, float, str]] = [
+        (str(entry['value']), round(float(entry['cf']), 4), 'ranked_alternate')
+        for entry in regimens[1:]
+    ]
+
+    selected_reg: str | None = None
+    selected_cf: float | None = None
+    selected_alerts: list[str] = []
+
+    for hop in range(max_backtracks):
+        if not candidate_queue:
+            new_constraints = _infer_constraint_overrides(
+                engine.backward.kb, cur_details, cur_derived, cur_bf,
+            )
+            if not new_constraints:
+                break
+            cur_bf.update(new_constraints)
+            injected_all.update(new_constraints)
+            re_out = engine.backward.consult(cur_bf, goals = backward_goals, interactive = False)
+            new_regs = re_out.get('goal_findings', {}).get('therapy.regimen') or []
+            steps.append(dict(
+                hop = hop + 1, action = 'constraint_backtrack',
+                injected_constraints = dict(new_constraints),
+                proposed_regimens = [str(e['value']) for e in new_regs],
+            ))
+            for entry in new_regs:
+                rval = str(entry['value'])
+                if rval not in vetoed_set:
+                    candidate_queue.append((rval, round(float(entry['cf']), 4), 'constraint_reconsult'))
+            if not candidate_queue:
+                break
+
+        cand_reg, cand_cf, source = candidate_queue.pop(0)
+        if cand_reg in vetoed_set:
+            continue
+
+        r_out, v_alerts, v_details = _screen_candidate(cand_reg)
+        if not v_alerts:
+            selected_reg = cand_reg
+            selected_cf = cand_cf
+            selected_alerts = list(r_out.get('alerts') or ())
+            steps.append(dict(
+                hop = hop + 1, action = 'candidate_cleared', source = source,
+                regimen = cand_reg, cf = cand_cf, remaining_alerts = selected_alerts,
+            ))
+            break
+
+        vetoed_set.add(cand_reg)
+        vetoed_candidates.append(dict(
+            regimen = cand_reg, cf = cand_cf,
+            vetoed_drugs = sorted({d['drug'] for d in v_details}),
+            veto_alerts = v_alerts, veto_details = v_details,
+        ))
+        steps.append(dict(
+            hop = hop + 1, action = 'candidate_vetoed', source = source,
+            regimen = cand_reg, cf = cand_cf, veto_alerts = v_alerts,
+        ))
+        cur_details = v_details
+        cur_derived = r_out.get('derived_facts') or {}
+
+    # Restore reactive session to exact Pass-1 state
+    engine.reactive.reset()
+    engine.reactive.update(assert_facts = base_facts, measurements = r_meas)
+
+    return dict(
+        triggered = True,
+        status = 'backtracked_to_safe_alternative' if exists(selected_reg) else 'all_candidates_vetoed',
+        initial_regimen = initial_reg,
+        selected_regimen = selected_reg,
+        selected_cf = selected_cf,
+        selected_regimen_alerts = selected_alerts,
+        vetoed_candidates = vetoed_candidates,
+        injected_constraints = injected_all,
+        pruned_backward_rules = pruned,
+        backtrack_steps = steps,
+    )
+
 # unified engine
 
 class ExpertEngine:
@@ -2650,6 +3094,7 @@ class ExpertEngine:
             )
 
         reactive_out = None
+        safety_backtrack = None
         if exists(self.reactive):
             self.reactive.reset()
             f_assert, r_meas = _build_reactive_payload(
@@ -2658,10 +3103,16 @@ class ExpertEngine:
                 absent = absent, meas = meas, hyp_out = hyp_out, backward_out = backward_out,
             )
             reactive_out = self.reactive.update(assert_facts = f_assert, measurements = r_meas)
+            safety_backtrack = _run_safety_backtrack(
+                self, auto_bf = auto_bf, backward_goals = backward_goals,
+                backward_out = backward_out, base_facts = f_assert, r_meas = r_meas,
+                initial_reactive_out = reactive_out,
+            )
 
         return dict(
             calculators = calc_out, backward = backward_out, hypotheses = hyp_out,
-            reactive = reactive_out, unit_conversions = conv_log, temporal = t_sum,
+            reactive = reactive_out, safety_backtrack = safety_backtrack,
+            unit_conversions = conv_log, temporal = t_sum,
             profile_metrics = p_meas, invalid_measurements = invalid_meas,
         )
 

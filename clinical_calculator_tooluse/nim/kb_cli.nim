@@ -7,11 +7,18 @@ import expert_engine
 const
   default_kbs_dir = "clinical_calculator_tooluse/kbs"
   default_ci_kb = "clinical_calculator_tooluse/kbs/contraindications_medrt.json.gz"
+  default_ades_kb = "clinical_calculator_tooluse/kbs/ades_onsides.json.gz"
+  default_pgx_kb = "clinical_calculator_tooluse/kbs/pharmacogenomics_cpic.json.gz"
+  default_organ_kb = "clinical_calculator_tooluse/kbs/organ_dosing_fda.json.gz"
   default_cache_dir = "/tmp/clinical-kb-cache"
   medrt_zip_url = "https://evs.nci.nih.gov/ftp1/MED-RT/Core_MEDRT_XML.zip"
   mesh_trees_url = "https://nlmpubs.nlm.nih.gov/projects/mesh/2025/meshtrees/mtrees2025.bin"
   ddinter_url_prefix = "https://ddinter2.scbdd.com/static/media/download/ddinter_downloads_code_"
   ddinter_atc_codes = ["A", "B", "C", "D", "G", "H", "J", "L", "M", "N", "P", "R", "S", "V"]
+  openfda_ndc_url = "https://download.open.fda.gov/drug/ndc/drug-ndc-0001-of-0001.json.zip"
+  onsides_zip_url = "https://github.com/tatonetti-lab/onsides/releases/download/v3.1.1/onsides-v3.1.1.zip"
+  cpic_sql_url = "https://files.cpicpgx.org/data/database/cpic_db_dump-v1.62.0.sql.gz"
+  fda_dilirank_url = "https://www.fda.gov/media/113052/download?attachment"
 
 # timing & io helpers
 
@@ -162,65 +169,93 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
   let medrt_path = cache_dir / "Core_MEDRT_XML.zip"
   let mesh_path = cache_dir / "mtrees2025.bin"
   let ddinter_dir = cache_dir / "ddinter"
+  let ndc_path = cache_dir / "drug-ndc-0001-of-0001.json.zip"
+  let onsides_path = cache_dir / "onsides-v3.1.1.zip"
+  let cpic_path = cache_dir / "cpic_db_dump-v1.62.0.sql.gz"
+  let dilirank_path = cache_dir / "fda_dilirank.bin"
   createDir(ddinter_dir)
 
-  echo &"Fetching public contraindication databases into {cache_dir} ..."
+  echo &"Fetching public clinical databases into {cache_dir} ..."
 
-  var downloaded = 0
-  if download_cached(medrt_zip_url, medrt_path, force):
-    inc downloaded
-    echo &"  downloaded {extractFilename(medrt_path)} ({getFileSize(medrt_path) div 1024} KB)"
-  else:
-    echo &"  cached     {extractFilename(medrt_path)} ({getFileSize(medrt_path) div 1024} KB)"
-
-  if download_cached(mesh_trees_url, mesh_path, force):
-    inc downloaded
-    echo &"  downloaded {extractFilename(mesh_path)} ({getFileSize(mesh_path) div 1024} KB)"
-  else:
-    echo &"  cached     {extractFilename(mesh_path)} ({getFileSize(mesh_path) div 1024} KB)"
+  for (url, dest) in [
+    (medrt_zip_url, medrt_path),
+    (mesh_trees_url, mesh_path),
+    (openfda_ndc_url, ndc_path),
+    (onsides_zip_url, onsides_path),
+    (cpic_sql_url, cpic_path),
+    (fda_dilirank_url, dilirank_path),
+  ]:
+    if download_cached(url, dest, force):
+      echo &"  downloaded {extractFilename(dest)} ({getFileSize(dest) div 1024} KB)"
+    else:
+      echo &"  cached     {extractFilename(dest)} ({getFileSize(dest) div 1024} KB)"
 
   var ddinter_new = 0
   for code in ddinter_atc_codes:
     let csv_path = ddinter_dir / &"ddinter_downloads_code_{code}.csv"
     if download_cached(&"{ddinter_url_prefix}{code}.csv", csv_path, force):
       inc ddinter_new
-      inc downloaded
 
   echo &"  ddinter    {ddinter_atc_codes.len} ATC CSVs ({ddinter_new} downloaded, {ddinter_atc_codes.len - ddinter_new} cached)"
+
+  let out_dir = parentDir(out_path)
+  let ades_out = if out_path == default_ci_kb: default_ades_kb else: out_dir / "ades_onsides.json.gz"
+  let pgx_out = if out_path == default_ci_kb: default_pgx_kb else: out_dir / "pharmacogenomics_cpic.json.gz"
+  let organ_out = if out_path == default_ci_kb: default_organ_kb else: out_dir / "organ_dosing_fda.json.gz"
 
   let t_build = getMonoTime()
   let py_code =
     "import sys; " &
-    "from clinical_calculator_tooluse import build_and_save_medrt_kb; " &
-    "kb = build_and_save_medrt_kb(sys.argv[1], source_path=sys.argv[2], mesh_trees_path=sys.argv[3], ddinter_dir=sys.argv[4]); " &
-    "print(len(kb['reactive']['rules']))"
+    "from clinical_calculator_tooluse import build_and_save_medrt_kb, build_and_save_onsides_kb, build_and_save_cpic_kb, build_and_save_organ_dosing_kb; " &
+    "ci = build_and_save_medrt_kb(sys.argv[1], source_path=sys.argv[2], mesh_trees_path=sys.argv[3], ddinter_dir=sys.argv[4], ndc_path=sys.argv[5]); " &
+    "ade = build_and_save_onsides_kb(sys.argv[6], onsides_path=sys.argv[7], ndc_path=sys.argv[5]); " &
+    "pgx = build_and_save_cpic_kb(sys.argv[8], cpic_path=sys.argv[9], ndc_path=sys.argv[5]); " &
+    "org = build_and_save_organ_dosing_kb(sys.argv[10], dilirank_path=sys.argv[11], ndc_path=sys.argv[5]); " &
+    "print(len(ci['reactive']['rules']), len(ade['reactive']['rules']), len(pgx['reactive']['rules']), len(org['reactive']['rules']))"
 
   let build_cmd =
     "PYTHONPATH=. python3 -c " & quoteShell(py_code) & " " &
     quoteShell(out_path) & " " &
     quoteShell(medrt_path) & " " &
     quoteShell(mesh_path) & " " &
-    quoteShell(ddinter_dir)
+    quoteShell(ddinter_dir) & " " &
+    quoteShell(ndc_path) & " " &
+    quoteShell(ades_out) & " " &
+    quoteShell(onsides_path) & " " &
+    quoteShell(pgx_out) & " " &
+    quoteShell(cpic_path) & " " &
+    quoteShell(organ_out) & " " &
+    quoteShell(dilirank_path)
 
   let (build_out, exit_code) = execCmdEx(build_cmd)
   if exit_code != 0:
     raise newException(IOError, &"KB compilation failed: {build_out.strip()}")
 
   let build_ms = elapsed_ms(t_build)
-  echo &"  compiled   {out_path} ({getFileSize(out_path) div 1024} KB, {build_out.strip()} rules) in {build_ms:.0f} ms"
+  let counts = build_out.strip().splitWhitespace()
+  echo &"  compiled   {out_path} ({getFileSize(out_path) div 1024} KB, {counts[0]} rules)"
+  echo &"  compiled   {ades_out} ({getFileSize(ades_out) div 1024} KB, {counts[1]} rules)"
+  echo &"  compiled   {pgx_out} ({getFileSize(pgx_out) div 1024} KB, {counts[2]} rules)"
+  echo &"  compiled   {organ_out} ({getFileSize(organ_out) div 1024} KB, {counts[3]} rules)  [total compile {build_ms:.0f} ms]"
 
-  # immediately load & verify the freshly compiled kb natively in nim
-  let (bundle, read_ms) = read_kb_json(out_path)
-  let t_comp = getMonoTime()
-  let sess = compile_reactive_session($bundle["reactive"])
-  let comp_ms = elapsed_ms(t_comp)
-  let stats = reactive_stats(sess)
+  # immediately load & verify all freshly compiled public kbs natively in nim
+  for kb_file in [out_path, ades_out, pgx_out, organ_out]:
+    let (bundle, read_ms) = read_kb_json(kb_file)
+    let t_comp = getMonoTime()
+    let sess = compile_reactive_session($bundle["reactive"])
+    let comp_ms = elapsed_ms(t_comp)
+    let stats = reactive_stats(sess)
+    echo &"  nim load   {extractFilename(kb_file):<32} {stats[\"num_rules\"].getInt():>6} rules, {stats[\"num_fact_keys\"].getInt():>5} alpha keys (read={read_ms:.1f}ms, compile={comp_ms:.1f}ms)"
 
-  echo &"  nim load   {stats[\"num_rules\"].getInt()} rules, {stats[\"num_fact_keys\"].getInt()} alpha keys (read={read_ms:.1f}ms, compile={comp_ms:.1f}ms, total={elapsed_ms(t_all):.0f}ms)"
+  echo &"  done       total={elapsed_ms(t_all):.0f}ms"
 
 proc ensure_ci_kb(kb_path, cache_dir: string) =
   if not fileExists(kb_path):
     fetch_and_compile_ci_kb(cache_dir, kb_path, force = false)
+
+proc ensure_public_kbs(cache_dir: string) =
+  if not fileExists(default_ci_kb) or not fileExists(default_ades_kb) or not fileExists(default_pgx_kb) or not fileExists(default_organ_kb):
+    fetch_and_compile_ci_kb(cache_dir, default_ci_kb, force = false)
 
 # subcommands
 
@@ -228,14 +263,14 @@ proc cmd_load(target, cache_dir: string) =
   var paths: seq[string] = @[]
 
   if target.len == 0 or target == "all":
-    ensure_ci_kb(default_ci_kb, cache_dir)
+    ensure_public_kbs(cache_dir)
     for kind, path in walkDir(default_kbs_dir):
       if kind == pcFile and (path.endsWith(".yml") or path.endsWith(".json") or path.endsWith(".json.gz")):
         paths.add(path)
     paths.sort()
   else:
-    if target == default_ci_kb:
-      ensure_ci_kb(target, cache_dir)
+    if target in [default_ci_kb, default_ades_kb, default_pgx_kb, default_organ_kb]:
+      ensure_public_kbs(cache_dir)
     paths.add(target)
 
   echo &"{\"KB FILE\":<34} {\"KIND\":<12} {\"B-RULE\":>6} {\"HYP\":>5} {\"H-RULE\":>6} {\"R-RULE\":>7} {\"READms\":>8} {\"COMPms\":>8}"
@@ -388,7 +423,9 @@ proc cmd_bench(kb_path, cache_dir: string) =
     ("heparin + thrombocytopenia", @["heparin"], @["thrombocytopenia"], newJObject()),
     ("argatroban + eGFR 22 + thrombocytopenia", @["argatroban"], @["thrombocytopenia"], %*{"egfr": 22.0}),
     ("ketorolac + warfarin + eGFR 24", @["ketorolac", "warfarin"], newSeq[string](), %*{"egfr": 24.0}),
-    ("metformin + eGFR 22", @["metformin"], newSeq[string](), %*{"egfr": 22.0}),
+    ("entresto + lisinopril (NDC combo)", @["entresto", "lisinopril"], newSeq[string](), newJObject()),
+    ("eliquis + platelets 35k (NDC brand)", @["eliquis"], newSeq[string](), %*{"platelets_k": 35.0}),
+    ("bactrim + methotrexate (NDC combo)", @["bactrim", "methotrexate"], newSeq[string](), newJObject()),
     ("spironolactone + K 5.8", @["spironolactone"], newSeq[string](), %*{"potassium": 5.8}),
   ]
 

@@ -21,9 +21,164 @@ drug_synonym_to_canonical:
   lmwh: enoxaparin
   tpa: alteplase
   kcl: potassium_chloride
-  tmp_smx: sulfamethoxazole
-  bactrim: sulfamethoxazole
-  co_trimoxazole: sulfamethoxazole
+  valproate: valproic_acid
+  divalproex: valproic_acid
+  divalproex_sodium: valproic_acid
+  tdf: tenofovir_disoproxil
+  tenofovir: tenofovir_disoproxil
+supplemental_brand_to_ingredients:
+  piperacillin_tazobactam:
+  - piperacillin
+  - tazobactam
+  ampicillin_sulbactam:
+  - ampicillin
+  - sulbactam
+  amoxicillin_clavulanate:
+  - amoxicillin
+  - clavulanate
+  sacubitril_valsartan:
+  - sacubitril
+  - valsartan
+  savaysa:
+  - edoxaban
+  tikosyn:
+  - dofetilide
+  pepcid:
+  - famotidine
+  neurontin:
+  - gabapentin
+  lyrica:
+  - pregabalin
+  keppra:
+  - levetiracetam
+  dilaudid:
+  - hydromorphone
+  toradol:
+  - ketorolac
+  cymbalta:
+  - duloxetine
+  crestor:
+  - rosuvastatin
+  coreg:
+  - carvedilol
+  farxiga:
+  - dapagliflozin
+  januvia:
+  - sitagliptin
+  depakote:
+  - valproic_acid
+  bactrim:
+  - sulfamethoxazole
+  - trimethoprim
+  tmp_smx:
+  - sulfamethoxazole
+  - trimethoprim
+  co_trimoxazole:
+  - sulfamethoxazole
+  - trimethoprim
+  septra:
+  - sulfamethoxazole
+  - trimethoprim
+  entresto:
+  - sacubitril
+  - valsartan
+  zosyn:
+  - piperacillin
+  - tazobactam
+  augmentin:
+  - amoxicillin
+  - clavulanate
+  unasyn:
+  - ampicillin
+  - sulbactam
+  percocet:
+  - acetaminophen
+  - oxycodone
+  norco:
+  - acetaminophen
+  - hydrocodone
+  coumadin:
+  - warfarin
+  rocephin:
+  - ceftriaxone
+  keflex:
+  - cephalexin
+  levaquin:
+  - levofloxacin
+  eliquis:
+  - apixaban
+  xarelto:
+  - rivaroxaban
+  pradaxa:
+  - dabigatran
+  lovenox:
+  - enoxaparin
+  plavix:
+  - clopidogrel
+  lipitor:
+  - atorvastatin
+  zocor:
+  - simvastatin
+  norvasc:
+  - amlodipine
+  lasix:
+  - furosemide
+  tylenol:
+  - acetaminophen
+  advil:
+  - ibuprofen
+  motrin:
+  - ibuprofen
+  aleve:
+  - naproxen
+  nitrostat:
+  - nitroglycerin
+  tegretol:
+  - carbamazepine
+  dilantin:
+  - phenytoin
+  imuran:
+  - azathioprine
+  ziagen:
+  - abacavir
+  vfend:
+  - voriconazole
+  prograf:
+  - tacrolimus
+  xeloda:
+  - capecitabine
+  zyloprim:
+  - allopurinol
+  elitek:
+  - rasburicase
+  jardiance:
+  - empagliflozin
+  ozempic:
+  - semaglutide
+  glucophage:
+  - metformin
+  zyvox:
+  - linezolid
+  cubicin:
+  - daptomycin
+  clozaril:
+  - clozapine
+  cordarone:
+  - amiodarone
+  pacerone:
+  - amiodarone
+  zofran:
+  - ondansetron
+  haldol:
+  - haloperidol
+  ativan:
+  - lorazepam
+  cipro:
+  - ciprofloxacin
+  diflucan:
+  - fluconazole
+  zithromax:
+  - azithromycin
 epc_name_to_chemclass_slugs:
   penicillin-class antibacterial [epc]:
   - penicillins
@@ -897,14 +1052,29 @@ lab_gate_defs:
   - KDIGO Electrolyte Safety (K+ >= 5.5 mEq/L)
   - Serum potassium >= 5.5 mEq/L defines clinically significant hyperkalemia.
 - - LAB_GATE_SEVERE_THROMBOCYTOPENIA
+  - []
   - - - platelets_k
       - lt
       - 50.0
-  - []
+    - - platelets
+      - lt
+      - 50.0
   - - lab_gate:severe_thrombocytopenia_plt_lt_50k
     - medrt_cond:thrombocytopenia
   - ISTH / ACC Bleeding Risk Threshold (Platelets < 50 x 10^9/L)
   - Platelet count < 50 x 10^9/L defines severe thrombocytopenia with high bleeding risk.
+- - LAB_GATE_PLATELET_DROP_50PCT
+  - []
+  - - - platelets_k_ratio_to_baseline
+      - lte
+      - 0.5
+    - - platelets_ratio_to_baseline
+      - lte
+      - 0.5
+  - - lab_gate:hit_platelet_drop_gte_50pct
+    - medrt_cond:thrombocytopenia
+  - ASH HIT 4Ts Criteria (>= 50% Platelet Drop from Baseline)
+  - A >= 50% fall in platelet count from baseline defines clinically significant thrombocytopenia / suspected HIT.
 - - LAB_GATE_QTC_PROLONGED_500
   - - - qtc_ms
       - gte
@@ -1055,3 +1225,793 @@ finding_to_medrt_conds:
   septic_shock_state:
   - sepsis
   - shock
+onsides_syndrome_specs:
+  lactic_acidosis:
+    label: Lactic Acidosis
+    meddra:
+    - lactic acidosis
+    - metformin associated lactic acidosis
+    aliases:
+    - acidosis_lactic
+    - high_anion_gap_acidosis
+    hypotheses:
+    - lactic_acidosis
+    findings:
+    - hyperlactatemia
+  ketoacidosis:
+    label: Diabetic / Euglycemic Ketoacidosis
+    meddra:
+    - ketoacidosis
+    - diabetic ketoacidosis
+    - euglycaemic diabetic ketoacidosis
+    - euglycemic diabetic ketoacidosis
+    aliases:
+    - dka
+    - diabetic_ketoacidosis
+    hypotheses:
+    - diabetic_ketoacidosis
+    - dka
+    findings:
+    - serum_ketones_positive
+  hepatotoxicity:
+    label: Drug-Induced Liver Injury / Hepatotoxicity
+    meddra:
+    - hepatotoxicity
+    - drug-induced liver injury
+    - dili
+    - liver injury
+    - hepatic failure
+    - liver failure
+    - fulminant hepatitis
+    - hepatitis
+    - cholestatic jaundice
+    - jaundice
+    - elevated liver enzymes
+    - liver enzyme abnormal
+    aliases:
+    - dili
+    - drug_induced_liver_injury
+    - liver_injury
+    - liver_failure
+    - hepatic_failure
+    - elevated_transaminases
+    - jaundice
+    - hepatitis
+    hypotheses:
+    - decompensated_cirrhosis
+    - advanced_liver_fibrosis_cirrhosis
+    findings:
+    - jaundice
+  acute_kidney_injury:
+    label: Nephrotoxicity / Acute Kidney Injury
+    meddra:
+    - acute kidney injury
+    - acute renal failure
+    - nephrotoxicity
+    - renal failure
+    - renal impairment
+    - impaired renal function
+    - nephritis
+    - interstitial nephritis
+    - renal papillary necrosis
+    - nephrotic syndrome
+    aliases:
+    - aki
+    - nephrotoxicity
+    - renal_failure
+    - kidney_failure
+    - renal_insufficiency
+    hypotheses:
+    - prerenal_aki
+    - intrinsic_renal_aki
+    - intrinsic_atn
+    findings:
+    - oliguria
+  rhabdomyolysis:
+    label: Rhabdomyolysis / Severe Myopathy
+    meddra:
+    - rhabdomyolysis
+    - myopathy
+    aliases:
+    - myopathy
+    - elevated_ck
+    - ck_elevated
+    hypotheses: []
+    findings: []
+  hemorrhage:
+    label: Major Hemorrhage / Bleeding
+    meddra:
+    - bleeding
+    - hemorrhage
+    - haemorrhage
+    - gi bleed
+    - gastrointestinal bleeding
+    - gastrointestinal bleed
+    - gi hemorrhage
+    - gastrointestinal haemorrhage
+    - cerebral hemorrhage
+    - intracranial hemorrhage
+    - adrenal hemorrhage
+    aliases:
+    - bleeding
+    - active_bleeding
+    - gi_bleed
+    - active_gi_bleed
+    - gastrointestinal_hemorrhage
+    - intracranial_hemorrhage
+    - ich
+    hypotheses: []
+    findings: []
+  thrombocytopenia:
+    label: Thrombocytopenia / HIT
+    meddra:
+    - thrombocytopenia
+    - heparin-induced thrombocytopenia
+    - thrombotic thrombocytopenic purpura
+    aliases:
+    - hit
+    - heparin_induced_thrombocytopenia
+    - ttp
+    - low_platelets
+    hypotheses:
+    - hellp_syndrome
+    findings:
+    - thrombocytopenia
+  neutropenia_myelosuppression:
+    label: Neutropenia / Agranulocytosis / Myelosuppression
+    meddra:
+    - neutropenia
+    - febrile neutropenia
+    - agranulocytosis
+    - myelosuppression
+    - bone marrow suppression
+    - pancytopenia
+    - leukopenia
+    aliases:
+    - neutropenia
+    - agranulocytosis
+    - myelosuppression
+    - pancytopenia
+    - leukopenia
+    - febrile_neutropenia
+    hypotheses: []
+    findings: []
+  hemolytic_anemia:
+    label: Hemolytic Anemia / Methemoglobinemia
+    meddra:
+    - hemolytic anemia
+    - haemolytic anaemia
+    - methemoglobinemia
+    - methaemoglobinaemia
+    aliases:
+    - methemoglobinemia
+    - hemolysis
+    hypotheses: []
+    findings: []
+  angioedema:
+    label: Angioedema
+    meddra:
+    - angioedema
+    - intestinal angioedema
+    aliases:
+    - lip_swelling
+    - tongue_swelling
+    - facial_swelling
+    hypotheses: []
+    findings: []
+  anaphylaxis:
+    label: Anaphylaxis / Severe Hypersensitivity
+    meddra:
+    - anaphylaxis
+    - anaphylactic reaction
+    - anaphylactic shock
+    - anaphylactoid reaction
+    aliases:
+    - anaphylactic_shock
+    - severe_hypersensitivity
+    hypotheses: []
+    findings: []
+  scar_sjs_ten_dress:
+    label: Severe Cutaneous Adverse Reaction (SJS / TEN / DRESS / AGEP)
+    meddra:
+    - stevens-johnson syndrome
+    - stevens johnson syndrome
+    - toxic epidermal necrolysis
+    - ten
+    - severe cutaneous adverse reaction
+    - dress syndrome
+    - drug reaction with eosinophilia and systemic symptoms
+    - agep
+    aliases:
+    - sjs
+    - ten
+    - sjs_ten
+    - stevens_johnson_syndrome
+    - toxic_epidermal_necrolysis
+    - dress
+    - agep
+    - scar
+    hypotheses: []
+    findings: []
+  qt_prolongation_tdp:
+    label: QT Prolongation / Torsades de Pointes
+    meddra:
+    - torsades de pointes
+    - torsade de pointes
+    - qtc
+    - qt interval
+    - long qt
+    - electrocardiogram qt prolonged
+    - qt prolongation
+    - ventricular arrhythmia
+    - proarrhythmia
+    aliases:
+    - qtc_prolongation
+    - long_qt
+    - long_qt_syndrome
+    - torsades_de_pointes
+    - tdp
+    - ventricular_arrhythmia
+    hypotheses: []
+    findings: []
+  bradycardia_av_block:
+    label: Bradycardia / High-Grade AV Block
+    meddra:
+    - bradycardia
+    - sinus bradycardia
+    - bradyarrhythmia
+    - av block
+    - atrioventricular block
+    aliases:
+    - bradycardia
+    - av_block
+    - heart_block
+    - atrioventricular_block
+    hypotheses: []
+    findings: []
+  arrhythmia:
+    label: Cardiac Arrhythmia
+    meddra:
+    - arrhythmia
+    - cardiac arrest
+    aliases:
+    - cardiac_arrhythmia
+    hypotheses: []
+    findings: []
+  myocarditis_cardiomyopathy:
+    label: Myocarditis / Cardiomyopathy / Pericarditis
+    meddra:
+    - myocarditis
+    - cardiomyopathy
+    - pericarditis
+    aliases:
+    - myocarditis
+    - cardiomyopathy
+    - pericarditis
+    - heart_failure
+    hypotheses:
+    - acute_decompensated_heart_failure
+    - cardiogenic_shock
+    findings: []
+  hypotension_syncope:
+    label: Severe Hypotension / Syncope
+    meddra:
+    - hypotension
+    - orthostatic hypotension
+    - syncope
+    aliases:
+    - hypotension
+    - syncope
+    - orthostatic_hypotension
+    hypotheses:
+    - cardiogenic_shock
+    findings:
+    - hypotension
+    - hypotension_map
+    - orthostatic_hypotension
+  hyperkalemia:
+    label: Hyperkalemia
+    meddra:
+    - hyperkalemia
+    - hyperkalaemia
+    aliases:
+    - elevated_potassium
+    hypotheses:
+    - hyperkalemia
+    findings: []
+  hypokalemia:
+    label: Hypokalemia
+    meddra:
+    - hypokalemia
+    - hypokalaemia
+    aliases:
+    - low_potassium
+    hypotheses:
+    - hypokalemia
+    findings: []
+  hyponatremia_siadh:
+    label: Hyponatremia / SIADH
+    meddra:
+    - hyponatremia
+    - hyponatraemia
+    - siadh
+    aliases:
+    - hyponatremia
+    - siadh
+    hypotheses: []
+    findings: []
+  hypercalcemia:
+    label: Hypercalcemia
+    meddra:
+    - hypercalcemia
+    - hypercalcaemia
+    aliases:
+    - elevated_calcium
+    hypotheses:
+    - hypercalcemia_of_malignancy
+    - primary_hyperparathyroidism
+    findings:
+    - corrected_hypercalcemia
+  hypoglycemia:
+    label: Hypoglycemia
+    meddra:
+    - hypoglycemia
+    - hypoglycaemia
+    - severe hypoglycemia
+    aliases:
+    - low_glucose
+    hypotheses: []
+    findings: []
+  serotonin_syndrome:
+    label: Serotonin Syndrome
+    meddra:
+    - serotonin syndrome
+    aliases:
+    - serotonin_toxicity
+    hypotheses: []
+    findings: []
+  neuroleptic_malignant_syndrome:
+    label: Neuroleptic Malignant Syndrome
+    meddra:
+    - neuroleptic malignant syndrome
+    aliases:
+    - nms
+    hypotheses: []
+    findings: []
+  malignant_hyperthermia:
+    label: Malignant Hyperthermia
+    meddra:
+    - malignant hyperthermia
+    aliases:
+    - mh
+    hypotheses: []
+    findings: []
+  seizure:
+    label: Seizures / Convulsions
+    meddra:
+    - seizure
+    - seizures
+    - convulsion
+    - convulsions
+    aliases:
+    - seizures
+    - convulsions
+    hypotheses: []
+    findings: []
+  peripheral_neuropathy:
+    label: Peripheral / Optic Neuropathy
+    meddra:
+    - peripheral neuropathy
+    - peripheral sensory neuropathy
+    - neuropathy
+    - optic neuropathy
+    aliases:
+    - neuropathy
+    - optic_neuropathy
+    hypotheses: []
+    findings: []
+  respiratory_cns_depression:
+    label: Respiratory / Severe CNS Depression
+    meddra:
+    - respiratory depression
+    - cns depression
+    aliases:
+    - respiratory_depression
+    - cns_depression
+    - hypoventilation
+    hypotheses: []
+    findings: []
+  pulmonary_toxicity:
+    label: Drug-Induced Pulmonary Toxicity / Pneumonitis / ARDS
+    meddra:
+    - pulmonary toxicity
+    - pneumonitis
+    - interstitial pneumonitis
+    - ards
+    - eosinophilic pneumonia
+    - pulmonary edema
+    aliases:
+    - pneumonitis
+    - interstitial_lung_disease
+    - eosinophilic_pneumonia
+    - ards
+    hypotheses: []
+    findings: []
+  tendinopathy_rupture:
+    label: Tendinitis / Tendon Rupture
+    meddra:
+    - tendinitis
+    - tendon rupture
+    - tendinopathy
+    aliases:
+    - tendinitis
+    - tendon_rupture
+    hypotheses: []
+    findings: []
+  ototoxicity:
+    label: Ototoxicity / Sensorineural Hearing Loss
+    meddra:
+    - ototoxicity
+    aliases:
+    - hearing_loss
+    hypotheses: []
+    findings: []
+  pancreatitis:
+    label: Acute Pancreatitis
+    meddra:
+    - pancreatitis
+    - acute pancreatitis
+    aliases:
+    - acute_pancreatitis
+    hypotheses: []
+    findings: []
+  gi_ulcer_perforation:
+    label: Gastrointestinal Ulceration / Perforation
+    meddra:
+    - gastrointestinal perforation
+    - gi perforation
+    - perforation
+    - ulceration
+    - ulcer
+    - peptic ulcer
+    aliases:
+    - peptic_ulcer
+    - pud
+    - gi_perforation
+    - gi_ulcer
+    hypotheses: []
+    findings: []
+  c_difficile_colitis:
+    label: Clostridioides difficile / Pseudomembranous Colitis
+    meddra:
+    - pseudomembranous colitis
+    - clostridium difficile colitis
+    - clostridioides difficile colitis
+    aliases:
+    - c_diff
+    - cdiff
+    - pseudomembranous_colitis
+    hypotheses: []
+    findings: []
+  thromboembolism:
+    label: Thromboembolism / DVT / PE / Stroke
+    meddra:
+    - thrombosis
+    - deep vein thrombosis
+    - dvt
+    - pulmonary embolism
+    - thromboembolism
+    - venous thromboembolism
+    - thromboembolic event
+    - portal vein thrombosis
+    - stroke
+    - dic
+    aliases:
+    - dvt
+    - pe
+    - vte
+    - pulmonary_embolism
+    - deep_vein_thrombosis
+    - thrombosis
+    - stroke
+    - dic
+    hypotheses:
+    - pulmonary_embolism
+    - massive_pe
+    - deep_vein_thrombosis
+    - septic_shock_dic
+    findings:
+    - overt_septic_dic
+  thyroid_dysfunction:
+    label: Drug-Induced Thyroid Dysfunction
+    meddra:
+    - hyperthyroidism
+    - thyrotoxicosis
+    - hypothyroidism
+    aliases:
+    - hyperthyroidism
+    - hypothyroidism
+    - thyrotoxicosis
+    hypotheses: []
+    findings: []
+  adrenal_insufficiency:
+    label: Adrenal Insufficiency
+    meddra:
+    - adrenal insufficiency
+    - hypoadrenalism
+    aliases:
+    - adrenal_crisis
+    hypotheses: []
+    findings: []
+  fourniers_gangrene:
+    label: Necrotizing Fasciitis / Fournier's Gangrene
+    meddra:
+    - fournier's gangrene
+    - necrotizing fasciitis
+    - necrotising fasciitis
+    aliases:
+    - necrotizing_fasciitis
+    hypotheses: []
+    findings: []
+  calciphylaxis:
+    label: Calciphylaxis / Skin Necrosis
+    meddra:
+    - calciphylaxis
+    aliases:
+    - warfarin_skin_necrosis
+    hypotheses: []
+    findings: []
+  aseptic_meningitis_pres_pml:
+    label: Aseptic Meningitis / PRES / PML
+    meddra:
+    - aseptic meningitis
+    - reversible posterior leukoencephalopathy syndrome
+    - progressive multifocal leukoencephalopathy
+    - leukoencephalopathy
+    aliases:
+    - aseptic_meningitis
+    - pres
+    - pml
+    hypotheses: []
+    findings: []
+  osteonecrosis:
+    label: Osteonecrosis (Jaw / Femoral)
+    meddra:
+    - osteonecrosis
+    - osteonecrosis of jaw
+    aliases:
+    - onj
+    - osteonecrosis_of_jaw
+    hypotheses: []
+    findings: []
+  tumor_lysis_syndrome:
+    label: Tumor Lysis Syndrome
+    meddra:
+    - tumor lysis syndrome
+    - tumour lysis syndrome
+    aliases:
+    - tls
+    hypotheses: []
+    findings: []
+  embryo_fetal_toxicity:
+    label: Embryo-Fetal Toxicity / Teratogenicity / Oligohydramnios
+    meddra:
+    - embryo-fetal toxicity
+    - teratogenicity
+    - oligohydramnios
+    - fetal toxicity
+    aliases:
+    - teratogenicity
+    - oligohydramnios
+    - fetal_toxicity
+    hypotheses: []
+    findings: []
+  suicidality:
+    label: Suicidality / Suicidal Behavior
+    meddra:
+    - suicidal ideation
+    - suicidal behavior
+    - suicide
+    aliases:
+    - suicidal_ideation
+    - suicide_risk
+    hypotheses: []
+    findings: []
+onsides_lab_gate_defs:
+- - ONSIDES_LAB_HYPOKALEMIA
+  - - - potassium
+      - lt
+      - 3.3
+  - []
+  - - ade_syndrome:hypokalemia
+  - Clinical Chemistry Safety Gate (K+ < 3.3 mEq/L)
+  - Serum potassium < 3.3 mEq/L flags possible drug-induced hypokalemia.
+- - ONSIDES_LAB_POTASSIUM_IN_RANGE
+  - - - potassium
+      - gte
+      - 3.3
+    - - potassium
+      - lt
+      - 5.5
+  - []
+  - - onsides_lab_state:potassium_in_range
+  - Clinical Chemistry Reference Band (3.3 <= K+ < 5.5 mEq/L)
+  - Serum potassium between 3.3 and 5.49 mEq/L is outside drug-induced dyskalemia gates.
+- - ONSIDES_LAB_HYPERKALEMIA
+  - - - potassium
+      - gte
+      - 5.5
+  - []
+  - - ade_syndrome:hyperkalemia
+  - KDIGO Electrolyte Safety Gate (K+ >= 5.5 mEq/L)
+  - Serum potassium >= 5.5 mEq/L flags possible drug-induced hyperkalemia.
+- - ONSIDES_LAB_LACTIC_ACIDOSIS
+  - - - lactate
+      - gte
+      - 4.0
+  - []
+  - - ade_syndrome:lactic_acidosis
+  - Critical Care Lactate Gate (Lactate >= 4.0 mmol/L)
+  - Serum lactate >= 4.0 mmol/L flags possible drug-induced lactic acidosis.
+- - ONSIDES_LAB_HYPONATREMIA
+  - - - sodium
+      - lt
+      - 130.0
+  - []
+  - - ade_syndrome:hyponatremia_siadh
+  - Clinical Chemistry Electrolyte Gate (Na+ < 130 mEq/L)
+  - Serum sodium < 130 mEq/L flags possible drug-induced hyponatremia / SIADH.
+- - ONSIDES_LAB_HYPOGLYCEMIA
+  - - - glucose
+      - lt
+      - 70.0
+  - []
+  - - ade_syndrome:hypoglycemia
+  - ADA Glycemic Safety Gate (Glucose < 70 mg/dL)
+  - Blood glucose < 70 mg/dL flags possible drug-induced hypoglycemia.
+- - ONSIDES_LAB_THROMBOCYTOPENIA
+  - []
+  - - - platelets_k
+      - lt
+      - 50.0
+    - - platelets
+      - lt
+      - 50.0
+    - - platelets_k_ratio_to_baseline
+      - lte
+      - 0.5
+    - - platelets_ratio_to_baseline
+      - lte
+      - 0.5
+  - - ade_syndrome:thrombocytopenia
+  - ISTH / ASH 4Ts Hematology Safety Gate (Platelets < 50 x 10^9/L or >= 50% Drop from Baseline)
+  - Platelets < 50 x 10^9/L or a >= 50% fall from baseline flags possible drug-induced thrombocytopenia / HIT.
+- - ONSIDES_LAB_NEUTROPENIA
+  - - - anc
+      - lt
+      - 1.0
+  - []
+  - - ade_syndrome:neutropenia_myelosuppression
+  - Hematology Safety Gate (ANC < 1.0 x 10^9/L)
+  - Absolute neutrophil count < 1.0 x 10^9/L flags possible drug-induced neutropenia or agranulocytosis.
+- - ONSIDES_LAB_QTC_PROLONGED
+  - - - qtc_ms
+      - gte
+      - 500.0
+  - []
+  - - ade_syndrome:qt_prolongation_tdp
+  - AHA/ACC QTc Safety Gate (QTc >= 500 ms)
+  - QTc >= 500 ms flags possible drug-induced QT prolongation / Torsades de Pointes risk.
+- - ONSIDES_LAB_RHABDOMYOLYSIS
+  - - - ck
+      - gte
+      - 1000.0
+  - []
+  - - ade_syndrome:rhabdomyolysis
+  - Clinical Chemistry Myopathy Gate (CK >= 1000 U/L)
+  - Creatine kinase >= 1000 U/L (>= 5x ULN) flags possible drug-induced myopathy or rhabdomyolysis.
+- - ONSIDES_LAB_SEVERE_AKI
+  - []
+  - - - egfr
+      - lt
+      - 30.0
+    - - cockcroft_gault_crcl
+      - lt
+      - 30.0
+  - - ade_syndrome:acute_kidney_injury
+  - KDIGO Renal Safety Gate (eGFR or CrCl < 30 mL/min)
+  - Severe renal impairment (eGFR or CrCl < 30 mL/min) flags possible nephrotoxic drug injury.
+- - ONSIDES_LAB_HEPATOTOXICITY
+  - []
+  - - - alt
+      - gte
+      - 120.0
+    - - ast
+      - gte
+      - 120.0
+    - - bilirubin
+      - gte
+      - 3.0
+  - - ade_syndrome:hepatotoxicity
+  - Hy's Law / DILI Transaminase Gate (ALT/AST >= 120 U/L or Bilirubin >= 3.0 mg/dL)
+  - Marked transaminase or bilirubin elevation flags possible drug-induced liver injury.
+- - ONSIDES_LAB_COAGULOPATHY
+  - - - inr
+      - gte
+      - 3.5
+  - []
+  - - ade_syndrome:hemorrhage
+  - Anticoagulation Safety Gate (INR >= 3.5)
+  - Supratherapeutic INR >= 3.5 flags high risk of drug-induced hemorrhage.
+- - ONSIDES_LAB_HYPERCALCEMIA
+  - - - calcium
+      - gte
+      - 11.5
+  - []
+  - - ade_syndrome:hypercalcemia
+  - Clinical Chemistry Calcium Gate (Calcium >= 11.5 mg/dL)
+  - Serum calcium >= 11.5 mg/dL flags possible drug-induced hypercalcemia.
+cpic_pgx_state_aliases:
+  poor_metabolizer:
+  - pm
+  - poor
+  likely_poor_metabolizer:
+  - likely_pm
+  intermediate_metabolizer:
+  - im
+  - intermediate
+  likely_intermediate_metabolizer:
+  - likely_im
+  possible_intermediate_metabolizer:
+  - possible_im
+  ultrarapid_metabolizer:
+  - um
+  - ultrarapid
+  - ultra_rapid_metabolizer
+  rapid_metabolizer:
+  - rm
+  - rapid
+  poor_function:
+  - pf
+  decreased_function:
+  - df
+  possible_decreased_function:
+  - possible_df
+  deficient:
+  - g6pd_deficient
+  - deficiency
+  deficient_with_cnsha:
+  - cnsha
+  malignant_hyperthermia_susceptibility:
+  - mhs
+  - mh_susceptible
+  - susceptible
+  increased_risk_of_aminoglycoside_induced_hearing_loss:
+  - increased_risk
+  - high_risk
+  - m_1555a_g
+  - m_1494c_t
+  57_01_positive:
+  - hla_b_57_01_positive
+  - 5701_positive
+  15_02_positive:
+  - hla_b_15_02_positive
+  - 1502_positive
+  58_01_positive:
+  - hla_b_58_01_positive
+  - 5801_positive
+  31_01_positive:
+  - hla_a_31_01_positive
+  - 3101_positive
+cpic_condition_to_pgx:
+  g6pd:deficient:
+  - condition:g6pd_deficiency
+  - chronic:g6pd_deficiency
+  - patient_state:g6pd_deficiency
+  - condition:g6pd_deficient
+  - chronic:g6pd_deficient
+  ryr1:malignant_hyperthermia_susceptibility:
+  - condition:malignant_hyperthermia
+  - chronic:malignant_hyperthermia
+  - condition:malignant_hyperthermia_susceptibility
+  - chronic:malignant_hyperthermia_susceptibility

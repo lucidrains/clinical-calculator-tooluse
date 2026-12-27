@@ -826,7 +826,7 @@ def test_icu_hospital_roleplay_multiorgan_mimics_why_and_live_tms():
 # prepopulated expert calculators & grpo
 
 def test_prepopulated_expert_calculators_and_overrides():
-    assert (len(CLINICAL_TOOL_REGISTRY), len(EXPERT_CALCULATOR_REGISTRY), len(EXPERT_SYSTEM_TOOL_REGISTRY)) == (11, 4, 15)
+    assert (len(CLINICAL_TOOL_REGISTRY), len(EXPERT_CALCULATOR_REGISTRY), len(EXPERT_SYSTEM_TOOL_REGISTRY)) == (14, 4, 18)
 
     # antimicrobial + allergy overrides
     pseudo = dict(age = 72, temperature_c = 39.2, heart_rate = 118, resp_rate = 26, systolic_bp = 82, wbc_k = 17.5, lactate = 3.8, sodium = 138, chloride = 100, bicarbonate = 16, culture_source = 'ventilator_pneumonia', gram = 'neg', morphology = 'rod', aerobicity = 'aerobic', immunosuppressed = True, icu_stay = True)

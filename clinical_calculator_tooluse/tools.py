@@ -16,6 +16,9 @@ from clinical_calculator_tooluse.calculators import (
     calcium_correction,
     cdai,
     chads2_vasc,
+    child_pugh,
+    ckd_epi_egfr,
+    cockcroft_gault,
     das28_crp,
     das28_esr,
     fena,
@@ -310,6 +313,29 @@ TOOL_SPECS = (
     ToolSpec.from_fn(das28_esr, 'DAS28-ESR'),
     ToolSpec.from_fn(das28_crp, 'DAS28-CRP'),
     ToolSpec.from_fn(cdai, 'CDAI'),
+    ToolSpec.from_fn(
+        ckd_epi_egfr,
+        'CKD-EPI 2021 eGFR',
+        unit = 'mL/min/1.73m^2',
+        enums = dict(serum_creatinine_unit = ('mg/dL', 'umol/L')),
+    ),
+    ToolSpec.from_fn(
+        cockcroft_gault,
+        'Cockcroft-Gault Creatinine Clearance',
+        unit = 'mL/min',
+        enums = dict(serum_creatinine_unit = ('mg/dL', 'umol/L')),
+    ),
+    ToolSpec.from_fn(
+        child_pugh,
+        'Child-Pugh Cirrhosis Score',
+        enums = dict(
+            ascites = ('none', 'mild', 'moderate', 'severe'),
+            encephalopathy = ('none', 'grade_1_2', 'grade_3_4'),
+            bilirubin_unit = ('mg/dL', 'umol/L'),
+            albumin_unit = ('g/dL', 'g/L'),
+        ),
+        hidden = ('bilirubin_unit', 'albumin_unit'),
+    ),
 )
 
 CLINICAL_TOOL_REGISTRY: dict[str, ToolSpec] = {
