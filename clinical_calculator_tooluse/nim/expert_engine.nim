@@ -54,6 +54,7 @@ const
   min_backward_evoking = 4
   discriminate_split_bonus = 1.5
   discriminate_shared_scale = 0.7
+  default_rule_out_evoking_weight = 0.35
   cost_penalty_slope = 0.35
   rule_cond_bonus = 45.0
   rule_any_cond_bonus = 35.0
@@ -197,6 +198,14 @@ func is_empty(mask: openArray[uint64]): bool {.inline.} =
 func intersection_count(a, b: openArray[uint64]): int {.inline.} =
   for i in 0 ..< a.len:
     result += countSetBits(a[i] and b[i])
+
+iterator set_bits(mask: openArray[uint64]): int32 =
+  for w_idx, raw_word in mask:
+    var w = raw_word
+    while w != 0'u64:
+      let bit = countTrailingZeroBits(w)
+      yield int32((w_idx shl word_shift) or bit)
+      w = w and (w - 1'u64)
 
 # shared math expressions & provenance
 
@@ -1322,7 +1331,7 @@ proc backward_consult_impl*(kb: BackwardKB, facts_json, goals_json: string, inte
         continue
       var blocked_arr = newJArray()
       for rule_idx in kb.concluding_rules.getOrDefault(goal_key, @[]):
-        let rule = kb.rules[rule_idx]
+        template rule: untyped = kb.rules[rule_idx]
         var rule_hard_false = false
         var blocked_prems: seq[string] = @[]
         var missing_set = initHashSet[string]()
@@ -1376,7 +1385,7 @@ type
     id, name, category, evidence_group: string
     import_level, cost: int
     is_numeric, derived_only, predisposing: bool
-    implies, implied_by, excludes, requires: seq[int32]
+    implies, implies_closure, implied_by, excludes, requires: seq[int32]
   ProfileEntry = object
     finding_idx: int32
     evoking, frequency: int
@@ -1409,12 +1418,18 @@ type
     conclude_margin, min_positive_score, rule_score_scale: float64
     causal_bonus_causes, causal_bonus_predisposes: float64
     competitor_overlap_threshold, competitor_score_window: float64
-    unexplained_penalty_scale, rule_conclude_cf: float64
-    max_conclusions: int
-    penalize_derived_unexplained, require_rule_to_conclude: bool
+    unexplained_penalty_scale, rule_conclude_cf, rule_out_evoking_weight: float64
+    max_conclusions, max_active_hypotheses: int
+    penalize_derived_unexplained, require_rule_to_conclude, deduplicate_subsumed_implies: bool
+  QuestionMode = enum
+    qm_done = "DONE"
+    qm_pursue = "PURSUE"
+    qm_rule_out = "RULE_OUT"
+    qm_discriminate = "DISCRIMINATE"
   HypothesisKB* = object
     name, version: string
     num_words: int
+    has_evidence_groups: bool
     default_config: InferConfig
     findings: seq[Finding]
     finding_index: Table[string, int32]
@@ -1423,6 +1438,7 @@ type
     computed_metrics: seq[ComputedMetric]
     rules: seq[ForwardRule]
     finding_to_hyps: seq[seq[int32]]
+    hyp_to_rules: seq[seq[int32]]
   CaseInput = object
     present_ids, absent_ids: seq[string]
     present_cfs, measurements, ext_hyp_cfs: Table[string, float64]
@@ -1506,9 +1522,8 @@ func is_rule_viable(
   viable_count >= needed and any_viable
 
 func mask_to_ids(kb: HypothesisKB, mask: openArray[uint64]): seq[string] =
-  for i in 0 ..< kb.findings.len:
-    if mask.has_bit(int32(i)):
-      result.add(kb.findings[i].id)
+  for fi in mask.set_bits:
+    result.add(kb.findings[fi].id)
 
 proc apply_grouped_cf(
   target: var float64, groups: var Table[string, float64], group: string, cf: float64
@@ -1545,11 +1560,13 @@ func default_infer_config(): InferConfig =
   InferConfig(
     conclude_margin: default_conclude_margin, min_positive_score: default_min_positive_score,
     rule_score_scale: default_rule_score_scale, max_conclusions: default_max_conclusions,
+    max_active_hypotheses: 0,
     causal_bonus_causes: default_bonus_causes, causal_bonus_predisposes: default_bonus_predisposes,
     competitor_overlap_threshold: default_overlap_threshold,
     competitor_score_window: default_competitor_window,
     penalize_derived_unexplained: false, unexplained_penalty_scale: 1.0,
-    rule_conclude_cf: 0.0, require_rule_to_conclude: false,
+    rule_conclude_cf: 0.0, rule_out_evoking_weight: default_rule_out_evoking_weight,
+    require_rule_to_conclude: false, deduplicate_subsumed_implies: true,
   )
 
 proc apply_infer_config_node(cfg: var InferConfig, c: JsonNode) =
@@ -1568,17 +1585,23 @@ proc apply_infer_config_node(cfg: var InferConfig, c: JsonNode) =
   read_f(cfg.competitor_score_window, "competitor_score_window")
   read_f(cfg.unexplained_penalty_scale, "unexplained_penalty_scale")
   read_f(cfg.rule_conclude_cf, "rule_conclude_cf")
+  read_f(cfg.rule_out_evoking_weight, "rule_out_evoking_weight")
 
   cfg.competitor_overlap_threshold = clamp(cfg.competitor_overlap_threshold, 0.0, 1.0)
   cfg.competitor_score_window = max(0.0, cfg.competitor_score_window)
   cfg.unexplained_penalty_scale = max(0.0, cfg.unexplained_penalty_scale)
   cfg.rule_conclude_cf = clamp(cfg.rule_conclude_cf, 0.0, cf_max)
+  cfg.rule_out_evoking_weight = max(0.0, cfg.rule_out_evoking_weight)
   if c.hasKey("max_conclusions"):
     cfg.max_conclusions = max(1, c["max_conclusions"].getInt())
+  if c.hasKey("max_active_hypotheses"):
+    cfg.max_active_hypotheses = max(0, c["max_active_hypotheses"].getInt())
   if c.hasKey("penalize_derived_unexplained"):
     cfg.penalize_derived_unexplained = c["penalize_derived_unexplained"].getBool()
   if c.hasKey("require_rule_to_conclude"):
     cfg.require_rule_to_conclude = c["require_rule_to_conclude"].getBool()
+  if c.hasKey("deduplicate_subsumed_implies"):
+    cfg.deduplicate_subsumed_implies = c["deduplicate_subsumed_implies"].getBool()
 
 func parse_rule_conds(
   node: JsonNode, field, rule_id: string, finding_index: Table[string, int32]
@@ -1636,6 +1659,9 @@ proc compile_hypothesis_kb*(kb_json: string): HypothesisKB =
       result.finding_index[id] = int32(result.findings.len)
       let imp = opt_clamped_int(v, "import_level", default_finding_import, min_cost_tier, max_cost_tier)
       let cost = opt_clamped_int(v, "cost", default_finding_cost, min_cost_tier, max_cost_tier)
+      let ev_group = v.getOrDefault("evidence_group").getStr("")
+      if ev_group.len > 0:
+        result.has_evidence_groups = true
       result.findings.add(Finding(
         id: id, name: v.getOrDefault("name").getStr(id),
         category: v.getOrDefault("category").getStr("finding"),
@@ -1643,7 +1669,7 @@ proc compile_hypothesis_kb*(kb_json: string): HypothesisKB =
         is_numeric: v.getOrDefault("value_type").getStr("boolean") == "numeric",
         derived_only: v.getOrDefault("derived_only").getBool(false),
         predisposing: v.getOrDefault("predisposing").getBool(false),
-        evidence_group: v.getOrDefault("evidence_group").getStr(""),
+        evidence_group: ev_group,
       ))
       finding_nodes.add(v)
 
@@ -1671,6 +1697,27 @@ proc compile_hypothesis_kb*(kb_json: string): HypothesisKB =
 
   result.num_words = max(1, (result.findings.len + word_mask) div word_bits)
   result.finding_to_hyps = newSeq[seq[int32]](result.findings.len)
+
+  # precompute transitive implies closure per finding (cycle-safe, generational stamp, zero HashSet allocs)
+  var visit_stamp = newSeq[uint32](result.findings.len)
+  var visit_gen = 0'u32
+  var stack: seq[int32] = @[]
+  for f_idx in 0 ..< result.findings.len:
+    if result.findings[f_idx].implies.len == 0:
+      continue
+    inc visit_gen
+    visit_stamp[f_idx] = visit_gen
+    stack.setLen(0)
+    for anc in result.findings[f_idx].implies:
+      stack.add(anc)
+    while stack.len > 0:
+      let anc = stack.pop()
+      if visit_stamp[anc] != visit_gen:
+        visit_stamp[anc] = visit_gen
+        result.findings[f_idx].implies_closure.add(anc)
+        for next_anc in result.findings[anc].implies:
+          if visit_stamp[next_anc] != visit_gen:
+            stack.add(next_anc)
 
   var seen_metrics = initHashSet[string]()
   if root.hasKey("computed_metrics"):
@@ -1748,6 +1795,7 @@ proc compile_hypothesis_kb*(kb_json: string): HypothesisKB =
           )
 
   var seen_rules = initHashSet[string]()
+  result.hyp_to_rules = newSeq[seq[int32]](result.hypotheses.len)
   if root.hasKey("rules"):
     for r in root["rules"].items:
       let rule_id = r["id"].getStr()
@@ -1768,6 +1816,7 @@ proc compile_hypothesis_kb*(kb_json: string): HypothesisKB =
         fail("hypothesis rule '" & rule_id & "' cf must be in [-1.0, 1.0], got " & $cf_val)
 
       let prov = parse_provenance(r)
+      let r_idx = int32(result.rules.len)
       result.rules.add(ForwardRule(
         id: rule_id, name: r.getOrDefault("name").getStr(rule_id),
         conditions: conds, any_conditions: any_conds,
@@ -1780,28 +1829,47 @@ proc compile_hypothesis_kb*(kb_json: string): HypothesisKB =
         rationale: r.getOrDefault("rationale").getStr(""),
         citation: prov.citation, quote: prov.quote,
       ))
+      if target_hyp_idx >= 0:
+        result.hyp_to_rules[target_hyp_idx].add(r_idx)
 
 proc propagate_finding_relations(kb: HypothesisKB, finding_cf: var seq[float64]) =
-  for _ in 0 ..< max_forward_passes:
-    var changed = false
-    for f_idx, f in kb.findings:
-      let cf = finding_cf[f_idx]
-      if cf > cf_cutoff:
-        for imp in f.implies:
-          if finding_cf[imp] < cf - cf_eps:
-            finding_cf[imp] = cf
-            changed = true
-        for exc in f.excludes:
-          if finding_cf[exc] <= cf_cutoff and finding_cf[exc] > -cf + cf_eps:
-            finding_cf[exc] = -cf
-            changed = true
-      elif cf < cf_reject:
-        for sub in f.implied_by:
-          if finding_cf[sub] <= cf_cutoff and finding_cf[sub] > cf + cf_eps:
-            finding_cf[sub] = cf
-            changed = true
-    if not changed:
-      break
+  var queue: seq[int32] = @[]
+  var in_queue = initHashSet[int32]()
+  for f_idx in 0 ..< kb.findings.len:
+    let cf = finding_cf[f_idx]
+    if cf > cf_cutoff or cf < cf_reject:
+      let fi = int32(f_idx)
+      queue.add(fi)
+      in_queue.incl(fi)
+
+  var head = 0
+  let max_pops = max(256, kb.findings.len * 4)
+  while head < queue.len and head < max_pops:
+    let fi = queue[head]
+    inc head
+    in_queue.excl(fi)
+    let cf = finding_cf[fi]
+    template f: untyped = kb.findings[fi]
+    if cf > cf_cutoff:
+      for imp in f.implies:
+        if finding_cf[imp] < cf - cf_eps:
+          finding_cf[imp] = cf
+          if imp notin in_queue:
+            queue.add(imp)
+            in_queue.incl(imp)
+      for exc in f.excludes:
+        if finding_cf[exc] <= cf_cutoff and finding_cf[exc] > -cf + cf_eps:
+          finding_cf[exc] = -cf
+          if exc notin in_queue:
+            queue.add(exc)
+            in_queue.incl(exc)
+    elif cf < cf_reject:
+      for sub in f.implied_by:
+        if finding_cf[sub] <= cf_cutoff and finding_cf[sub] > cf + cf_eps:
+          finding_cf[sub] = cf
+          if sub notin in_queue:
+            queue.add(sub)
+            in_queue.incl(sub)
 
 proc run_hypothesis_forward(kb: HypothesisKB, inp: CaseInput): ForwardResult =
   let num_findings = kb.findings.len
@@ -1889,7 +1957,8 @@ proc run_hypothesis_forward(kb: HypothesisKB, inp: CaseInput): ForwardResult =
 
   for _ in 0 ..< max_forward_passes:
     var changed = false
-    for rule_idx, rule in kb.rules:
+    for rule_idx in 0 ..< kb.rules.len:
+      template rule: untyped = kb.rules[rule_idx]
       if rule.conditions.len == 0 and rule.any_conditions.len == 0:
         continue
 
@@ -1966,37 +2035,45 @@ proc run_hypothesis_forward(kb: HypothesisKB, inp: CaseInput): ForwardResult =
     result.finding_cf = base_finding_cf
     result.hyp_rule_cf = base_hyp_cf
     finding_hop = newSeq[int](num_findings)
-    var finding_groups = newSeq[Table[string, float64]](num_findings)
-    var hyp_groups = newSeq[Table[string, float64]](num_hyps)
+    var finding_groups = initTable[int32, Table[string, float64]]()
+    var hyp_groups = initTable[int32, Table[string, float64]]()
 
     for r32 in fired_order:
       let ri = int(r32)
       if not rule_fired[ri]:
         continue
-      let rule = kb.rules[ri]
+      template rule: untyped = kb.rules[ri]
       let eff_cf = rule_eff_cf[ri]
       if rule.derive_finding_idx >= 0:
         let fi = rule.derive_finding_idx
         let derived_cf = if rule.cf != 0.0: eff_cf else: rule_prem_cf[ri]
-        apply_grouped_cf(result.finding_cf[fi], finding_groups[fi], rule.evidence_group, derived_cf)
+        if rule.evidence_group.len == 0:
+          result.finding_cf[fi] = combine_cf(result.finding_cf[fi], derived_cf)
+        else:
+          discard finding_groups.hasKeyOrPut(fi, initTable[string, float64]())
+          apply_grouped_cf(result.finding_cf[fi], finding_groups[fi], rule.evidence_group, derived_cf)
         finding_hop[fi] = max(finding_hop[fi], rule_hop[ri])
       if rule.target_hyp_idx >= 0 and abs(eff_cf) > cf_cutoff:
         let hi = rule.target_hyp_idx
-        apply_grouped_cf(result.hyp_rule_cf[hi], hyp_groups[hi], rule.evidence_group, eff_cf)
+        if rule.evidence_group.len == 0:
+          result.hyp_rule_cf[hi] = combine_cf(result.hyp_rule_cf[hi], eff_cf)
+        else:
+          discard hyp_groups.hasKeyOrPut(hi, initTable[string, float64]())
+          apply_grouped_cf(result.hyp_rule_cf[hi], hyp_groups[hi], rule.evidence_group, eff_cf)
 
-    for i in 0 ..< num_findings:
-      for eg in sorted_keys(finding_groups[i]):
-        result.finding_cf[i] = combine_cf(result.finding_cf[i], finding_groups[i][eg])
-    for i in 0 ..< num_hyps:
-      for eg in sorted_keys(hyp_groups[i]):
-        result.hyp_rule_cf[i] = combine_cf(result.hyp_rule_cf[i], hyp_groups[i][eg])
+    for fi, gtbl in finding_groups.pairs:
+      for eg in sorted_keys(gtbl):
+        result.finding_cf[fi] = combine_cf(result.finding_cf[fi], gtbl[eg])
+    for hi, gtbl in hyp_groups.pairs:
+      for eg in sorted_keys(gtbl):
+        result.hyp_rule_cf[hi] = combine_cf(result.hyp_rule_cf[hi], gtbl[eg])
     propagate_finding_relations(kb, result.finding_cf)
 
   for r32 in fired_order:
     let ri = int(r32)
     if not rule_fired[ri]:
       continue
-    let rule = kb.rules[ri]
+    template rule: untyped = kb.rules[ri]
     if rule.conclude and rule.target_hyp_idx >= 0 and rule_eff_cf[ri] > cf_cutoff:
       result.rule_confirmed_hyps[rule.target_hyp_idx] = true
     result.max_hop = max(result.max_hop, rule_hop[ri])
@@ -2019,46 +2096,99 @@ proc infer_hypothesis_impl*(
   let fwd = run_hypothesis_forward(kb, inp)
 
   var unexp_mask, absent_mask = new_bit_mask(kb.num_words)
+  var has_absent = false
   for i in 0 ..< kb.findings.len:
     if fwd.finding_cf[i] > cf_cutoff:
       unexp_mask.set_bit(int32(i))
     elif fwd.finding_cf[i] < cf_reject:
       absent_mask.set_bit(int32(i))
+      has_absent = true
+
+  var rule_pos_hyps: seq[int32] = @[]
+  for h_idx in 0 ..< kb.hypotheses.len:
+    if fwd.hyp_rule_cf[h_idx] > cf_cutoff:
+      rule_pos_hyps.add(int32(h_idx))
 
   proc score_all(mask: openArray[uint64], done: HashSet[int32]): seq[HypothesisScore] =
     var active_present: seq[int32] = @[]
-    for i in 0 ..< kb.findings.len:
-      if mask.has_bit(int32(i)):
-        active_present.add(int32(i))
+    for fi in mask.set_bits:
+      active_present.add(fi)
 
-    for h_idx, h in kb.hypotheses:
-      let h32 = int32(h_idx)
-      if h32 in done:
-        continue
+    var cand_seen = newSeq[bool](kb.hypotheses.len)
+    var cand_hyps: seq[int32] = @[]
+    for fi in active_present:
+      for h32 in kb.finding_to_hyps[fi]:
+        if not cand_seen[h32] and h32 notin done:
+          cand_seen[h32] = true
+          cand_hyps.add(h32)
+    for h32 in rule_pos_hyps:
+      if not cand_seen[h32] and h32 notin done:
+        cand_seen[h32] = true
+        cand_hyps.add(h32)
+
+    var any_implies = false
+    if cfg.deduplicate_subsumed_implies:
+      for fi in active_present:
+        if kb.findings[fi].implies_closure.len > 0:
+          any_implies = true
+          break
+
+    # generational stamp array & hoisted evidence-group scratch: zero inner-loop heap churn
+    var sub_stamp = if any_implies: newSeq[uint32](kb.findings.len) else: @[]
+    var sub_gen = 0'u32
+    var group_pos = initTable[string, float64]()
+
+    for h32 in cand_hyps:
+      let h_idx = int(h32)
+      template h: untyped = kb.hypotheses[h_idx]
       var s = HypothesisScore(hyp_idx: h32, explained_mask: new_bit_mask(kb.num_words))
-      var group_pos = initTable[string, float64]()
+      if kb.has_evidence_groups:
+        group_pos.clear()
+
+      if any_implies:
+        inc sub_gen
+        for fi in active_present:
+          if not h.profile_mask.has_bit(fi) or kb.findings[fi].implies_closure.len == 0:
+            continue
+          let fi_contrib = evoking_weights[h.profile_lookup[fi].evoking] * fwd.finding_cf[fi]
+          for anc in kb.findings[fi].implies_closure:
+            if h.profile_mask.has_bit(anc):
+              let anc_contrib = evoking_weights[h.profile_lookup[anc].evoking] * fwd.finding_cf[anc]
+              sub_stamp[if fi_contrib >= anc_contrib: anc else: fi] = sub_gen
 
       for fi in active_present:
-        let f = kb.findings[fi]
+        template f: untyped = kb.findings[fi]
         if h.profile_mask.has_bit(fi):
-          let contrib = evoking_weights[h.profile_lookup[fi].evoking] * fwd.finding_cf[fi]
-          if f.evidence_group.len == 0:
-            s.positive_score += contrib
-          elif f.evidence_group notin group_pos or contrib > group_pos[f.evidence_group]:
-            group_pos[f.evidence_group] = contrib
+          if not any_implies or sub_stamp[fi] != sub_gen:
+            let contrib = evoking_weights[h.profile_lookup[fi].evoking] * fwd.finding_cf[fi]
+            if f.evidence_group.len == 0:
+              s.positive_score += contrib
+            elif f.evidence_group notin group_pos or contrib > group_pos[f.evidence_group]:
+              group_pos[f.evidence_group] = contrib
           s.explained_mask.set_bit(fi)
           inc s.explained_count
         elif not f.predisposing:
-          if cfg.penalize_derived_unexplained or (not f.derived_only and fi in fwd.initial_present):
-            s.negative_score +=
-              import_unexplained_penalties[f.import_level] * cfg.unexplained_penalty_scale
-          s.unexplained_ids.add(f.id)
+          var covered_by_anc = false
+          if cfg.deduplicate_subsumed_implies and f.implies_closure.len > 0:
+            for anc in f.implies_closure:
+              if h.profile_mask.has_bit(anc):
+                covered_by_anc = true
+                break
+          if covered_by_anc:
+            s.explained_mask.set_bit(fi)
+          else:
+            if cfg.penalize_derived_unexplained or (not f.derived_only and fi in fwd.initial_present):
+              s.negative_score +=
+                import_unexplained_penalties[f.import_level] * cfg.unexplained_penalty_scale
+            s.unexplained_ids.add(f.id)
 
-      for eg in sorted_keys(group_pos):
-        s.positive_score += group_pos[eg]
-      for pe in h.profile:
-        if absent_mask.has_bit(pe.finding_idx) and not kb.findings[pe.finding_idx].predisposing:
-          s.negative_score += freq_absent_penalties[pe.frequency]
+      if kb.has_evidence_groups and group_pos.len > 0:
+        for eg in sorted_keys(group_pos):
+          s.positive_score += group_pos[eg]
+      if has_absent:
+        for pe in h.profile:
+          if absent_mask.has_bit(pe.finding_idx) and not kb.findings[pe.finding_idx].predisposing:
+            s.negative_score += freq_absent_penalties[pe.frequency]
       for cid in done:
         for link in kb.hypotheses[cid].links:
           if link.target_idx == h32:
@@ -2086,32 +2216,34 @@ proc infer_hypothesis_impl*(
       (cfg.rule_conclude_cf > 0.0 and s.rule_cf >= cfg.rule_conclude_cf)
 
   proc partition_competitors(
-    ranked: seq[HypothesisScore], pick: int
-  ): tuple[comps, compls: seq[HypothesisScore], top_id: string, eff_pos, margin: float64] =
-    let leader = ranked[pick]
-    for i, cand in ranked:
+    ranked: openArray[HypothesisScore], pick: int
+  ): tuple[comps, compls: seq[int], top_id: string, eff_pos, margin: float64] =
+    template leader: untyped = ranked[pick]
+    for i in 0 ..< ranked.len:
       if i == pick:
         continue
+      template cand: untyped = ranked[i]
       let inter = intersection_count(leader.explained_mask, cand.explained_mask)
       let denom = float64(max(1, min(leader.explained_count, cand.explained_count)))
       if cand.explained_count > 0 and float64(inter) / denom >= cfg.competitor_overlap_threshold:
-        result.comps.add(cand)
+        result.comps.add(i)
       else:
-        result.compls.add(cand)
+        result.compls.add(i)
 
-    result.top_id = if result.comps.len > 0: kb.hypotheses[result.comps[0].hyp_idx].id else: ""
+    result.top_id = if result.comps.len > 0: kb.hypotheses[ranked[result.comps[0]].hyp_idx].id else: ""
     result.eff_pos = leader.positive_score + max(0.0, leader.rule_score) + leader.causal_bonus
     result.margin =
       if result.comps.len > 0:
-        leader.total_score - result.comps[0].total_score
+        leader.total_score - ranked[result.comps[0]].total_score
       else:
         result.eff_pos
 
   proc concluded_to_json(
-    round_num: int, pick: HypothesisScore, margin: float64,
-    top_id, concluded_by: string, comps, compls: seq[HypothesisScore],
+    round_num: int, ranked: openArray[HypothesisScore], pick_idx: int, margin: float64,
+    top_id, concluded_by: string, comps, compls: openArray[int],
   ): JsonNode =
-    let h = kb.hypotheses[pick.hyp_idx]
+    template pick: untyped = ranked[pick_idx]
+    template h: untyped = kb.hypotheses[pick.hyp_idx]
     %*{
       "round": round_num, "hypothesis_id": h.id, "name": h.name, "category": h.category,
       "total_score": round(pick.total_score, score_round_digits),
@@ -2121,8 +2253,8 @@ proc infer_hypothesis_impl*(
       "margin_over_competitor": round(margin, score_round_digits),
       "top_competitor_id": top_id, "concluded_by": concluded_by,
       "explained_findings": kb.mask_to_ids(pick.explained_mask),
-      "competitor_ids": comps.mapIt(kb.hypotheses[it.hyp_idx].id),
-      "complementary_ids": compls.mapIt(kb.hypotheses[it.hyp_idx].id),
+      "competitor_ids": comps.mapIt(kb.hypotheses[ranked[it].hyp_idx].id),
+      "complementary_ids": compls.mapIt(kb.hypotheses[ranked[it].hyp_idx].id),
       "suggestions": h.suggestions,
     }
 
@@ -2135,17 +2267,18 @@ proc infer_hypothesis_impl*(
     if unexp_mask.is_empty():
       let remaining = score_all(unexp_mask, concluded)
       var pick_idx = -1
-      for i, cand in remaining:
-        if is_rule_concludable(cand):
+      for i in 0 ..< remaining.len:
+        if is_rule_concludable(remaining[i]):
           pick_idx = i
           break
       if pick_idx < 0:
         last_ranked = @[]
         last_comps = @[]
         break
-      let pick = remaining[pick_idx]
-      concluded.incl(pick.hyp_idx)
-      concluded_arr.add(concluded_to_json(round_num, pick, pick.total_score, "", "rule", @[], @[]))
+      concluded.incl(remaining[pick_idx].hyp_idx)
+      concluded_arr.add(concluded_to_json(
+        round_num, remaining, pick_idx, remaining[pick_idx].total_score, "", "rule", @[], @[],
+      ))
       continue
 
     let ranked = score_all(unexp_mask, concluded)
@@ -2153,18 +2286,20 @@ proc infer_hypothesis_impl*(
     if ranked.len == 0:
       break
 
+    var leader_idx = 0
     var part = partition_competitors(ranked, 0)
-    var leader = ranked[0]
-    last_comps = part.comps
-      .filterIt(it.total_score >= leader.total_score - cfg.competitor_score_window)
-      .mapIt(it.hyp_idx)
+    last_comps.setLen(0)
+    let comp_floor = ranked[0].total_score - cfg.competitor_score_window
+    for ci in part.comps:
+      if ranked[ci].total_score >= comp_floor:
+        last_comps.add(ranked[ci].hyp_idx)
 
-    let needs_rule = cfg.require_rule_to_conclude or kb.hypotheses[leader.hyp_idx].require_rule
+    let needs_rule = cfg.require_rule_to_conclude or kb.hypotheses[ranked[0].hyp_idx].require_rule
     let margin_ok =
       (part.comps.len > 0 and part.margin >= cfg.conclude_margin) or
       (part.comps.len == 0 and part.eff_pos >= cfg.conclude_margin)
     var by_score = (not needs_rule) and part.eff_pos >= cfg.min_positive_score and margin_ok
-    var by_rule = is_rule_concludable(leader)
+    var by_rule = is_rule_concludable(ranked[0])
 
     if not (by_score or by_rule):
       var alt_idx = -1
@@ -2174,13 +2309,13 @@ proc infer_hypothesis_impl*(
           break
       if alt_idx < 0:
         break
-      leader = ranked[alt_idx]
+      leader_idx = alt_idx
       part = partition_competitors(ranked, alt_idx)
       by_score = false
       by_rule = true
 
-    concluded.incl(leader.hyp_idx)
-    unexp_mask.subtract_in_place(leader.explained_mask)
+    concluded.incl(ranked[leader_idx].hyp_idx)
+    unexp_mask.subtract_in_place(ranked[leader_idx].explained_mask)
     let concluded_by =
       if by_score and by_rule:
         "score_and_rule"
@@ -2189,14 +2324,18 @@ proc infer_hypothesis_impl*(
       else:
         "score"
     concluded_arr.add(concluded_to_json(
-      round_num, leader, part.margin, part.top_id, concluded_by, part.comps, part.compls
+      round_num, ranked, leader_idx, part.margin, part.top_id, concluded_by, part.comps, part.compls
     ))
 
   let remaining_unexplained = kb.mask_to_ids(unexp_mask)
   var active_arr = newJArray()
   var diag_arr = newJArray()
-  for idx, s in last_ranked:
-    let h = kb.hypotheses[s.hyp_idx]
+  let active_limit =
+    if cfg.max_active_hypotheses > 0: min(last_ranked.len, cfg.max_active_hypotheses)
+    else: last_ranked.len
+  for idx in 0 ..< active_limit:
+    template s: untyped = last_ranked[idx]
+    template h: untyped = kb.hypotheses[s.hyp_idx]
     active_arr.add(%*{
       "hypothesis_id": h.id, "name": h.name, "category": h.category, "critical": h.critical,
       "total_score": round(s.total_score, score_round_digits),
@@ -2240,12 +2379,13 @@ proc infer_hypothesis_impl*(
     all_meas[k] = v
 
   var hyp_falsified = newSeq[bool](kb.hypotheses.len)
-  for h_idx, h in kb.hypotheses:
-    if not (cfg.require_rule_to_conclude or h.require_rule):
+  for h_idx in 0 ..< kb.hypotheses.len:
+    if not (cfg.require_rule_to_conclude or kb.hypotheses[h_idx].require_rule):
       continue
     var has_pos_rule, any_viable = false
-    for r in kb.rules:
-      if r.target_hyp_idx == int32(h_idx) and r.cf > cf_cutoff:
+    for r_idx in kb.hyp_to_rules[h_idx]:
+      template r: untyped = kb.rules[r_idx]
+      if r.cf > cf_cutoff:
         has_pos_rule = true
         if is_rule_viable(r, fwd.finding_cf, all_meas):
           any_viable = true
@@ -2266,25 +2406,26 @@ proc infer_hypothesis_impl*(
         if link.target_idx notin comorb_kind:
           comorb_kind[link.target_idx] = link.kind
 
-  var question_mode = "DONE"
+  var question_mode = qm_done
   var next_q_arr = newJArray()
-  let live_ranked = last_ranked.filterIt(not hyp_falsified[it.hyp_idx])
+  var live_ranked_idxs: seq[int] = @[]
+  for i in 0 ..< last_ranked.len:
+    if not hyp_falsified[last_ranked[i].hyp_idx]:
+      live_ranked_idxs.add(i)
   var q_targets: seq[int32] = @[]
 
-  if live_ranked.len > 0 and remaining_unexplained.len > 0:
+  if live_ranked_idxs.len > 0 and remaining_unexplained.len > 0:
     let live_comps = last_comps.filterIt(not hyp_falsified[it])
-    if live_comps.len == 0:
-      question_mode = "PURSUE"
-    elif live_comps.len >= rule_out_min_competitors:
-      question_mode = "RULE_OUT"
-    else:
-      question_mode = "DISCRIMINATE"
-    q_targets.add(live_ranked[0].hyp_idx)
+    question_mode =
+      if live_comps.len == 0: qm_pursue
+      elif live_comps.len >= rule_out_min_competitors: qm_rule_out
+      else: qm_discriminate
+    q_targets.add(last_ranked[live_ranked_idxs[0]].hyp_idx)
     for ci in live_comps:
       if q_targets.len < max_question_targets:
         q_targets.append_unique(ci)
   elif linked_comorbs.len > 0:
-    question_mode = "PURSUE"
+    question_mode = qm_pursue
     for tid in linked_comorbs:
       if q_targets.len < max_question_targets:
         q_targets.append_unique(tid)
@@ -2294,9 +2435,9 @@ proc infer_hypothesis_impl*(
     var bonus_hyps = initTable[int32, seq[string]]()
     for hi in q_targets:
       let hid = kb.hypotheses[hi].id
-      for rule in kb.rules:
-        if rule.target_hyp_idx != hi or rule.cf <= cf_cutoff or
-            not is_rule_viable(rule, fwd.finding_cf, all_meas):
+      for r_idx in kb.hyp_to_rules[hi]:
+        template rule: untyped = kb.rules[r_idx]
+        if rule.cf <= cf_cutoff or not is_rule_viable(rule, fwd.finding_cf, all_meas):
           continue
 
         template add_rule_bonus(cond: RuleCond, weight: float64) =
@@ -2314,8 +2455,22 @@ proc infer_hypothesis_impl*(
           for c in rule.any_conditions:
             add_rule_bonus(c, rule_any_cond_bonus)
 
+    var cand_finding_seen = newSeq[bool](kb.findings.len)
+    var cand_finding_idxs: seq[int32] = @[]
+    for hi in q_targets:
+      for pe in kb.hypotheses[hi].profile:
+        if not cand_finding_seen[pe.finding_idx]:
+          cand_finding_seen[pe.finding_idx] = true
+          cand_finding_idxs.add(pe.finding_idx)
+    for fi in rule_bonus.keys:
+      if not cand_finding_seen[fi]:
+        cand_finding_seen[fi] = true
+        cand_finding_idxs.add(fi)
+
     var cands: seq[tuple[score: float64, cost: int, fid, name: string, target_hyps: seq[string]]] = @[]
-    for fi, f in kb.findings:
+    for fi32 in cand_finding_idxs:
+      let fi = int(fi32)
+      template f: untyped = kb.findings[fi]
       if f.derived_only or f.cost > max_cost or abs(fwd.finding_cf[fi]) > cf_cutoff:
         continue
       if not f.requires.allIt(fwd.finding_cf[it] > cf_cutoff):
@@ -2324,15 +2479,15 @@ proc infer_hypothesis_impl*(
       var evoking_sum, freq_sum = 0.0
       var target_names: seq[string] = @[]
       for hi in q_targets:
-        if kb.hypotheses[hi].profile_mask.has_bit(int32(fi)):
-          let pe = kb.hypotheses[hi].profile_lookup[int32(fi)]
+        if kb.hypotheses[hi].profile_mask.has_bit(fi32):
+          let pe = kb.hypotheses[hi].profile_lookup[fi32]
           evoking_sum += evoking_weights[pe.evoking]
           freq_sum += abs(freq_absent_penalties[pe.frequency])
           target_names.append_unique(kb.hypotheses[hi].id)
 
-      let bonus = rule_bonus.getOrDefault(int32(fi), 0.0)
+      let bonus = rule_bonus.getOrDefault(fi32, 0.0)
       if bonus > 0.0:
-        for hid in bonus_hyps.getOrDefault(int32(fi), @[]):
+        for hid in bonus_hyps.getOrDefault(fi32, @[]):
           target_names.append_unique(hid)
       if target_names.len == 0:
         continue
@@ -2343,17 +2498,15 @@ proc infer_hypothesis_impl*(
         else:
           discriminate_shared_scale
       let profile_util =
-        if question_mode == "PURSUE":
-          evoking_sum
-        elif question_mode == "RULE_OUT":
-          freq_sum
-        else:
-          (evoking_sum + freq_sum) * split_scale
+        case question_mode
+        of qm_pursue: evoking_sum
+        of qm_rule_out: (freq_sum + cfg.rule_out_evoking_weight * evoking_sum) * split_scale
+        of qm_discriminate, qm_done: (evoking_sum + freq_sum) * split_scale
       let utility = (profile_util + bonus) / (1.0 + cost_penalty_slope * float64(f.cost - 1))
       cands.add((utility, f.cost, f.id, f.name, target_names))
 
     if cands.len == 0 and remaining_unexplained.len == 0:
-      question_mode = "DONE"
+      question_mode = qm_done
     cands.sort(proc(a, b: auto): int =
       result = cmp((b.score, a.cost, a.fid), (a.score, b.cost, b.fid)))
     for i in 0 ..< min(max(0, top_k_questions), cands.len):
@@ -2366,7 +2519,7 @@ proc infer_hypothesis_impl*(
   var fired_arr = newJArray()
   var alerts_arr = newJArray()
   for fr in fwd.fired_rules:
-    let r = kb.rules[fr.rule_idx]
+    template r: untyped = kb.rules[fr.rule_idx]
     var node = %*{
       "rule_id": r.id, "name": r.name,
       "premise_cf": round(fr.premise_cf, cf_round_digits),
@@ -2413,9 +2566,13 @@ proc infer_hypothesis_impl*(
     elif name in kb.finding_index:
       let fi = kb.finding_index[name]
       if abs(fwd.finding_cf[fi]) <= cf_cutoff:
-        for r in kb.rules:
+        for r_idx in 0 ..< kb.rules.len:
+          template r: untyped = kb.rules[r_idx]
           if r.derive_finding_idx == fi:
-            for c in r.conditions & r.any_conditions:
+            for c in r.conditions:
+              if is_meas_or_derived(c):
+                collect_meas_deps_rec(c.finding_id, out_meas, seen)
+            for c in r.any_conditions:
               if is_meas_or_derived(c):
                 collect_meas_deps_rec(c.finding_id, out_meas, seen)
     else:
@@ -2428,24 +2585,29 @@ proc infer_hypothesis_impl*(
 
   var comorb_arr = newJArray()
   for tid in linked_comorbs:
-    let h = kb.hypotheses[tid]
+    template h: untyped = kb.hypotheses[tid]
     var missing_inputs = initHashSet[string]()
     for pe in h.profile:
       if abs(fwd.finding_cf[pe.finding_idx]) <= cf_cutoff:
-        let f = kb.findings[pe.finding_idx]
+        template f: untyped = kb.findings[pe.finding_idx]
         if f.derived_only:
           collect_meas_deps(f.id, missing_inputs)
         else:
           missing_inputs.incl(f.id)
-    for r in kb.rules:
-      if r.target_hyp_idx != tid or r.cf <= cf_cutoff:
+    for r_idx in kb.hyp_to_rules[tid]:
+      template r: untyped = kb.rules[r_idx]
+      if r.cf <= cf_cutoff:
         continue
-      for c in r.conditions & r.any_conditions:
+      template collect_cond_input(c: RuleCond) =
         if is_meas_or_derived(c):
           collect_meas_deps(c.finding_id, missing_inputs)
         elif c.op in {co_present, co_absent} and c.finding_idx >= 0 and
             abs(fwd.finding_cf[c.finding_idx]) <= cf_cutoff:
           missing_inputs.incl(c.finding_id)
+      for c in r.conditions:
+        collect_cond_input(c)
+      for c in r.any_conditions:
+        collect_cond_input(c)
     comorb_arr.add(%*{
       "hypothesis_id": h.id, "name": h.name, "triggered_by": comorb_triggers[tid],
       "kind": comorb_kind[tid], "bonus": round(comorb_bonus[tid], score_round_digits),
@@ -2454,16 +2616,18 @@ proc infer_hypothesis_impl*(
 
   var rec_meas_arr = newJArray()
   var meas_targets: seq[int32] = @[]
-  if live_ranked.len > 0 and remaining_unexplained.len > 0:
-    meas_targets.add(live_ranked[0].hyp_idx)
+  if live_ranked_idxs.len > 0 and remaining_unexplained.len > 0:
+    let top_idx = live_ranked_idxs[0]
+    meas_targets.add(last_ranked[top_idx].hyp_idx)
     for ci in last_comps:
       if not hyp_falsified[ci] and meas_targets.len < max_question_targets:
         meas_targets.append_unique(ci)
-    for s in live_ranked:
+    let top_score_floor = last_ranked[top_idx].total_score - cfg.competitor_score_window
+    for li in live_ranked_idxs:
       if meas_targets.len >= max_meas_targets:
         break
-      if kb.hypotheses[s.hyp_idx].critical and
-          s.total_score >= live_ranked[0].total_score - cfg.competitor_score_window:
+      template s: untyped = last_ranked[li]
+      if kb.hypotheses[s.hyp_idx].critical and s.total_score >= top_score_floor:
         meas_targets.append_unique(s.hyp_idx)
   for tid in linked_comorbs:
     if meas_targets.len < max_meas_targets:
@@ -2473,7 +2637,7 @@ proc infer_hypothesis_impl*(
     var meas_score = initTable[string, float64]()
     var meas_hyps, meas_derived = initTable[string, HashSet[string]]()
     for hi in meas_targets:
-      let h = kb.hypotheses[hi]
+      template h: untyped = kb.hypotheses[hi]
       var hyp_meas = initTable[string, float64]()
       template record_deps(ref_id: string, weight: float64) =
         var deps = initHashSet[string]()
@@ -2487,10 +2651,12 @@ proc infer_hypothesis_impl*(
             abs(fwd.finding_cf[pe.finding_idx]) <= cf_cutoff and
             kb.findings[pe.finding_idx].derived_only:
           record_deps(kb.findings[pe.finding_idx].id, evoking_weights[pe.evoking])
-      for r in kb.rules:
-        if r.target_hyp_idx != hi:
-          continue
-        for c in r.conditions & r.any_conditions:
+      for r_idx in kb.hyp_to_rules[hi]:
+        template r: untyped = kb.rules[r_idx]
+        for c in r.conditions:
+          if is_meas_or_derived(c):
+            record_deps(c.finding_id, meas_rule_weight * abs(r.cf))
+        for c in r.any_conditions:
           if is_meas_or_derived(c):
             record_deps(c.finding_id, meas_rule_weight * abs(r.cf))
       for mid, weight in hyp_meas.pairs:
@@ -2513,7 +2679,7 @@ proc infer_hypothesis_impl*(
   %*{
     "concluded_hypotheses": concluded_arr, "active_hypotheses": active_arr,
     "conclusion_diagnostics": diag_arr, "comorbidity_screening": comorb_arr,
-    "questioning_mode": question_mode, "next_questions": next_q_arr,
+    "questioning_mode": $question_mode, "next_questions": next_q_arr,
     "recommended_measurements": rec_meas_arr, "derived_findings": derived_arr,
     "computed_metrics": float_tbl_to_json(fwd.computed_values, cf_round_digits),
     "fired_rules": fired_arr, "max_hop": fwd.max_hop, "alerts": alerts_arr,
@@ -2596,12 +2762,11 @@ proc backward_chain_goal(
     goal_kind = "hypothesis"
     let hi = kb.hyp_index[goal_id]
     var expanded = initHashSet[string]()
-    for r in kb.rules:
-      if r.target_hyp_idx == hi:
-        expand_rule(r, expanded)
+    for r_idx in kb.hyp_to_rules[hi]:
+      expand_rule(kb.rules[r_idx], expanded)
     for pe in kb.hypotheses[hi].profile:
       if pe.evoking >= min_backward_evoking and abs(finding_cf[pe.finding_idx]) <= cf_cutoff:
-        let f = kb.findings[pe.finding_idx]
+        template f: untyped = kb.findings[pe.finding_idx]
         if f.id notin expanded:
           if f.derived_only:
             expand_sub(f.id)
@@ -2613,10 +2778,10 @@ proc backward_chain_goal(
     if abs(finding_cf[fi]) <= cf_cutoff:
       var found_rule = false
       var expanded = initHashSet[string]()
-      for r in kb.rules:
-        if r.derive_finding_idx == fi:
+      for r_idx in 0 ..< kb.rules.len:
+        if kb.rules[r_idx].derive_finding_idx == fi:
           found_rule = true
-          expand_rule(r, expanded)
+          expand_rule(kb.rules[r_idx], expanded)
       if not found_rule and not kb.findings[fi].derived_only:
         missing.incl(goal_id)
   else:
@@ -2989,7 +3154,7 @@ proc propagate_reactive(sess: ReactiveSession, initial_dirty: HashSet[int]) =
 
     for ri in batch:
       inc sess.last_evaluated_rules
-      let r = sess.rules[ri]
+      template r: untyped = sess.rules[ri]
       let was_active = ri in sess.active_rules
       let is_active = (not sess.is_rule_superseded(ri)) and sess.eval_reactive_conditions(r)
 
@@ -3055,7 +3220,7 @@ proc reactive_state_json_impl*(sess: ReactiveSession): JsonNode =
   var active_prov = newJObject()
 
   for ri in ordered:
-    let r = sess.rules[ri]
+    template r: untyped = sess.rules[ri]
     active_ids.add(r.id)
     for al in r.alerts:
       alert_set.incl(al)

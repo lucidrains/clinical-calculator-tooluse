@@ -350,10 +350,6 @@ def parse_openfda_ndc_json(
         }))
         if not resolved_ings:
             continue
-        if known_set:
-            resolved_ings = tuple(ing for ing in resolved_ings if ing in known_set)
-            if not resolved_ings:
-                continue
 
         is_nda = mc in ('NDA', 'BLA', 'NDA AUTHORIZED GENERIC')
         weight = 12 if is_nda else (4 if pt == 'HUMAN PRESCRIPTION DRUG' else 1)
@@ -366,7 +362,7 @@ def parse_openfda_ndc_json(
                 or brand_slug.isdigit() or brand_slug.count('_') > 2
                 or brand_slug in _NDC_PK_BOOSTER_SKIP
                 or brand_slug in known_set or brand_slug in salt_map
-                or brand_slug.startswith(_NDC_STORE_BRAND_PREFIXES)
+                or f'{brand_slug}_'.startswith(_NDC_STORE_BRAND_PREFIXES)
             ):
                 continue
             if pt == 'HUMAN OTC DRUG' and not is_nda and '_' in brand_slug:
@@ -379,8 +375,10 @@ def parse_openfda_ndc_json(
         votes = exact_votes[brand_slug] if brand_slug in exact_votes else base_votes[brand_slug]
         top_ings, top_w = votes.most_common(1)[0]
         total_w = sum(votes.values())
-        if total_w > 0 and (top_w / total_w) >= min_consensus:
-            brands[brand_slug] = list(top_ings)
+        if total_w > 0 and (top_w / total_w) >= min_consensus and brand_slug not in top_ings:
+            kept_ings = [ing for ing in top_ings if ing in known_set] if known_set else list(top_ings)
+            if kept_ings:
+                brands[brand_slug] = kept_ings
 
     if include_supplemental:
         for brand_slug, raw_list in SUPPLEMENTAL_BRAND_TO_INGREDIENTS.items():
@@ -801,7 +799,7 @@ def compile_onsides_ades_kb(
         for rule_id, cond_specs, any_cond_specs, asserts, citation, quote in ONSIDES_LAB_GATE_DEFS:
             if (
                 rule_id != 'ONSIDES_LAB_POTASSIUM_IN_RANGE'
-                and not any(a.startswith('ade_syndrome:') and a[13:] in used_syndromes for a in asserts)
+                and not any(a.startswith('ade_syndrome:') and a.removeprefix('ade_syndrome:') in used_syndromes for a in asserts)
             ):
                 continue
             if rule_id == 'ONSIDES_LAB_POTASSIUM_IN_RANGE' and not ({'hypokalemia', 'hyperkalemia'} & used_syndromes):
@@ -1444,7 +1442,7 @@ def compose_with_ades(
             lab_prefix = 'ONSIDES_LAB_' if include_lab_gates else None,
         )
 
-    avail_syns = {r['id'][13:] for r in rules if r['id'].startswith('ONSIDES_SYND_')}
+    avail_syns = {r['id'].removeprefix('ONSIDES_SYND_') for r in rules if r['id'].startswith('ONSIDES_SYND_')}
     bridges: list[dict[str, Any]] = []
 
     hyp_kb = bundle.get('hypotheses')
@@ -1531,7 +1529,7 @@ def compose_with_pharmacogenomics(
             secondary_rule_prefix = 'CPIC_PGX_',
         )
 
-    avail_drugs = {r['id'][10:] for r in rules if r['id'].startswith('CPIC_DRUG_')}
+    avail_drugs = {r['id'].removeprefix('CPIC_DRUG_') for r in rules if r['id'].startswith('CPIC_DRUG_')}
     bridges: list[dict[str, Any]] = []
     if auto_bridge_regimens:
         bridges.extend(_auto_regimen_bridges(
@@ -1681,7 +1679,7 @@ def check_pharmacogenomics(
     for rid in active_rules:
         if rid.startswith(('CPIC_AVOID_', 'CPIC_DOSE_')):
             # Match by drug and gene_tag from provenance/id
-            body = rid[11:] if rid.startswith('CPIC_AVOID_') else rid[10:]
+            body = rid.removeprefix('CPIC_AVOID_') if rid.startswith('CPIC_AVOID_') else rid.removeprefix('CPIC_DOSE_')
             drug_part = body.split('__', 1)[0]
             kind = 'pgx_avoid' if rid.startswith('CPIC_AVOID_') else 'pgx_dose_adjust'
             alert_to_rule.setdefault(f'{kind}:{drug_part}', rid)
@@ -2511,11 +2509,11 @@ def _filter_organ_dosing_rules(
         if rid.startswith(gate_prefixes):
             out.append(rule)
         elif rid.startswith('ORGAN_DRUG_'):
-            if rid[11:] in wanted_drugs:
+            if rid.removeprefix('ORGAN_DRUG_') in wanted_drugs:
                 out.append(rule)
         elif rid.startswith(('ORGAN_RENAL_', 'ORGAN_HEPATIC_', 'DILIRANK_')):
             if any(
-                c.get('key', '').startswith('organ_drug:') and c['key'][11:] in wanted_drugs
+                c.get('key', '').startswith('organ_drug:') and c['key'].removeprefix('organ_drug:') in wanted_drugs
                 for c in rule.get('conditions', ())
             ):
                 out.append(rule)
@@ -2554,7 +2552,7 @@ def compose_with_organ_dosing(
         wanted = set(expand_drug_inputs(drug_filter, brand_map))
         rules = _filter_organ_dosing_rules(rules, wanted)
 
-    avail_drugs = {r['id'][11:] for r in rules if r['id'].startswith('ORGAN_DRUG_')}
+    avail_drugs = {r['id'].removeprefix('ORGAN_DRUG_') for r in rules if r['id'].startswith('ORGAN_DRUG_')}
     bridges: list[dict[str, Any]] = []
 
     if auto_bridge_regimens:

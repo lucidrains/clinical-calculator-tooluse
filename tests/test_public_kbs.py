@@ -2,6 +2,7 @@ import copy
 import gzip
 import io
 import json
+import time
 import zipfile
 
 import pytest
@@ -11,46 +12,70 @@ from clinical_calculator_tooluse import (
     CLINICAL_LABEL_ATTRS,
     CLINICAL_TOOL_REGISTRY,
     DEFAULT_ADES_KB_PATH,
+    DEFAULT_AMR_KB_PATH,
     DEFAULT_CONTRAINDICATIONS_KB_PATH,
     DEFAULT_ORGAN_DOSING_KB_PATH,
     DEFAULT_PGX_KB_PATH,
+    DEFAULT_PK_DDI_KB_PATH,
+    DEFAULT_RARE_DX_KB_PATH,
     ChildPughClass,
     CKDStage,
     ClinicalSimulator,
     ExpertEngine,
     RenalFunctionTier,
     attach_ades,
+    attach_amr,
     attach_clinical_safety,
     attach_organ_dosing,
     attach_pharmacogenomics,
+    attach_pk_ddi,
     audit_expert_kb,
     build_ades_engine,
+    build_amr_engine,
     build_contraindications_engine,
     build_organ_dosing_engine,
     build_pe_obese_ckd_hit_bundle,
     build_pharmacogenomics_engine,
+    build_pk_ddi_engine,
+    build_rare_dx_engine,
+    check_antimicrobial_resistance,
     check_contraindications,
     check_drug_induced_ades,
     check_organ_dosing,
     check_pharmacogenomics,
+    check_pk_ddi,
     child_pugh,
     ckd_epi_egfr,
     cockcroft_gault,
+    compile_amr_kb,
     compile_brand_bridge_rules,
     compile_cpic_pgx_kb,
     compile_onsides_ades_kb,
     compile_organ_dosing_kb,
+    compile_pk_ddi_kb,
+    compile_rare_dx_kb,
     compose_with_clinical_safety,
+    compose_with_pharmacogenomics,
+    compose_with_pk_ddi,
     derive_patient_profile_metrics,
+    diagnose_rare_disease,
     get_engine,
     load_ades_kb,
+    load_amr_kb,
     load_contraindications_kb,
     load_organ_dosing_kb,
     load_pharmacogenomics_kb,
+    load_pk_ddi_kb,
+    load_rare_dx_kb,
     parse_cpic_sql_dump,
+    parse_fda_cyp_html,
     parse_fda_dilirank_xlsx,
+    parse_hpo_json,
+    parse_loinc2hpo_tsv,
+    parse_ncbi_amr_tsv,
     parse_onsides_zip,
     parse_openfda_ndc_json,
+    parse_orphadata_product4_xml,
     run_sim_policy,
     screen_clinical_medications,
 )
@@ -247,12 +272,18 @@ def test_synthetic_openfda_onsides_cpic_parsers_and_compilers(tmp_path):
     ]
 
 def test_bundled_public_kbs_audit_and_scale():
-    for path in (DEFAULT_CONTRAINDICATIONS_KB_PATH, DEFAULT_ADES_KB_PATH, DEFAULT_PGX_KB_PATH):
+    for path in (
+        DEFAULT_CONTRAINDICATIONS_KB_PATH, DEFAULT_ADES_KB_PATH, DEFAULT_PGX_KB_PATH,
+        DEFAULT_ORGAN_DOSING_KB_PATH, DEFAULT_PK_DDI_KB_PATH, DEFAULT_AMR_KB_PATH, DEFAULT_RARE_DX_KB_PATH,
+    ):
         assert path.exists()
 
     ci_kb = load_contraindications_kb()
     ade_kb = load_ades_kb()
     pgx_kb = load_pharmacogenomics_kb()
+    pk_kb = load_pk_ddi_kb()
+    amr_kb = load_amr_kb()
+    rdx_kb = load_rare_dx_kb()
 
     assert ci_kb['provenance']['stats']['openfda_brand_mappings'] >= 2000
     assert ade_kb['provenance']['stats']['drugs'] >= 400
@@ -260,6 +291,11 @@ def test_bundled_public_kbs_audit_and_scale():
     assert ade_kb['provenance']['stats']['wp_rules'] >= 500
     assert pgx_kb['provenance']['stats']['drugs'] >= 50
     assert pgx_kb['provenance']['stats']['genes'] >= 15
+    assert pk_kb['provenance']['stats']['total_rules'] >= 7000
+    assert amr_kb['provenance']['stats']['ncbi_gene_families'] >= 1500
+    assert rdx_kb['provenance']['stats']['disorders'] >= 4000
+    assert rdx_kb['provenance']['stats']['findings'] >= 8000
+    assert rdx_kb['provenance']['stats']['loinc2hpo_mappings'] >= 2000
 
     # Zero CPIC false-positive 'no reason/need to avoid' rules
     for rule in pgx_kb['reactive']['rules']:
@@ -267,11 +303,16 @@ def test_bundled_public_kbs_audit_and_scale():
         assert 'no reason to avoid' not in low_q
         assert 'no need to avoid' not in low_q
 
-    for eng in (
-        build_contraindications_engine(), build_ades_engine(),
-        build_pharmacogenomics_engine(), build_organ_dosing_engine(),
+    for eng, check_cal in (
+        (build_contraindications_engine(), True),
+        (build_ades_engine(), True),
+        (build_pharmacogenomics_engine(), True),
+        (build_organ_dosing_engine(), True),
+        (build_pk_ddi_engine(), True),
+        (build_amr_engine(), True),
+        (build_rare_dx_engine(), False),
     ):
-        aud = audit_expert_kb(eng, require_provenance = True)
+        aud = audit_expert_kb(eng, check_calibration = check_cal, require_provenance = True)
         assert aud.ok and len(aud.errors) == 0 and len(aud.warnings) == 0
         assert aud.stats['provenance']['citation_pct'] == 100.0
         assert aud.stats['provenance']['quote_pct'] == 100.0
@@ -279,6 +320,9 @@ def test_bundled_public_kbs_audit_and_scale():
     assert get_engine('ades').metadata['version'] == ade_kb['version']
     assert get_engine('pharmacogenomics').metadata['version'] == pgx_kb['version']
     assert get_engine('organ_dosing').metadata['version'] == load_organ_dosing_kb()['version']
+    assert get_engine('pk_ddi').metadata['version'] == pk_kb['version']
+    assert get_engine('amr').metadata['version'] == amr_kb['version']
+    assert get_engine('rare_dx').metadata['version'] == rdx_kb['version']
 
 def test_openfda_brand_combo_resolution_and_falsification():
     ci_eng = build_contraindications_engine()
@@ -833,3 +877,544 @@ def test_bundled_organ_dosing_boundaries_discordance_and_backtracking():
     assert scr['contraindicated'] is True
     assert 'hepatic_avoid:rivaroxaban:child_pugh_b_c:avoid' in scr['organ_dosing']['alerts']
     assert 'hepatic_dose_adjust:ondansetron:child_pugh_c:max_dose_cap' in scr['organ_dosing']['alerts']
+
+
+# extended public KBs: FDA PK/PD + EUCAST/NCBI AMR + Orphadata/HPO/LOINC2HPO Rare Dx
+
+SYNTHETIC_FDA_CYP_HTML = """
+<html><body>
+<p>Content current as of: 12/01/2026</p>
+<table>
+  <tr>
+    <th>Drug or Other Substance</th><th>CYP Strg INH</th><th>CYP Mod INH</th><th>CYP WK INH</th>
+    <th>CYP Strg IND</th><th>CYP Mod IND</th><th>CYP WK IND</th>
+    <th>CYP SENS SUB</th><th>CYP Mod SENS SUB</th><th>TRNSP INH</th><th>TRNSP SUB</th>
+  </tr>
+  <tr><td>clarithromycin 1</td><td>3A strong inhibitor</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>P-gp inhibitor</td><td></td></tr>
+  <tr><td>simvastatin</td><td></td><td></td><td></td><td></td><td></td><td></td><td>3A sensitive substrate</td><td></td><td></td><td>OATP1B1 substrate</td></tr>
+  <tr><td>rifampin</td><td></td><td></td><td></td><td>3A strong inducer</td><td>2C19 moderate inducer</td><td></td><td></td><td></td><td>OATP1B1; OATP1B3 inhibitor</td><td></td></tr>
+  <tr><td>digoxin</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>P-gp substrate</td></tr>
+  <tr><td>fluoxetine</td><td>2D6 strong inhibitor</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+</table>
+</body></html>
+"""
+
+SYNTHETIC_NCBI_AMR_TSV = (
+    'node_id\tparent_node_id\tsymbol\tnum_prots\thmm_acc\tprot_acc\tscope\ttype\tsubtype\tclass\tsubclass\tname\tsynonyms\tdisplay_parent\tallele\tdb_version\n'
+    'blaNDM\tbla-B1\tblaNDM\t50\t\t\tcore\tAMR\tAMR\tBETA-LACTAM\tCARBAPENEM\tsubclass B1 metallo-beta-lactamase NDM\t\t0\t0\t2026-10-29.1\n'
+    'blaKPC\tbla-A\tblaKPC\t80\t\t\tcore\tAMR\tAMR\tBETA-LACTAM\tCARBAPENEM\tcarbapenem-hydrolyzing class A beta-lactamase KPC\t\t0\t0\t2026-10-29.1\n'
+    'blaCTX-M\tbla-A\tblaCTX-M\t120\t\t\tcore\tAMR\tAMR\tBETA-LACTAM\tCEPHALOSPORIN\textended-spectrum class A beta-lactamase CTX-M\t\t0\t0\t2026-10-29.1\n'
+    'mecA\tmec\tmecA\t30\t\t\tcore\tAMR\tAMR\tBETA-LACTAM\tMETHICILLIN\tPBP2a family beta-lactam-resistant peptidoglycan transpeptidase MecA\t\t0\t0\t2026-10-29.1\n'
+    'vanA\tvan\tvanA\t25\t\t\tcore\tAMR\tAMR\tGLYCOPEPTIDE\tVANCOMYCIN\tD-alanine--(R)-lactate ligase VanA\t\t0\t0\t2026-10-29.1\n'
+)
+
+SYNTHETIC_ORPHADATA_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<NJDBOR version="2026-12">
+  <DisorderList count="2">
+    <Disorder id=":905">
+      <OrphaCode>905</OrphaCode>
+      <Name lang="en">Wilson disease</Name>
+      <DisorderType><Name lang="en">Disease</Name></DisorderType>
+      <HpoDisorderAssociationList count="4">
+        <HpoDisorderAssociation>
+          <Hpo><HpoId>HP:0000592</HpoId><HpoTerm>Kayser-Fleischer ring</HpoTerm></Hpo>
+          <HpoFrequency><Name lang="en">Very frequent (99-80%)</Name></HpoFrequency>
+          <HpoCriteriaList><HpoCriteria><Name lang="en">Pathognomonic sign</Name></HpoCriteria></HpoCriteriaList>
+        </HpoDisorderAssociation>
+        <HpoDisorderAssociation>
+          <Hpo><HpoId>HP:0010837</HpoId><HpoTerm>Decreased circulating ceruloplasmin concentration</HpoTerm></Hpo>
+          <HpoFrequency><Name lang="en">Always present (100%)</Name></HpoFrequency>
+          <HpoCriteriaList/>
+        </HpoDisorderAssociation>
+        <HpoDisorderAssociation>
+          <Hpo><HpoId>HP:0001332</HpoId><HpoTerm>Dystonia</HpoTerm></Hpo>
+          <HpoFrequency><Name lang="en">Frequent (79-30%)</Name></HpoFrequency>
+          <HpoCriteriaList/>
+        </HpoDisorderAssociation>
+        <HpoDisorderAssociation>
+          <Hpo><HpoId>HP:0001083</HpoId><HpoTerm>Ectopia lentis</HpoTerm></Hpo>
+          <HpoFrequency><Name lang="en">Excluded (0%)</Name></HpoFrequency>
+          <HpoCriteriaList/>
+        </HpoDisorderAssociation>
+      </HpoDisorderAssociationList>
+    </Disorder>
+    <Disorder id=":558">
+      <OrphaCode>558</OrphaCode>
+      <Name lang="en">Marfan syndrome</Name>
+      <DisorderType><Name lang="en">Disease</Name></DisorderType>
+      <HpoDisorderAssociationList count="3">
+        <HpoDisorderAssociation>
+          <Hpo><HpoId>HP:0001083</HpoId><HpoTerm>Ectopia lentis</HpoTerm></Hpo>
+          <HpoFrequency><Name lang="en">Very frequent (99-80%)</Name></HpoFrequency>
+          <HpoCriteriaList><HpoCriteria><Name lang="en">Diagnostic criterion</Name></HpoCriteria></HpoCriteriaList>
+        </HpoDisorderAssociation>
+        <HpoDisorderAssociation>
+          <Hpo><HpoId>HP:0001166</HpoId><HpoTerm>Arachnodactyly</HpoTerm></Hpo>
+          <HpoFrequency><Name lang="en">Very frequent (99-80%)</Name></HpoFrequency>
+          <HpoCriteriaList/>
+        </HpoDisorderAssociation>
+        <HpoDisorderAssociation>
+          <Hpo><HpoId>HP:0002616</HpoId><HpoTerm>Aortic root aneurysm</HpoTerm></Hpo>
+          <HpoFrequency><Name lang="en">Always present (100%)</Name></HpoFrequency>
+          <HpoCriteriaList/>
+        </HpoDisorderAssociation>
+      </HpoDisorderAssociationList>
+    </Disorder>
+  </DisorderList>
+</NJDBOR>
+"""
+
+SYNTHETIC_HPO_JSON = dict(
+    graphs = [dict(
+        meta = dict(version = 'http://purl.obolibrary.org/obo/hp/releases/2026-12-09/hp.json'),
+        nodes = [
+            dict(id = 'http://purl.obolibrary.org/obo/HP_0000592', lbl = 'Kayser-Fleischer ring', meta = dict(synonyms = [dict(pred = 'hasExactSynonym', val = 'Corneal copper ring')])),
+            dict(id = 'http://purl.obolibrary.org/obo/HP_0010837', lbl = 'Decreased circulating ceruloplasmin concentration'),
+            dict(id = 'http://purl.obolibrary.org/obo/HP_0001332', lbl = 'Dystonia'),
+            dict(id = 'http://purl.obolibrary.org/obo/HP_0001083', lbl = 'Ectopia lentis'),
+            dict(id = 'http://purl.obolibrary.org/obo/HP_0001166', lbl = 'Arachnodactyly'),
+            dict(id = 'http://purl.obolibrary.org/obo/HP_0002616', lbl = 'Aortic root aneurysm'),
+        ],
+        edges = [],
+    )],
+)
+
+SYNTHETIC_LOINC2HPO_TSV = (
+    'loincId\tloincScale\toutcome\thpoTermId\tsupplementalTermId\tcuration\tcomment\n'
+    '2064-4\tQn\tL\tHP:0010837\t.\tHPO:test\t.\n'
+)
+
+
+def _regimen_choice_kb(name: str, param: str, candidates: tuple[str, ...]) -> dict:
+    return dict(
+        name = name,
+        backward = dict(
+            contexts = [dict(name = 'patient', goals = []), dict(name = 'therapy', goals = ['regimen'])],
+            parameters = [
+                dict(context = 'patient', name = param, kind = 'bool'),
+                dict(context = 'therapy', name = 'regimen', kind = 'string'),
+            ],
+            rules = [
+                dict(
+                    id = f'R_{idx}_{cand.upper()}',
+                    cf = round(0.96 - 0.03 * idx, 2),
+                    premises = [dict(context = 'patient', param = param, op = '==', value = True)],
+                    conclusions = [dict(context = 'therapy', param = 'regimen', value = cand)],
+                )
+                for idx, cand in enumerate(candidates)
+            ],
+        ),
+    )
+
+
+def test_synthetic_pk_amr_rare_dx_parsers_and_compilers():
+    # 1. FDA CYP/Transporter dynamic-header HTML parser & compiler
+    fda_data = parse_fda_cyp_html(SYNTHETIC_FDA_CYP_HTML, include_supplemental = False)
+    assert 'clarithromycin' in fda_data.strong_inhibitors['cyp3a4']
+    assert 'simvastatin' in fda_data.sensitive_substrates['cyp3a4']
+    assert 'rifampin' in fda_data.strong_inducers['cyp3a4']
+    assert 'digoxin' in fda_data.transporter_substrates['p_gp']
+    pk_kb = compile_pk_ddi_kb(fda_data, drug_filter = ['clarithromycin', 'simvastatin', 'rifampin', 'digoxin', 'fluoxetine', 'codeine'])
+    pk_aud = audit_expert_kb(pk_kb, require_provenance = True)
+    assert pk_aud.ok and not pk_aud.errors and not pk_aud.warnings
+    assert pk_aud.stats['provenance']['citation_pct'] == 100.0
+
+    # 2. NCBI AMRFinderPlus TSV parser & compiler
+    ncbi = parse_ncbi_amr_tsv(SYNTHETIC_NCBI_AMR_TSV)
+    assert ncbi.families['blandm'].profile == 'mbl_carbapenemase'
+    assert {'bla_ndm', 'ndm', 'blaNDM'} <= set(ncbi.families['blandm'].aliases)
+    assert ncbi.families['blakpc'].profile == 'kpc_carbapenemase'
+    assert ncbi.families['bla_ctx_m'].profile == 'esbl'
+    assert ncbi.families['meca'].profile == 'mrsa_pbp2a' and 'mecA' in ncbi.families['meca'].aliases
+    assert ncbi.families['vana'].profile == 'vre_vana'
+    amr_kb = compile_amr_kb(ncbi, drug_filter = ['meropenem', 'ceftriaxone', 'ampicillin', 'vancomycin', 'cefiderocol'])
+    amr_aud = audit_expert_kb(amr_kb, require_provenance = True)
+    assert amr_aud.ok and not amr_aud.errors and not amr_aud.warnings
+    assert amr_aud.stats['provenance']['citation_pct'] == 100.0
+
+    # 3. Orphadata + HPO + LOINC2HPO parser & scale-invariant compiler (with full calibration check)
+    orpha = parse_orphadata_product4_xml(SYNTHETIC_ORPHADATA_XML)
+    hpo = parse_hpo_json(SYNTHETIC_HPO_JSON)
+    l2h = parse_loinc2hpo_tsv(SYNTHETIC_LOINC2HPO_TSV, valid_hpo_ids = set(orpha.hpo_terms))
+    assert l2h['2064-4:L'] == 'hp_0010837'
+    rdx_kb = compile_rare_dx_kb(orpha, hpo_ontology = hpo, loinc2hpo = l2h)
+    rdx_aud = audit_expert_kb(rdx_kb, check_calibration = True, require_provenance = True)
+    assert rdx_aud.ok and not rdx_aud.errors and not rdx_aud.warnings
+    assert rdx_aud.stats['provenance']['citation_pct'] == 100.0
+
+    rdx_eng = ExpertEngine.from_dict(rdx_kb)
+    assert diagnose_rare_disease(['Corneal copper ring'], loinc_results = {'2064-4': 'L'}, engine = rdx_eng)['top_diagnoses'][0]['hypothesis_id'] == 'wilson_disease'
+    assert diagnose_rare_disease(['Ectopia lentis', 'Arachnodactyly', 'Aortic root aneurysm'], engine = rdx_eng)['concluded_diagnoses'] == ['marfan_syndrome']
+
+
+def test_bundled_pk_ddi_phenoconversion_pd_burden_and_backtracking():
+    eng = build_pk_ddi_engine()
+
+    # Negative controls: single drugs never self-interact or self-phenoconvert; acetaminophen never triggers Triple Whammy
+    for solo in ('itraconazole', 'paroxetine', 'fluoxetine', 'rifampin', 'ibuprofen', 'amiodarone', 'diphenhydramine'):
+        assert check_pk_ddi(solo, patient_profile = dict(age_years = 40), engine = eng)['alerts'] == []
+    assert check_pk_ddi('acetaminophen', home_medications = ['lisinopril', 'lasix'], engine = eng)['alerts'] == []
+
+    # Exact multi-mechanism provenance (CYP3A4 vs OATP1B1 vs OATP1B3) & prodrug bioactivation-loss quote
+    cl_sim = {r['alert']: r for r in check_pk_ddi('clarithromycin', home_medications = ['simvastatin'], engine = eng)['interactions']}
+    assert cl_sim['pk_avoid:simvastatin:cyp3a4_cyp_inh:clarithromycin']['rule_id'] == 'PK_DDI_AVOID_INH_simvastatin__clarithromycin__cyp3a4'
+    assert cl_sim['pk_dose_adjust:simvastatin:oatp1b1_inh:clarithromycin']['rule_id'] == 'PK_DDI_TRNSP_simvastatin__clarithromycin__oatp1b1'
+    assert cl_sim['pk_dose_adjust:simvastatin:oatp1b3_inh:clarithromycin']['rule_id'] == 'PK_DDI_TRNSP_simvastatin__clarithromycin__oatp1b3'
+    cod_flx = next(r for r in check_pk_ddi('codeine', home_medications = ['fluoxetine'], engine = eng)['interactions'] if r['kind'] == 'pk_avoid')
+    assert 'bioactivation' in cod_flx['quote'].lower() and 'prodrug' in cod_flx['quote'].lower()
+
+    # High-severity FDA PK DDIs (CYP, P-gp inducer/inhibitor, dual CYP3A4+P-gp avoid, NTI CYP2C9, non-CYP UGT1A4/XO/APH)
+    assert any('pk_avoid:tacrolimus:cyp3a4_cyp_inh:' in a for a in check_pk_ddi('paxlovid', home_medications = ['prograf'], engine = eng)['alerts'])
+    assert 'pk_avoid:apixaban:cyp3a4_cyp_ind:rifampin' in check_pk_ddi('eliquis', home_medications = ['rifampin'], engine = eng)['alerts']
+    assert 'pk_dose_adjust:digoxin:p_gp_inh:clarithromycin' in check_pk_ddi('digoxin', home_medications = ['clarithromycin'], engine = eng)['alerts']
+    assert 'pk_avoid:dabigatran:p_gp_ind:rifampin' in check_pk_ddi('pradaxa', home_medications = ['rifampin'], engine = eng)['alerts']
+    assert check_pk_ddi('xarelto', home_medications = ['paxlovid'], engine = eng)['alerts'] == ['pk_avoid:rivaroxaban:cyp3a4_pgp_dual_inh:ritonavir']
+    assert 'pk_dose_adjust:warfarin:cyp2c9_cyp_inh:sulfamethoxazole' in check_pk_ddi('warfarin', home_medications = ['bactrim'], engine = eng)['alerts']
+    assert 'pk_dose_adjust:warfarin:cyp2c9_cyp_inh:metronidazole' in check_pk_ddi('warfarin', home_medications = ['metronidazole'], engine = eng)['alerts']
+    assert 'pk_avoid:valproic_acid:carbapenem_valproate_clearance:meropenem' in check_pk_ddi('meropenem', home_medications = ['depakote'], engine = eng)['alerts']
+    assert 'pk_avoid:methadone:cyp3a4_cyp_ind:rifampin' in check_pk_ddi('methadone', home_medications = ['rifampin'], engine = eng)['alerts']
+    assert 'pk_dose_adjust:colchicine:p_gp_inh:cyclosporine' in check_pk_ddi('colchicine', home_medications = ['cyclosporine'], engine = eng)['alerts']
+    assert 'pk_avoid:fluticasone:cyp3a4_cyp_inh:ritonavir' in check_pk_ddi('paxlovid', home_medications = ['flonase'], engine = eng)['alerts']
+    assert 'pk_avoid:bictegravir:cyp3a4_cyp_ind:rifampin' in check_pk_ddi('rifampin', home_medications = ['biktarvy'], engine = eng)['alerts']
+    assert 'pk_dose_adjust:lamotrigine:ugt1a4_inhibition:valproic_acid' in check_pk_ddi('lamictal', home_medications = ['depakote'], engine = eng)['alerts']
+    assert 'pk_avoid:azathioprine:xanthine_oxidase_inhibition:allopurinol' in check_pk_ddi('allopurinol', home_medications = ['azathioprine'], engine = eng)['alerts']
+
+    # Drug-Drug-Gene Phenoconversion -> CPIC (victim-scoped, overrides genetic UM, clean TMS retraction)
+    merged = compose_with_pharmacogenomics(
+        compose_with_pk_ddi(dict(name = 'pheno_tms', reactive = dict(binds = [], rules = [])), drug_filter = ['fluoxetine', 'codeine']),
+        drug_filter = ['codeine'],
+    )
+    sess = ExpertEngine.from_dict(merged).start_session(session_id = 'pheno')
+    s1 = sess.update(interventions = [dict(name = 'fluoxetine', action = 'start'), dict(name = 'codeine', action = 'start')])
+    assert {'pk_phenoconversion:codeine:cyp2d6_poor_metabolizer:fluoxetine', 'pgx_avoid:codeine:cyp2d6:strong'} <= set(s1['reactive']['alerts'])
+    assert sess.update(interventions = [dict(name = 'fluoxetine', action = 'stop')])['reactive']['alerts'] == []
+
+    assert screen_clinical_medications('codeine', home_medications = ['paroxetine'], pgx = dict(CYP2D6 = 'normal_metabolizer'))['pharmacogenomics']['alerts'] == ['pgx_avoid:codeine:cyp2d6:strong']
+    assert screen_clinical_medications('plavix', home_medications = ['prilosec'], pgx = dict(CYP2C19 = 'normal_metabolizer'))['pharmacogenomics']['alerts'] == ['pgx_avoid:clopidogrel:cyp2c19:strong']
+    assert screen_clinical_medications('plavix', home_medications = ['protonix'], pgx = dict(CYP2C19 = 'normal_metabolizer'))['alerts'] == []
+    assert 'pgx_avoid:nortriptyline:cyp2d6:strong' in screen_clinical_medications('nortriptyline', home_medications = ['lamisil'], pgx = dict(CYP2D6 = 'normal_metabolizer'))['pharmacogenomics']['alerts']
+    scr_um = screen_clinical_medications('codeine', home_medications = ['fluoxetine'], pgx = dict(CYP2D6 = 'ultrarapid_metabolizer'))
+    assert [r['rule_id'] for r in scr_um['pharmacogenomics']['recommendations']] == ['CPIC_AVOID_codeine__cyp2d6_poor_metabolizer']
+
+    # Multi-drug PD burden: Triple Whammy, Elderly ACB-3, Vanc+Zosyn nephrotoxin stack, Dual DOAC duplication
+    assert check_pk_ddi('lisinopril', home_medications = ['lasix'], engine = eng)['alerts'] == []
+    assert 'pd_burden:triple_whammy_aki:renal:avoid' in check_pk_ddi('advil', home_medications = ['lisinopril', 'lasix'], engine = eng)['alerts']
+    assert 'pd_burden:diphenhydramine:anticholinergic_acb3:elderly_avoid' in check_pk_ddi('diphenhydramine', patient_profile = dict(age_years = 76), engine = eng)['alerts']
+    assert 'pd_burden:piperacillin:nephrotoxin_stack:vancomycin' in check_pk_ddi('vancomycin', home_medications = ['zosyn'], engine = eng)['alerts']
+    assert 'pd_burden:apixaban:dup_dual_anticoagulation:rivaroxaban' in check_pk_ddi('eliquis', home_medications = ['xarelto'], engine = eng)['alerts']
+
+    # MYCIN safety_backtrack on CYP3A4 pk_avoid (simvastatin + clarithromycin -> pravastatin)
+    out_st = attach_pk_ddi(
+        _regimen_choice_kb('Statin Selection', 'hyperlipidemia', ('simvastatin', 'pravastatin')),
+        drug_filter = ['simvastatin', 'pravastatin', 'clarithromycin'],
+    ).run(
+        backward_facts = {'patient.hyperlipidemia': True}, backward_goals = ('therapy.regimen',),
+        patient_profile = dict(home_medications = ['clarithromycin']),
+    )
+    assert out_st['safety_backtrack']['status'] == 'backtracked_to_safe_alternative'
+    assert out_st['safety_backtrack']['selected_regimen'] == 'pravastatin'
+
+
+def test_bundled_amr_eucast_ncbi_and_mycin_backtracking():
+    eng = build_amr_engine()
+
+    # EUCAST intrinsic resistance
+    r_ent = check_antimicrobial_resistance(['rocephin', 'bactrim', 'ampicillin'], organism = 'Enterococcus faecalis', engine = eng)
+    assert set(r_ent['resistant_drugs']) == {'ceftriaxone', 'sulfamethoxazole', 'trimethoprim'}
+    assert r_ent['potentially_active_drugs'] == ['ampicillin']
+
+    r_steno = check_antimicrobial_resistance(['meropenem', 'piperacillin_tazobactam', 'levofloxacin', 'minocycline'], organism = 'Stenotrophomonas maltophilia', engine = eng)
+    assert set(r_steno['resistant_drugs']) == {'meropenem', 'piperacillin_tazobactam'}
+    assert set(r_steno['potentially_active_drugs']) == {'levofloxacin', 'minocycline'}
+
+    # Ambler specificity: MBL vs KPC vs Enterobacterales OXA-48 vs Acinetobacter OXA-23 vs MRSA + BL/BLI brand integrity
+    r_ndm = check_antimicrobial_resistance(['avycaz', 'vabomere', 'emblaveo', 'fetroja'], resistance_genes = ['blaNDM-1'], engine = eng)
+    assert set(r_ndm['resistant_drugs']) == {'ceftazidime_avibactam', 'meropenem_vaborbactam'}
+    assert set(r_ndm['potentially_active_drugs']) == {'aztreonam_avibactam', 'cefiderocol'}
+
+    r_kpc = check_antimicrobial_resistance(['avycaz', 'vabomere', 'meropenem', 'ceftazidime'], resistance_genes = ['blaKPC-3'], engine = eng)
+    assert set(r_kpc['resistant_drugs']) == {'ceftazidime', 'meropenem'}
+    assert set(r_kpc['potentially_active_drugs']) == {'ceftazidime_avibactam', 'meropenem_vaborbactam'}
+
+    r_oxa48 = check_antimicrobial_resistance(['meropenem', 'meropenem_vaborbactam', 'ceftazidime_avibactam', 'cefiderocol'], resistance_genes = ['blaOXA-48'], engine = eng)
+    assert set(r_oxa48['resistant_drugs']) == {'meropenem', 'meropenem_vaborbactam'}
+    assert set(r_oxa48['potentially_active_drugs']) == {'ceftazidime_avibactam', 'cefiderocol'}
+
+    r_crab = check_antimicrobial_resistance(
+        ['meropenem', 'ceftazidime_avibactam', 'meropenem_vaborbactam', 'ampicillin_sulbactam', 'cefiderocol'],
+        organism = 'Acinetobacter baumannii', resistance_genes = ['blaOXA-23'], engine = eng,
+    )
+    assert set(r_crab['resistant_drugs']) == {'ceftazidime_avibactam', 'meropenem', 'meropenem_vaborbactam'}
+    assert set(r_crab['potentially_active_drugs']) == {'ampicillin_sulbactam', 'cefiderocol'}
+
+    # Compositional dual-gene emergence: blaNDM-1 + blaCTX-M-15 knocks out naked aztreonam
+    r_dual = check_antimicrobial_resistance(
+        ['meropenem', 'ceftazidime_avibactam', 'aztreonam', 'aztreonam_avibactam', 'cefiderocol'],
+        resistance_genes = ['blaNDM-1', 'blaCTX-M-15'], engine = eng,
+    )
+    assert set(r_dual['resistant_drugs']) == {'aztreonam', 'ceftazidime_avibactam', 'meropenem'}
+    assert set(r_dual['potentially_active_drugs']) == {'aztreonam_avibactam', 'cefiderocol'}
+
+    r_mrsa = check_antimicrobial_resistance(['cefazolin', 'nafcillin', 'ceftaroline', 'vancomycin'], resistance_genes = ['mecA'], engine = eng)
+    assert set(r_mrsa['resistant_drugs']) == {'cefazolin', 'nafcillin'}
+    assert set(r_mrsa['potentially_active_drugs']) == {'ceftaroline', 'vancomycin'}
+
+    # FDA site-of-infection inactivation & MERINO ESBL bacteremia context gating
+    assert 'amr_resistant:daptomycin:site_inactivation:pneumonia' in screen_clinical_medications('daptomycin', conditions = ['pneumonia'])['antimicrobial_resistance']['alerts']
+    assert screen_clinical_medications('daptomycin', conditions = ['bacteremia'])['contraindicated'] is False
+    assert screen_clinical_medications('nitrofurantoin', conditions = ['pyelonephritis'])['contraindicated'] is True
+    assert screen_clinical_medications('zosyn', resistance_genes = ['blaCTX-M-15'], conditions = ['bacteremia'])['contraindicated'] is True
+    assert screen_clinical_medications('zosyn', resistance_genes = ['blaCTX-M-15'], conditions = ['cystitis'])['contraindicated'] is False
+
+    # MYCIN safety_backtrack on Listeria intrinsic & FDA site-of-infection inactivation with provenance
+    out_lis = attach_amr(_regimen_choice_kb('Meningitis', 'meningitis', ('ceftriaxone', 'ampicillin')), drug_filter = ['ceftriaxone', 'ampicillin']).run(
+        backward_facts = {'patient.meningitis': True}, backward_goals = ('therapy.regimen',),
+        reactive_facts = ['organism:listeria_monocytogenes'],
+    )
+    assert out_lis['safety_backtrack']['selected_regimen'] == 'ampicillin'
+
+    out_pna = attach_amr(_regimen_choice_kb('MRSA Pneumonia', 'mrsa_pna', ('daptomycin', 'vancomycin')), drug_filter = ['daptomycin', 'vancomycin']).run(
+        backward_facts = {'patient.mrsa_pna': True}, backward_goals = ('therapy.regimen',),
+        reactive_facts = ['condition:pneumonia'],
+    )
+    assert out_pna['safety_backtrack']['selected_regimen'] == 'vancomycin'
+    assert out_pna['safety_backtrack']['vetoed_candidates'][0]['veto_details'][0]['citation']
+
+
+def test_bundled_rare_dx_orphanet_hpo_loinc_and_latency():
+    eng = build_rare_dx_engine()
+
+    # 1. Wilson disease (numeric ceruloplasmin + bilirubin -> HPO forward rules + clinical signs)
+    r_wilson = diagnose_rare_disease(
+        ['Kayser-Fleischer ring', 'Dystonia', 'Cirrhosis'],
+        measurements = dict(ceruloplasmin = 8.0, bilirubin = 3.2),
+        engine = eng,
+    )
+    assert r_wilson['concluded_diagnoses'] == ['wilson_disease']
+    assert any(d['hpo_id'] == 'HP:0010837' for d in r_wilson['derived_findings'])
+
+    # 2. Warm query latency + Marfanoid mimic differential (Marfan, Neonatal Marfan, Beals, Arterial Tortuosity, Homocystinuria)
+    t0 = time.perf_counter()
+    r_marfan = diagnose_rare_disease(['Ectopia lentis', 'Arachnodactyly', 'Aortic root aneurysm'], engine = eng)
+    dt_ms = (time.perf_counter() - t0) * 1000
+    assert dt_ms < 150.0, f'Rare Dx warm query too slow: {dt_ms:.1f} ms'
+    assert r_marfan['top_diagnoses'][0]['hypothesis_id'] == 'marfan_syndrome'
+    assert r_marfan['questioning_mode'] in ('DISCRIMINATE', 'RULE_OUT')
+    assert len(r_marfan['next_questions']) > 0
+
+    # 3. Fabry disease, Acute intermittent porphyria (numeric Na+ -> asks delta-ALA), HAE + LOINC2HPO direct code
+    assert diagnose_rare_disease(['Angiokeratoma corporis diffusum', 'Cornea verticillata', 'Acroparesthesia'], engine = eng)['concluded_diagnoses'] == ['fabry_disease']
+
+    r_aip = diagnose_rare_disease(['Abdominal pain', 'Dark urine', 'Peripheral neuropathy'], measurements = dict(sodium = 122.0), engine = eng)
+    assert any('acute_intermittent_porphyria' in d['hypothesis_id'] for d in r_aip['top_diagnoses'][:3])
+    assert any('aminolevulinic acid' in q['name'].lower() for q in r_aip['next_questions'][:3])
+
+    assert diagnose_rare_disease(['Angioedema', 'Abdominal pain'], measurements = dict(c1_inhibitor = 6.0), engine = eng)['top_diagnoses'][0]['hypothesis_id'] == 'hereditary_angioedema_with_c1inh_deficiency'
+    assert any(m['hpo_id'] == 'HP:0002902' for m in diagnose_rare_disease(['Abdominal pain', 'Dark urine'], loinc_results = {'2951-2': 'L'}, engine = eng)['loinc_mapped_findings'])
+
+    # 4. MELAS numeric lactate derives both Lactic acidosis & Increased lactate (never redundantly asks lactate)
+    r_melas = diagnose_rare_disease(['Stroke-like episode', 'Sensorineural hearing impairment', 'Seizure'], measurements = dict(lactate = 5.2), engine = eng)
+    assert r_melas['top_diagnoses'][0]['hypothesis_id'] == 'melas'
+    assert {'HP:0003128', 'HP:0002151'} <= {d['hpo_id'] for d in r_melas['derived_findings']}
+    assert all(q['hpo_id'] != 'HP:0002151' for q in r_melas['next_questions'])
+
+    # 5. Ontology subsumption deduplication prevents HPO ancestor double-scoring (Loeys-Dietz top-2; PCD #1 over Dextrocardia)
+    r_lds = diagnose_rare_disease(['Aortic root aneurysm', 'Arachnodactyly', 'Bifid uvula', 'Hypertelorism'], engine = eng, top_k = 3)
+    assert 'loeys_dietz_syndrome' in [d['hypothesis_id'] for d in r_lds['top_diagnoses'][:2]]
+    r_pcd = diagnose_rare_disease(['Situs inversus totalis', 'Bronchiectasis', 'Chronic sinusitis'], engine = eng, top_k = 3)
+    assert r_pcd['top_diagnoses'][0]['hypothesis_id'] == 'primary_ciliary_dyskinesia'
+
+
+def test_realistic_multikb_chained_icu_transplant_cirrhosis_scenario():
+    # Realistic tertiary-ICU transfer exercising all 7 public KBs end-to-end:
+    #   69yo female (52kg, 160cm), 3y post-renal transplant with NASH cirrhosis (Child-Pugh B=9),
+    #   prior coronary DES stent, AFib, T2DM, depression, and onychomycosis (Lamisil started 3w ago).
+    #   Admitted in septic shock with dual-gene K. pneumoniae (blaNDM-1 + blaCTX-M-15) bacteremia
+    #   and MRSA (mecA) pneumonia, with raw discordant renal metrics (CKD-EPI eGFR ~33.4 vs CrCl ~26.8),
+    #   lactic acidosis (5.4), rhabdomyolysis (CK 4100), hyperkalemia (5.9), and transaminitis (ALT 135).
+    def _orders(action: str, *meds: str) -> list[dict[str, str]]:
+        return [dict(name = m, action = action) for m in meds]
+
+    profile = dict(
+        age_years = 69, sex = 'female', weight_kg = 52.0, height_cm = 160.0,
+        comorbidities = ['cirrhosis'], ascites = 'moderate', encephalopathy = 'none',
+        home_medications = ['prograf', 'plavix', 'prilosec', 'zocor', 'lamisil', 'glucophage', 'lisinopril', 'lasix', 'zoloft'],
+        pgx = dict(CYP2D6 = 'ultrarapid_metabolizer', CYP2C19 = 'normal_metabolizer', SLCO1B1 = 'decreased_function'),
+    )
+    crisis_meas = dict(
+        serum_creatinine = 1.65, lactate = 5.4, ck = 4100.0, potassium = 5.9,
+        bilirubin = 2.4, albumin = 3.1, inr = 1.8, alt = 135.0,
+    )
+    engines = dict(
+        ci_engine = build_contraindications_engine(),
+        ade_engine = build_ades_engine(),
+        pgx_engine = build_pharmacogenomics_engine(),
+        organ_engine = build_organ_dosing_engine(),
+        pk_engine = build_pk_ddi_engine(),
+        amr_engine = build_amr_engine(),
+    )
+
+    # Stage 1: Unified 6-KB admission reconciliation & proposed ward orders (zero manual staging tags)
+    scr = screen_clinical_medications(
+        drugs = ['codeine', 'advil', 'xarelto', 'arixtra', 'benadryl', 'clarithromycin'],
+        home_medications = profile['home_medications'],
+        pgx = profile['pgx'],
+        patient_profile = profile,
+        measurements = crisis_meas,
+        **engines,
+    )
+    assert scr['contraindicated'] is True
+    assert {
+        # Auto-derived Child-Pugh B=9 + dual-metric renal discordance (eGFR 33.4 vs CrCl 26.8 < 30)
+        'hepatic_avoid:rivaroxaban:child_pugh_b_c:avoid',
+        'hepatic_avoid:metformin:hepatic_impairment:avoid',
+        'renal_avoid:fondaparinux:crcl_lt_30:avoid',
+        'renal_dose_adjust:metformin:egfr_30_44:max_dose_cap',
+        # Reverse OnSIDES ADE root-cause attribution on exposed home meds
+        'iatrogenic_ade:metformin:bw:lactic_acidosis',
+        'iatrogenic_ade:simvastatin:wp:rhabdomyolysis',
+        'iatrogenic_ade:lisinopril:wp:hyperkalemia',
+        'iatrogenic_ade:tacrolimus:wp:acute_kidney_injury',
+        # PGx + silent Lamisil (terbinafine) CYP2D6 phenoconversion overriding genetic UM -> PM
+        'pgx_avoid:simvastatin:slco1b1:strong',
+        'pk_phenoconversion:codeine:cyp2d6_poor_metabolizer:terbinafine',
+        'pgx_avoid:codeine:cyp2d6:strong',
+        # Multi-drug PD burden + CYP3A4/OATP1B1/1B3 inhibition on home Prograf & Zocor
+        'pd_burden:triple_whammy_aki:renal:avoid',
+        'pd_burden:ibuprofen:nephrotoxin_stack:tacrolimus',
+        'pd_burden:diphenhydramine:anticholinergic_acb3:elderly_avoid',
+        'pd_burden:fondaparinux:dup_dual_anticoagulation:rivaroxaban',
+        'pk_avoid:tacrolimus:cyp3a4_cyp_inh:clarithromycin',
+        'pk_avoid:simvastatin:cyp3a4_cyp_inh:clarithromycin',
+        'pk_dose_adjust:simvastatin:oatp1b1_inh:clarithromycin',
+    } <= set(scr['alerts'])
+    # Phenoconversion override replaced genetic UM toxicity with functional PM bioactivation failure
+    assert [r['rule_id'] for r in scr['pharmacogenomics']['recommendations'] if r['drug'] == 'codeine'] == [
+        'CPIC_AVOID_codeine__cyp2d6_poor_metabolizer'
+    ]
+    # Exact CPIC 2022 statin specificity: Crestor (rosuvastatin) is NOT flagged on SLCO1B1 decreased_function
+    assert not check_pharmacogenomics('crestor', pgx = profile['pgx'], engine = engines['pgx_engine'])['actionable']
+
+    # Stage 2A: Dual-gene compositional CRE bacteremia MYCIN backtrack (4 consecutive vetoes -> cefiderocol)
+    cre_cands = ('meropenem_vaborbactam', 'ceftazidime_avibactam', 'aztreonam', 'piperacillin_tazobactam', 'cefiderocol')
+    out_cre = attach_clinical_safety(
+        _regimen_choice_kb('ICU CRE Bacteremia', 'cre_sepsis', cre_cands),
+        drug_filter = list(cre_cands),
+    ).run(
+        backward_facts = {'patient.cre_sepsis': True}, backward_goals = ('therapy.regimen',),
+        reactive_facts = ['organism:klebsiella_pneumoniae', 'amr_gene:blaNDM-1', 'amr_gene:blaCTX-M-15', 'condition:bacteremia'],
+    )
+    sb_cre = out_cre['safety_backtrack']
+    assert sb_cre['selected_regimen'] == 'cefiderocol'
+    assert [v['regimen'] for v in sb_cre['vetoed_candidates']] == list(cre_cands[:-1])
+    assert all(d['citation'] and d['quote'] for v in sb_cre['vetoed_candidates'] for d in v['veto_details'])
+
+    # Stage 2B: 3-KB MRSA pneumonia MYCIN backtrack on home Zoloft (mecA + surfactant + MAOI serotonin -> ceftaroline)
+    mrsa_cands = ('cefazolin', 'daptomycin', 'linezolid', 'ceftaroline')
+    out_mrsa = attach_clinical_safety(
+        _regimen_choice_kb('ICU MRSA Pneumonia', 'mrsa_pna', mrsa_cands),
+        drug_filter = [*mrsa_cands, 'sertraline'],
+    ).run(
+        backward_facts = {'patient.mrsa_pna': True}, backward_goals = ('therapy.regimen',),
+        patient_profile = dict(home_medications = ['zoloft']),
+        reactive_facts = ['amr_gene:mecA', 'condition:pneumonia'],
+    )
+    sb_mrsa = out_mrsa['safety_backtrack']
+    assert sb_mrsa['selected_regimen'] == 'ceftaroline'
+    assert [v['regimen'] for v in sb_mrsa['vetoed_candidates']] == ['cefazolin', 'daptomycin', 'linezolid']
+    assert all(d['citation'] and d['quote'] for v in sb_mrsa['vetoed_candidates'] for d in v['veto_details'])
+
+    # Stage 3: Single composed 6-KB Live RETE/TMS ExpertSession (>45 alerts -> 3 chronic -> 1 Crestor liver CI -> 0 clean)
+    session_drugs = [
+        'tacrolimus', 'clopidogrel', 'omeprazole', 'pantoprazole', 'simvastatin', 'rosuvastatin', 'pravastatin',
+        'terbinafine', 'metformin', 'lisinopril', 'furosemide', 'sertraline', 'codeine', 'ibuprofen',
+        'rivaroxaban', 'fondaparinux', 'diphenhydramine', 'linezolid', 'ceftaroline', 'melatonin',
+    ]
+    sess = attach_clinical_safety(
+        dict(name = 'icu_transplant_cirrhosis_tms', reactive = dict(binds = [], rules = [])),
+        drug_filter = session_drugs,
+    ).start_session(
+        session_id = 'transplant_cirrhosis_icu',
+        patient_profile = dict(
+            age_years = 69, sex = 'female', weight_kg = 52.0, height_cm = 160.0,
+            comorbidities = ['cirrhosis'], ascites = 'moderate', encephalopathy = 'none',
+            home_medications = ['prograf', 'plavix', 'lisinopril', 'lasix', 'zoloft'],
+            pgx = dict(CYP2C19 = 'normal_metabolizer', SLCO1B1 = 'decreased_function'),
+        ),
+    )
+
+    # Turn 1 (Admission crisis): >140 rules & >45 cross-KB alerts fire in one fixpoint, 100% provenance
+    t1 = sess.update(
+        interventions = _orders(
+            'start', 'glucophage', 'zocor', 'prilosec', 'lamisil',
+            'codeine', 'advil', 'xarelto', 'arixtra', 'benadryl', 'zyvox',
+        ),
+        measurements = crisis_meas,
+    )
+    t1_alerts = set(t1['reactive']['alerts'])
+    t1_prov = t1['reactive']['active_rule_provenance']
+    assert len(t1['reactive']['active_rules']) >= 140
+    assert len(t1_alerts) >= 45
+    assert all(t1_prov[rid].get('citation') and t1_prov[rid].get('quote') for rid in t1['reactive']['active_rules'])
+    assert {
+        # Dual simultaneous OTC/antifungal CYP phenoconversions -> CPIC cascade + Lamisil liver CI/DILI
+        'pk_phenoconversion:clopidogrel:cyp2c19_poor_metabolizer:omeprazole',
+        'pgx_avoid:clopidogrel:cyp2c19:strong',
+        'pk_phenoconversion:sertraline:cyp2c19_poor_metabolizer:omeprazole',
+        'pgx_dose_adjust:sertraline:cyp2c19:moderate',
+        'pk_phenoconversion:codeine:cyp2d6_poor_metabolizer:terbinafine',
+        'pgx_avoid:codeine:cyp2d6:strong',
+        'contraindication:terbinafine:ci_with:liver_diseases',
+        'hepatic_dili_risk:terbinafine:warning_precaution:sev8',
+        # Cross-KB PD/serotonin/organ/ADE cascade
+        'pk_avoid:linezolid:serotonin_syndrome:sertraline',
+        'pd_burden:triple_whammy_aki:renal:avoid',
+        'pd_burden:diphenhydramine:anticholinergic_acb3:elderly_avoid',
+        'hepatic_avoid:rivaroxaban:child_pugh_b_c:avoid',
+        'renal_avoid:fondaparinux:crcl_lt_30:avoid',
+        'iatrogenic_ade:metformin:bw:lactic_acidosis',
+        'iatrogenic_ade:simvastatin:wp:rhabdomyolysis',
+        'pgx_avoid:simvastatin:slco1b1:strong',
+    } <= t1_alerts
+
+    # Turn 2 (Acute deprescribing + lab recovery): TMS retracts all acute/phenoconversion alerts,
+    # leaving ONLY the 3 chronic hazards (Glucophage in cirrhosis + Zocor on SLCO1B1)
+    t2 = sess.update(
+        interventions = [
+            *_orders('stop', 'prilosec', 'lamisil', 'codeine', 'advil', 'xarelto', 'arixtra', 'benadryl', 'zyvox'),
+            *_orders('start', 'protonix', 'ceftaroline', 'melatonin'),
+        ],
+        measurements = dict(
+            serum_creatinine = 0.85, lactate = 1.2, ck = 140.0, potassium = 4.2,
+            bilirubin = 2.4, albumin = 3.1, inr = 1.8, alt = 32.0,
+        ),
+    )
+    assert set(t2['reactive']['alerts']) == {
+        'contraindication:metformin:ci_with:liver_diseases',
+        'hepatic_avoid:metformin:hepatic_impairment:avoid',
+        'pgx_avoid:simvastatin:slco1b1:strong',
+    }
+
+    # Turn 3 (Chronic reconciliation): Crestor clears SLCO1B1 PGx yet still triggers MED-RT liver_diseases CI;
+    # switching to hepatology-safe pravastatin + holding Glucophage retracts every remaining alert -> 0!
+    t3_crestor = sess.update(
+        interventions = [*_orders('stop', 'glucophage', 'zocor'), *_orders('start', 'crestor')],
+    )
+    assert t3_crestor['reactive']['alerts'] == ['contraindication:rosuvastatin:ci_with:liver_diseases']
+
+    t3_clean = sess.update(
+        interventions = [*_orders('stop', 'crestor'), *_orders('start', 'pravastatin')],
+    )
+    assert t3_clean['reactive']['alerts'] == []
+
+    # Stage 4: 7th KB (Orphadata/HPO Rare Dx) cross-check on lactic acidosis + high CK + cirrhosis
+    # derives exact lab HPO phenotypes yet stays epistemically calibrated (no false rare-disease conclusion
+    # when Stage 1 already pinned the true iatrogenic metformin + SLCO1B1 simvastatin phenocopy)
+    rdx_check = diagnose_rare_disease(
+        ['Cirrhosis', 'Myalgia'],
+        measurements = dict(lactate = 5.4, ck = 4100.0, alt = 135.0),
+        engine = build_rare_dx_engine(),
+        top_k = 3,
+    )
+    assert {'HP:0003128', 'HP:0003236', 'HP:0002910'} <= {d['hpo_id'] for d in rdx_check['derived_findings']}
+    assert rdx_check['concluded_diagnoses'] == []

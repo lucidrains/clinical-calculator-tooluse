@@ -67,6 +67,17 @@ supplemental_brand_to_ingredients:
   - sitagliptin
   depakote:
   - valproic_acid
+  lamisil:
+  - terbinafine
+  biktarvy:
+  - bictegravir
+  - emtricitabine
+  - tenofovir_alafenamide
+  advair:
+  - fluticasone
+  - salmeterol
+  flonase:
+  - fluticasone
   bactrim:
   - sulfamethoxazole
   - trimethoprim

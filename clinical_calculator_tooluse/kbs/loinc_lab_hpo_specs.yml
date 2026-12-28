@@ -1,0 +1,329 @@
+source: LOINC2HPO (JAX / Monarch Initiative) + Clinical Chemistry Reference Intervals -> HPO Phenotype Bridges
+version: '2026.12'
+
+# Orphadata frequency vocabulary -> ordinal INTERNIST-1 frequency tier (0 = Excluded, 1..5 = Very rare..Obligate)
+orphadata_frequency_map:
+  'always present (100%)': 5
+  'obligate (100%)': 5
+  'very frequent (99-80%)': 4
+  'frequent (79-30%)': 3
+  'occasional (29-5%)': 2
+  'very rare (<4-1%)': 1
+  'excluded (0%)': 0
+
+# Declarative compiler & INTERNIST-1 calibration config for Orphadata + HPO rare disease KB
+# (normalized Shannon information content in [0, 1] keeps evoking/import tiers scale-invariant)
+compiler:
+  default_frequency: 2
+  max_tier: 5
+  diagnostic_criterion_cap: 4
+  diagnostic_criterion_min_base: 3
+  diagnostic_criterion_min_freq: 4
+  freq_evoking_cap_threshold: 3
+  obligate_boost_norm_ic: 0.58
+  evoking_norm_ic_tiers:
+    - [0.75, 5]
+    - [0.60, 4]
+    - [0.45, 3]
+    - [0.30, 2]
+  import_norm_ic_tiers:
+    - [0.62, 4]
+    - [0.42, 3]
+    - [0.28, 2]
+  min_implies_depth: 4
+  max_implies_parent_df_frac: 0.08
+  min_parent_df_floor: 20
+  default_finding_cost: 2
+  lab_rule_cf: 0.95
+  excluded_rule_cf: -0.85
+  infer_config:
+    conclude_margin: 45.0
+    min_positive_score: 40.0
+    competitor_score_window: 35.0
+    max_conclusions: 3
+    max_active_hypotheses: 25
+    unexplained_penalty_scale: 0.35
+    deduplicate_subsumed_implies: true
+
+# Verified numeric lab / clinical measurement thresholds -> exact Orphadata HPO finding IDs.
+# Every HPO ID below is verified present in Orphadata en_product4.xml and aligned with LOINC2HPO.
+lab_to_hpo_rules:
+  - id: LAB_HPO_HYPONATREMIA
+    measurement: sodium
+    op: lt
+    value: 135.0
+    hpo_id: HP:0002902
+    loinc: '2951-2'
+    outcome: L
+    citation: LOINC2HPO (LOINC 2951-2 L -> HP:0002902 Hyponatremia; Na+ < 135 mEq/L)
+    quote: Serum sodium < 135 mEq/L derives HPO Hyponatremia (HP:0002902).
+  - id: LAB_HPO_HYPERNATREMIA
+    measurement: sodium
+    op: gt
+    value: 145.0
+    hpo_id: HP:0003228
+    loinc: '2951-2'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2951-2 H -> HP:0003228 Hypernatremia; Na+ > 145 mEq/L)
+    quote: Serum sodium > 145 mEq/L derives HPO Hypernatremia (HP:0003228).
+  - id: LAB_HPO_HYPOKALEMIA
+    measurement: potassium
+    op: lt
+    value: 3.5
+    hpo_id: HP:0002900
+    loinc: '2823-3'
+    outcome: L
+    citation: LOINC2HPO (LOINC 2823-3 L -> HP:0002900 Hypokalemia; K+ < 3.5 mEq/L)
+    quote: Serum potassium < 3.5 mEq/L derives HPO Hypokalemia (HP:0002900).
+  - id: LAB_HPO_HYPERKALEMIA
+    measurement: potassium
+    op: gt
+    value: 5.1
+    hpo_id: HP:0002153
+    loinc: '2823-3'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2823-3 H -> HP:0002153 Hyperkalemia; K+ > 5.1 mEq/L)
+    quote: Serum potassium > 5.1 mEq/L derives HPO Hyperkalemia (HP:0002153).
+  - id: LAB_HPO_HYPOCALCEMIA
+    measurement: calcium
+    op: lt
+    value: 8.5
+    hpo_id: HP:0002901
+    loinc: '17861-6'
+    outcome: L
+    citation: LOINC2HPO (LOINC 17861-6 L -> HP:0002901 Hypocalcemia; Ca2+ < 8.5 mg/dL)
+    quote: Serum calcium < 8.5 mg/dL derives HPO Hypocalcemia (HP:0002901).
+  - id: LAB_HPO_HYPERCALCEMIA
+    measurement: calcium
+    op: gt
+    value: 10.5
+    hpo_id: HP:0003072
+    loinc: '17861-6'
+    outcome: H
+    citation: LOINC2HPO (LOINC 17861-6 H -> HP:0003072 Hypercalcemia; Ca2+ > 10.5 mg/dL)
+    quote: Serum calcium > 10.5 mg/dL derives HPO Hypercalcemia (HP:0003072).
+  - id: LAB_HPO_HYPOGLYCEMIA
+    measurement: glucose
+    op: lt
+    value: 70.0
+    hpo_id: HP:0001943
+    loinc: '2345-7'
+    outcome: L
+    citation: LOINC2HPO (LOINC 2345-7 L -> HP:0001943 Hypoglycemia; Glucose < 70 mg/dL)
+    quote: Blood glucose < 70 mg/dL derives HPO Hypoglycemia (HP:0001943).
+  - id: LAB_HPO_HYPERGLYCEMIA
+    measurement: glucose
+    op: gt
+    value: 180.0
+    hpo_id: HP:0003074
+    loinc: '2345-7'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2345-7 H -> HP:0003074 Hyperglycemia; Glucose > 180 mg/dL)
+    quote: Blood glucose > 180 mg/dL derives HPO Hyperglycemia (HP:0003074).
+  - id: LAB_HPO_THROMBOCYTOPENIA
+    measurement: platelets_k
+    op: lt
+    value: 150.0
+    hpo_id: HP:0001873
+    loinc: '777-3'
+    outcome: L
+    citation: LOINC2HPO (LOINC 777-3 L -> HP:0001873 Thrombocytopenia; Platelets < 150 x10^9/L)
+    quote: Platelet count < 150 x10^9/L derives HPO Thrombocytopenia (HP:0001873).
+  - id: LAB_HPO_ANEMIA
+    measurement: hemoglobin
+    op: lt
+    value: 11.5
+    hpo_id: HP:0001903
+    loinc: '718-7'
+    outcome: L
+    citation: LOINC2HPO (LOINC 718-7 L -> HP:0001903 Anemia; Hgb < 11.5 g/dL)
+    quote: Hemoglobin < 11.5 g/dL derives HPO Anemia (HP:0001903).
+  - id: LAB_HPO_LEUKOPENIA
+    measurement: wbc_k
+    op: lt
+    value: 4.0
+    hpo_id: HP:0001882
+    loinc: '6690-2'
+    outcome: L
+    citation: LOINC2HPO (LOINC 6690-2 L -> HP:0001882 Leukopenia; WBC < 4.0 x10^9/L)
+    quote: White blood cell count < 4.0 x10^9/L derives HPO Leukopenia (HP:0001882).
+  - id: LAB_HPO_LEUKOCYTOSIS
+    measurement: wbc_k
+    op: gt
+    value: 11.0
+    hpo_id: HP:0001974
+    loinc: '6690-2'
+    outcome: H
+    citation: LOINC2HPO (LOINC 6690-2 H -> HP:0001974 Increased total leukocyte count; WBC > 11.0 x10^9/L)
+    quote: White blood cell count > 11.0 x10^9/L derives HPO Increased total leukocyte count (HP:0001974).
+  - id: LAB_HPO_NEUTROPENIA
+    measurement: anc
+    op: lt
+    value: 1.5
+    hpo_id: HP:0001875
+    loinc: '751-8'
+    outcome: L
+    citation: LOINC2HPO (LOINC 751-8 L -> HP:0001875 Decreased total neutrophil count; ANC < 1.5 x10^9/L)
+    quote: Absolute neutrophil count < 1.5 x10^9/L derives HPO Decreased total neutrophil count (HP:0001875).
+  - id: LAB_HPO_HYPERBILIRUBINEMIA
+    measurement: bilirubin
+    op: gt
+    value: 1.5
+    hpo_id: HP:0002904
+    loinc: '1975-2'
+    outcome: H
+    citation: LOINC2HPO (LOINC 1975-2 H -> HP:0002904 Hyperbilirubinemia; Bilirubin > 1.5 mg/dL)
+    quote: Total bilirubin > 1.5 mg/dL derives HPO Hyperbilirubinemia (HP:0002904).
+  - id: LAB_HPO_ELEVATED_ALT
+    measurement: alt
+    op: gt
+    value: 50.0
+    hpo_id: HP:0031964
+    loinc: '1742-6'
+    outcome: H
+    citation: LOINC2HPO (LOINC 1742-6 H -> HP:0031964 Elevated ALT; ALT > 50 U/L)
+    quote: Alanine aminotransferase > 50 U/L derives HPO Elevated circulating ALT (HP:0031964).
+  - id: LAB_HPO_ELEVATED_AST
+    measurement: ast
+    op: gt
+    value: 50.0
+    hpo_id: HP:0031956
+    loinc: '1920-8'
+    outcome: H
+    citation: LOINC2HPO (LOINC 1920-8 H -> HP:0031956 Elevated AST; AST > 50 U/L)
+    quote: Aspartate aminotransferase > 50 U/L derives HPO Elevated circulating AST (HP:0031956).
+  - id: LAB_HPO_ELEVATED_TRANSAMINASE
+    measurement: alt
+    op: gt
+    value: 80.0
+    hpo_id: HP:0002910
+    loinc: '1742-6'
+    outcome: H
+    citation: LOINC2HPO (LOINC 1742-6 H -> HP:0002910 Elevated hepatic transaminase; ALT > 80 U/L)
+    quote: Marked ALT elevation (> 80 U/L) derives HPO Elevated circulating hepatic transaminase concentration (HP:0002910).
+  - id: LAB_HPO_LACTIC_ACIDOSIS
+    measurement: lactate
+    op: gte
+    value: 2.5
+    hpo_id: HP:0003128
+    loinc: '2524-7'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2524-7 H -> HP:0003128 Lactic acidosis; Lactate >= 2.5 mmol/L)
+    quote: Serum lactate >= 2.5 mmol/L derives HPO Lactic acidosis (HP:0003128).
+  - id: LAB_HPO_ELEVATED_LACTATE
+    measurement: lactate
+    op: gte
+    value: 2.5
+    hpo_id: HP:0002151
+    loinc: '2524-7'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2524-7 H -> HP:0002151 Increased circulating lactate concentration; Lactate >= 2.5 mmol/L)
+    quote: Serum lactate >= 2.5 mmol/L derives HPO Increased circulating lactate concentration (HP:0002151).
+  - id: LAB_HPO_METABOLIC_ACIDOSIS
+    measurement: bicarbonate
+    op: lt
+    value: 20.0
+    hpo_id: HP:0001942
+    loinc: '1963-8'
+    outcome: L
+    citation: LOINC2HPO (LOINC 1963-8 L -> HP:0001942 Metabolic acidosis; HCO3- < 20 mEq/L)
+    quote: Serum bicarbonate < 20 mEq/L derives HPO Metabolic acidosis (HP:0001942).
+  - id: LAB_HPO_ELEVATED_CK
+    measurement: ck
+    op: gt
+    value: 300.0
+    hpo_id: HP:0003236
+    loinc: '2157-6'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2157-6 H -> HP:0003236 Elevated CK; CK > 300 U/L)
+    quote: Creatine kinase > 300 U/L derives HPO Elevated circulating creatine kinase concentration (HP:0003236).
+  - id: LAB_HPO_PROLONGED_QTC
+    measurement: qtc_ms
+    op: gte
+    value: 480.0
+    hpo_id: HP:0005184
+    loinc: '8636-3'
+    outcome: H
+    citation: Clinical ECG Phenotype Bridge (QTc >= 480 ms -> HP:0005184 Prolonged QTc interval)
+    quote: QTc interval >= 480 ms derives HPO Prolonged QTc interval (HP:0005184).
+  - id: LAB_HPO_HYPERFERRITINEMIA
+    measurement: ferritin
+    op: gt
+    value: 500.0
+    hpo_id: HP:0003281
+    loinc: '2276-4'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2276-4 H -> HP:0003281 Increased circulating ferritin; Ferritin > 500 ng/mL)
+    quote: Serum ferritin > 500 ng/mL derives HPO Increased circulating ferritin concentration (HP:0003281).
+  - id: LAB_HPO_LOW_CERULOPLASMIN
+    measurement: ceruloplasmin
+    op: lt
+    value: 20.0
+    hpo_id: HP:0010837
+    loinc: '2064-4'
+    outcome: L
+    citation: LOINC2HPO (LOINC 2064-4 L -> HP:0010837 Decreased ceruloplasmin; Ceruloplasmin < 20 mg/dL)
+    quote: Serum ceruloplasmin < 20 mg/dL derives HPO Decreased circulating ceruloplasmin concentration (HP:0010837).
+  - id: LAB_HPO_LOW_C1_INHIBITOR
+    measurement: c1_inhibitor
+    op: lt
+    value: 15.0
+    hpo_id: HP:0034204
+    loinc: '4477-6'
+    outcome: L
+    citation: LOINC2HPO / Clinical Immunology Bridge (C1-INH < 15 mg/dL -> HP:0034204 Decreased C1-esterase inhibitor)
+    quote: Decreased circulating C1-esterase inhibitor (< 15 mg/dL) derives HP:0034204.
+  - id: LAB_HPO_HYPERTRIGLYCERIDEMIA
+    measurement: triglycerides
+    op: gt
+    value: 265.0
+    hpo_id: HP:0002155
+    loinc: '2571-8'
+    outcome: H
+    citation: LOINC2HPO (LOINC 2571-8 H -> HP:0002155 Hypertriglyceridemia; TG > 265 mg/dL)
+    quote: Serum triglycerides > 265 mg/dL derives HPO Hypertriglyceridemia (HP:0002155).
+  - id: LAB_HPO_PROLONGED_PT_INR
+    measurement: inr
+    op: gt
+    value: 1.5
+    hpo_id: HP:0008151
+    loinc: '6301-6'
+    outcome: H
+    citation: LOINC2HPO (LOINC 6301-6 H -> HP:0008151 Prolonged prothrombin time; INR > 1.5)
+    quote: INR > 1.5 derives HPO Prolonged prothrombin time (HP:0008151).
+  - id: LAB_HPO_HYPOALBUMINEMIA
+    measurement: albumin
+    op: lt
+    value: 3.2
+    hpo_id: HP:0003073
+    loinc: '1751-7'
+    outcome: L
+    citation: LOINC2HPO (LOINC 1751-7 L -> HP:0003073 Hypoalbuminemia; Albumin < 3.2 g/dL)
+    quote: Serum albumin < 3.2 g/dL derives HPO Hypoalbuminemia (HP:0003073).
+  - id: LAB_HPO_RENAL_INSUFFICIENCY
+    measurement: egfr
+    op: lt
+    value: 60.0
+    hpo_id: HP:0000083
+    loinc: '98979-8'
+    outcome: L
+    citation: LOINC2HPO / KDIGO Bridge (eGFR < 60 mL/min/1.73m2 -> HP:0000083 Renal insufficiency)
+    quote: eGFR < 60 mL/min/1.73m2 derives HPO Renal insufficiency (HP:0000083).
+  - id: LAB_HPO_HYPERURICEMIA
+    measurement: uric_acid
+    op: gt
+    value: 7.5
+    hpo_id: HP:0002149
+    loinc: '3084-1'
+    outcome: H
+    citation: LOINC2HPO (LOINC 3084-1 H -> HP:0002149 Hyperuricemia; Uric acid > 7.5 mg/dL)
+    quote: Serum uric acid > 7.5 mg/dL derives HPO Hyperuricemia (HP:0002149).
+  - id: LAB_HPO_HYPERAMMONEMIA
+    measurement: ammonia
+    op: gt
+    value: 60.0
+    hpo_id: HP:0001987
+    loinc: '16362-6'
+    outcome: H
+    citation: LOINC2HPO (LOINC 16362-6 H -> HP:0001987 Hyperammonemia; Ammonia > 60 umol/L)
+    quote: Elevated plasma ammonia (> 60 umol/L) derives HPO Hyperammonemia (HP:0001987).

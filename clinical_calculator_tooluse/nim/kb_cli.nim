@@ -1,6 +1,6 @@
 # native nim kb loader, contraindication screener, and benchmark cli
 
-import std/[algorithm, json, monotimes, os, osproc, strformat, strutils, times]
+import std/[algorithm, json, monotimes, os, osproc, sequtils, strformat, strutils, times]
 import zippy
 import expert_engine
 
@@ -10,6 +10,13 @@ const
   default_ades_kb = "clinical_calculator_tooluse/kbs/ades_onsides.json.gz"
   default_pgx_kb = "clinical_calculator_tooluse/kbs/pharmacogenomics_cpic.json.gz"
   default_organ_kb = "clinical_calculator_tooluse/kbs/organ_dosing_fda.json.gz"
+  default_pk_kb = "clinical_calculator_tooluse/kbs/pk_ddi_fda.json.gz"
+  default_amr_kb = "clinical_calculator_tooluse/kbs/amr_eucast_ncbi.json.gz"
+  default_rare_dx_kb = "clinical_calculator_tooluse/kbs/rare_dx_orphanet_hpo.json.gz"
+  default_public_kbs = [
+    default_ci_kb, default_ades_kb, default_pgx_kb, default_organ_kb,
+    default_pk_kb, default_amr_kb, default_rare_dx_kb,
+  ]
   default_cache_dir = "/tmp/clinical-kb-cache"
   medrt_zip_url = "https://evs.nci.nih.gov/ftp1/MED-RT/Core_MEDRT_XML.zip"
   mesh_trees_url = "https://nlmpubs.nlm.nih.gov/projects/mesh/2025/meshtrees/mtrees2025.bin"
@@ -19,13 +26,18 @@ const
   onsides_zip_url = "https://github.com/tatonetti-lab/onsides/releases/download/v3.1.1/onsides-v3.1.1.zip"
   cpic_sql_url = "https://files.cpicpgx.org/data/database/cpic_db_dump-v1.62.0.sql.gz"
   fda_dilirank_url = "https://www.fda.gov/media/113052/download?attachment"
+  fda_cyp_url = "https://www.fda.gov/drugs/drug-interactions-labeling/healthcare-professionals-fdas-examples-drugs-interact-cyp-enzymes-and-transporter-systems"
+  ncbi_amr_url = "https://ftp.ncbi.nlm.nih.gov/pathogen/Antimicrobial_resistance/AMRFinderPlus/database/latest/ReferenceGeneHierarchy.txt"
+  orphadata_p4_url = "https://www.orphadata.com/data/xml/en_product4.xml"
+  hpo_json_url = "https://purl.obolibrary.org/obo/hp.json"
+  loinc2hpo_url = "https://raw.githubusercontent.com/TheJacksonLaboratory/loinc2hpoAnnotation/master/loinc2hpo-annotations.tsv"
 
 # timing & io helpers
 
 func elapsed_ms(t0: MonoTime): float64 {.inline.} =
   float64((getMonoTime() - t0).inNanoseconds) / 1_000_000.0
 
-proc norm_slug(raw: string): string =
+func norm_slug(raw: string): string =
   var prev_sep = false
 
   for ch in raw.strip().toLowerAscii():
@@ -60,13 +72,13 @@ proc read_kb_json(path: string): tuple[node: JsonNode, read_ms: float64] =
 
   (parseJson(text), elapsed_ms(t0))
 
-proc split_csv(raw: string): seq[string] =
+func split_csv(raw: string): seq[string] =
   for part in raw.split(','):
     let cleaned = part.strip()
     if cleaned.len > 0:
       result.add(cleaned)
 
-proc parse_meas_csv(raw: string): JsonNode =
+func parse_meas_csv(raw: string): JsonNode =
   result = newJObject()
 
   for item in split_csv(raw):
@@ -173,6 +185,11 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
   let onsides_path = cache_dir / "onsides-v3.1.1.zip"
   let cpic_path = cache_dir / "cpic_db_dump-v1.62.0.sql.gz"
   let dilirank_path = cache_dir / "fda_dilirank.bin"
+  let fda_cyp_path = cache_dir / "fda_cyp_clinical.html"
+  let ncbi_amr_path = cache_dir / "ReferenceGeneHierarchy.txt"
+  let orpha_path = cache_dir / "en_product4.xml"
+  let hpo_path = cache_dir / "hp.json"
+  let loinc2hpo_path = cache_dir / "loinc2hpo-annotations.tsv"
   createDir(ddinter_dir)
 
   echo &"Fetching public clinical databases into {cache_dir} ..."
@@ -184,6 +201,11 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
     (onsides_zip_url, onsides_path),
     (cpic_sql_url, cpic_path),
     (fda_dilirank_url, dilirank_path),
+    (fda_cyp_url, fda_cyp_path),
+    (ncbi_amr_url, ncbi_amr_path),
+    (orphadata_p4_url, orpha_path),
+    (hpo_json_url, hpo_path),
+    (loinc2hpo_url, loinc2hpo_path),
   ]:
     if download_cached(url, dest, force):
       echo &"  downloaded {extractFilename(dest)} ({getFileSize(dest) div 1024} KB)"
@@ -202,30 +224,29 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
   let ades_out = if out_path == default_ci_kb: default_ades_kb else: out_dir / "ades_onsides.json.gz"
   let pgx_out = if out_path == default_ci_kb: default_pgx_kb else: out_dir / "pharmacogenomics_cpic.json.gz"
   let organ_out = if out_path == default_ci_kb: default_organ_kb else: out_dir / "organ_dosing_fda.json.gz"
+  let pk_out = if out_path == default_ci_kb: default_pk_kb else: out_dir / "pk_ddi_fda.json.gz"
+  let amr_out = if out_path == default_ci_kb: default_amr_kb else: out_dir / "amr_eucast_ncbi.json.gz"
+  let rare_out = if out_path == default_ci_kb: default_rare_dx_kb else: out_dir / "rare_dx_orphanet_hpo.json.gz"
 
   let t_build = getMonoTime()
   let py_code =
     "import sys; " &
-    "from clinical_calculator_tooluse import build_and_save_medrt_kb, build_and_save_onsides_kb, build_and_save_cpic_kb, build_and_save_organ_dosing_kb; " &
+    "from clinical_calculator_tooluse import build_and_save_medrt_kb, build_and_save_onsides_kb, build_and_save_cpic_kb, build_and_save_organ_dosing_kb, build_and_save_pk_ddi_kb, build_and_save_amr_kb, build_and_save_rare_dx_kb; " &
     "ci = build_and_save_medrt_kb(sys.argv[1], source_path=sys.argv[2], mesh_trees_path=sys.argv[3], ddinter_dir=sys.argv[4], ndc_path=sys.argv[5]); " &
     "ade = build_and_save_onsides_kb(sys.argv[6], onsides_path=sys.argv[7], ndc_path=sys.argv[5]); " &
     "pgx = build_and_save_cpic_kb(sys.argv[8], cpic_path=sys.argv[9], ndc_path=sys.argv[5]); " &
     "org = build_and_save_organ_dosing_kb(sys.argv[10], dilirank_path=sys.argv[11], ndc_path=sys.argv[5]); " &
-    "print(len(ci['reactive']['rules']), len(ade['reactive']['rules']), len(pgx['reactive']['rules']), len(org['reactive']['rules']))"
+    "pk = build_and_save_pk_ddi_kb(sys.argv[12], fda_html_path=sys.argv[13], ndc_path=sys.argv[5]); " &
+    "amr = build_and_save_amr_kb(sys.argv[14], ncbi_hierarchy_path=sys.argv[15], ndc_path=sys.argv[5]); " &
+    "rdx = build_and_save_rare_dx_kb(sys.argv[16], orphadata_path=sys.argv[17], hpo_json_path=sys.argv[18], loinc2hpo_path=sys.argv[19]); " &
+    "print(len(ci['reactive']['rules']), len(ade['reactive']['rules']), len(pgx['reactive']['rules']), len(org['reactive']['rules']), len(pk['reactive']['rules']), len(amr['reactive']['rules']), len(rdx['hypotheses']['hypotheses']))"
 
-  let build_cmd =
-    "PYTHONPATH=. python3 -c " & quoteShell(py_code) & " " &
-    quoteShell(out_path) & " " &
-    quoteShell(medrt_path) & " " &
-    quoteShell(mesh_path) & " " &
-    quoteShell(ddinter_dir) & " " &
-    quoteShell(ndc_path) & " " &
-    quoteShell(ades_out) & " " &
-    quoteShell(onsides_path) & " " &
-    quoteShell(pgx_out) & " " &
-    quoteShell(cpic_path) & " " &
-    quoteShell(organ_out) & " " &
-    quoteShell(dilirank_path)
+  let py_args = @[
+    out_path, medrt_path, mesh_path, ddinter_dir, ndc_path,
+    ades_out, onsides_path, pgx_out, cpic_path, organ_out, dilirank_path,
+    pk_out, fda_cyp_path, amr_out, ncbi_amr_path, rare_out, orpha_path, hpo_path, loinc2hpo_path,
+  ]
+  let build_cmd = "PYTHONPATH=. python3 -c " & quoteShell(py_code) & " " & py_args.map(quoteShell).join(" ")
 
   let (build_out, exit_code) = execCmdEx(build_cmd)
   if exit_code != 0:
@@ -233,19 +254,30 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
 
   let build_ms = elapsed_ms(t_build)
   let counts = build_out.strip().splitWhitespace()
-  echo &"  compiled   {out_path} ({getFileSize(out_path) div 1024} KB, {counts[0]} rules)"
-  echo &"  compiled   {ades_out} ({getFileSize(ades_out) div 1024} KB, {counts[1]} rules)"
-  echo &"  compiled   {pgx_out} ({getFileSize(pgx_out) div 1024} KB, {counts[2]} rules)"
-  echo &"  compiled   {organ_out} ({getFileSize(organ_out) div 1024} KB, {counts[3]} rules)  [total compile {build_ms:.0f} ms]"
+  for idx, entry in [
+    (out_path, "rules"), (ades_out, "rules"), (pgx_out, "rules"),
+    (organ_out, "rules"), (pk_out, "rules"), (amr_out, "rules"), (rare_out, "disorders"),
+  ]:
+    let (path, unit) = entry
+    let suffix = if idx == counts.high: &"  [total compile {build_ms:.0f} ms]" else: ""
+    echo &"  compiled   {path} ({getFileSize(path) div 1024} KB, {counts[idx]} {unit}){suffix}"
 
   # immediately load & verify all freshly compiled public kbs natively in nim
-  for kb_file in [out_path, ades_out, pgx_out, organ_out]:
+  for kb_file in [out_path, ades_out, pgx_out, organ_out, pk_out, amr_out]:
     let (bundle, read_ms) = read_kb_json(kb_file)
     let t_comp = getMonoTime()
     let sess = compile_reactive_session($bundle["reactive"])
     let comp_ms = elapsed_ms(t_comp)
     let stats = reactive_stats(sess)
     echo &"  nim load   {extractFilename(kb_file):<32} {stats[\"num_rules\"].getInt():>6} rules, {stats[\"num_fact_keys\"].getInt():>5} alpha keys (read={read_ms:.1f}ms, compile={comp_ms:.1f}ms)"
+
+  block:
+    let (bundle, read_ms) = read_kb_json(rare_out)
+    let t_comp = getMonoTime()
+    let hkb = compile_hypothesis_kb($bundle["hypotheses"])
+    let comp_ms = elapsed_ms(t_comp)
+    let stats = hypothesis_stats(hkb)
+    echo &"  nim load   {extractFilename(rare_out):<32} {stats[\"num_hypotheses\"].getInt():>6} hyps,  {stats[\"num_findings\"].getInt():>5} findings   (read={read_ms:.1f}ms, compile={comp_ms:.1f}ms)"
 
   echo &"  done       total={elapsed_ms(t_all):.0f}ms"
 
@@ -254,7 +286,7 @@ proc ensure_ci_kb(kb_path, cache_dir: string) =
     fetch_and_compile_ci_kb(cache_dir, kb_path, force = false)
 
 proc ensure_public_kbs(cache_dir: string) =
-  if not fileExists(default_ci_kb) or not fileExists(default_ades_kb) or not fileExists(default_pgx_kb) or not fileExists(default_organ_kb):
+  if not default_public_kbs.allIt(fileExists(it)):
     fetch_and_compile_ci_kb(cache_dir, default_ci_kb, force = false)
 
 # subcommands
@@ -269,7 +301,7 @@ proc cmd_load(target, cache_dir: string) =
         paths.add(path)
     paths.sort()
   else:
-    if target in [default_ci_kb, default_ades_kb, default_pgx_kb, default_organ_kb]:
+    if target in default_public_kbs:
       ensure_public_kbs(cache_dir)
     paths.add(target)
 

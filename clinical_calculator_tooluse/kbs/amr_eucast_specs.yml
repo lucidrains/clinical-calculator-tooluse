@@ -1,0 +1,386 @@
+source: EUCAST Expected Resistant Phenotypes v1.2 (2023) + IDSA 2024 AMR Guidance + NCBI AMRFinderPlus
+version: 'eucast-1.2+idsa-2024'
+
+# Ordered clinical severity precedence when a gene family maps to multiple AMR profiles (highest first)
+profile_priority_order:
+  - mbl_carbapenemase
+  - oxa_acinetobacter_carbapenemase
+  - kpc_carbapenemase
+  - oxa48_carbapenemase
+  - mrsa_pbp2a
+  - vre_vana
+  - vre_vanb
+  - colistin_mcr
+  - oxazolidinone_res
+  - daptomycin_res
+  - esbl
+  - ampc_beta_lactamase
+  - aminoglycoside_pan
+  - tigecycline_res
+  - mlsb_res
+
+# Canonical antimicrobial class taxonomy (maps resistance profiles & EUCAST classes -> canonical drug slugs)
+drug_classes:
+  penicillins_natural: [penicillin_g, ampicillin, amoxicillin]
+  penicillins_antistaph: [nafcillin, oxacillin, dicloxacillin]
+  penicillins_bl_bli: [amoxicillin_clavulanate, ampicillin_sulbactam, piperacillin, piperacillin_tazobactam]
+  cephalosporins_1_2: [cefazolin, cephalexin, cefuroxime]
+  cephamycins: [cefoxitin, cefotetan]
+  cephalosporins_3: [ceftriaxone, cefotaxime, ceftazidime, cefpodoxime, cefdinir]
+  cephalosporins_4: [cefepime]
+  cephalosporins_anti_mrsa: [ceftaroline]
+  carbapenems_group1: [ertapenem]
+  carbapenems_group2: [meropenem, imipenem, doripenem]
+  novel_bl_bli_serine: [ceftazidime_avibactam, meropenem_vaborbactam, imipenem_relebactam]
+  novel_bl_bli_pseudo: [ceftolozane_tazobactam]
+  monobactam: [aztreonam]
+  monobactam_bli: [aztreonam_avibactam]
+  siderophore_cephalosporin: [cefiderocol]
+  aminoglycosides: [gentamicin, tobramycin, amikacin, streptomycin, plazomicin]
+  fluoroquinolones: [ciprofloxacin, levofloxacin, moxifloxacin]
+  glycopeptides: [vancomycin, teicoplanin, dalbavancin, oritavancin]
+  lipopeptide: [daptomycin]
+  oxazolidinones: [linezolid, tedizolid]
+  macrolides: [azithromycin, clarithromycin, erythromycin]
+  lincosamides: [clindamycin]
+  tetracyclines: [doxycycline, minocycline, tetracycline]
+  glycylcyclines: [tigecycline]
+  sulfonamides: [sulfamethoxazole]
+  trimethoprim: [trimethoprim]
+  polymyxins: [colistin, polymyxin_b]
+  nitroimidazole: [metronidazole]
+  nitrofuran: [nitrofurantoin]
+  fosfomycin: [fosfomycin]
+  rifamycin: [rifampin]
+  phenicol: [chloramphenicol]
+
+# Acquired molecular resistance profiles (bridged from NCBI AMRFinderPlus ReferenceGeneHierarchy/Catalog)
+resistance_profiles:
+  mbl_carbapenemase:
+    label: Metallo-beta-lactamase (Ambler Class B; e.g. NDM/VIM/IMP)
+    citation: NCBI AMRFinderPlus & IDSA 2024 AMR Guidance (MBL Carbapenemase)
+    quote: Metallo-beta-lactamases (NDM, VIM, IMP) hydrolyze penicillins, cephalosporins, carbapenems, and serine BL/BLIs (ceftazidime-avibactam alone, meropenem-vaborbactam); aztreonam (with avibactam) and cefiderocol remain active.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, penicillins_bl_bli, cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, cephalosporins_anti_mrsa, carbapenems_group1, carbapenems_group2, novel_bl_bli_serine, novel_bl_bli_pseudo]
+    extra_facts: ['culture.kpc_or_mbl_pos:mbl', 'resistance.profile:mbl_carbapenemase']
+  kpc_carbapenemase:
+    label: KPC / Class A Serine Carbapenemase
+    citation: NCBI AMRFinderPlus & IDSA 2024 AMR Guidance (KPC Carbapenemase)
+    quote: Class A serine carbapenemases (e.g. KPC) inactivate penicillins, cephalosporins, aztreonam, and carbapenems; ceftazidime-avibactam, meropenem-vaborbactam, imipenem-relebactam, and cefiderocol remain active.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, penicillins_bl_bli, cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, cephalosporins_anti_mrsa, carbapenems_group1, carbapenems_group2, monobactam, novel_bl_bli_pseudo]
+    extra_facts: ['culture.kpc_or_mbl_pos:kpc', 'resistance.profile:kpc_carbapenemase']
+  oxa48_carbapenemase:
+    label: OXA-48-like Class D Carbapenemase (Enterobacterales)
+    citation: NCBI AMRFinderPlus & IDSA 2024 AMR Guidance (OXA-48 Carbapenemase)
+    quote: OXA-48-like carbapenemases inactivate penicillins, carbapenems, meropenem-vaborbactam, and imipenem-relebactam; ceftazidime-avibactam and cefiderocol are preferred active agents.
+    resistant_classes: [penicillins_natural, penicillins_bl_bli, carbapenems_group1, carbapenems_group2]
+    resistant_drugs: [meropenem_vaborbactam, imipenem_relebactam]
+  oxa_acinetobacter_carbapenemase:
+    label: Acinetobacter Class D Carbapenemase (OXA-23 / OXA-24/40 / OXA-58 / OXA-143)
+    citation: NCBI AMRFinderPlus & IDSA 2024 CRAB Guidance (Acinetobacter OXA Carbapenemase)
+    quote: Acinetobacter OXA-23/24/40/58/143 carbapenemases inactivate carbapenems and are NOT inhibited by avibactam, vaborbactam, or relebactam (ceftazidime-avibactam, meropenem-vaborbactam, and imipenem-relebactam are inactive); consider cefiderocol, sulbactam-durlobactam, high-dose ampicillin-sulbactam, minocycline, or polymyxin-based regimens.
+    resistant_classes: [penicillins_natural, carbapenems_group1, carbapenems_group2, novel_bl_bli_serine, novel_bl_bli_pseudo]
+    resistant_drugs: [piperacillin, piperacillin_tazobactam, amoxicillin_clavulanate]
+  esbl:
+    label: Extended-Spectrum Beta-Lactamase (ESBL; e.g. CTX-M)
+    citation: NCBI AMRFinderPlus & IDSA 2024 AMR Guidance (ESBL-Enterobacterales)
+    quote: ESBL enzymes (e.g. blaCTX-M) hydrolyze penicillins, 1st-4th generation cephalosporins, and aztreonam; carbapenems remain first-line for serious infections.
+    resistant_classes: [penicillins_natural, cephalosporins_1_2, cephalosporins_3, cephalosporins_4, monobactam]
+  ampc_beta_lactamase:
+    label: AmpC Beta-Lactamase (e.g. CMY/DHA/ACT/FOX)
+    citation: NCBI AMRFinderPlus & IDSA 2024 AMR Guidance (AmpC Beta-Lactamase)
+    quote: AmpC beta-lactamases inactivate penicillins, 1st-3rd generation cephalosporins, cephamycins, and aztreonam; cefepime and carbapenems are preferred active agents.
+    resistant_classes: [penicillins_natural, penicillins_bl_bli, cephalosporins_1_2, cephamycins, cephalosporins_3, monobactam]
+  beta_lactamase_narrow:
+    label: Narrow-Spectrum Beta-Lactamase (Penicillinase)
+    citation: NCBI AMRFinderPlus (Penicillinase / Narrow-Spectrum Beta-Lactamase)
+    quote: Penicillinases (e.g. blaZ, narrow-spectrum TEM/SHV) hydrolyze natural/aminopenicillins (penicillin G, ampicillin, amoxicillin).
+    resistant_classes: [penicillins_natural]
+  mrsa_pbp2a:
+    label: Methicillin Resistance (mecA/mecC PBP2a — MRSA)
+    citation: NCBI AMRFinderPlus & CLSI/EUCAST (mecA/mecC MRSA)
+    quote: mecA/mecC-encoded PBP2a confers resistance to all anti-staphylococcal penicillins, cephalosporins (except ceftaroline), and carbapenems; use vancomycin, daptomycin, linezolid, or ceftaroline.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, penicillins_bl_bli, cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, carbapenems_group1, carbapenems_group2]
+    extra_facts: ['culture.meca_pos:true', 'resistance.profile:mrsa']
+  vre_vana:
+    label: High-Level Glycopeptide Resistance (vanA — VRE)
+    citation: NCBI AMRFinderPlus & EUCAST (vanA Glycopeptide Resistance)
+    quote: vanA operon confers high-level resistance to vancomycin and teicoplanin; use daptomycin or linezolid.
+    resistant_drugs: [vancomycin, teicoplanin]
+  vre_vanb:
+    label: Vancomycin Resistance (vanB/vanC/vanD — VRE)
+    citation: NCBI AMRFinderPlus & EUCAST (vanB/vanC/vanD Vancomycin Resistance)
+    quote: vanB/vanC/vanD gene cluster confers resistance to vancomycin; avoid vancomycin and choose daptomycin or linezolid.
+    resistant_drugs: [vancomycin]
+  colistin_mcr:
+    label: Mobilized Colistin Resistance (mcr / Polymyxin)
+    citation: NCBI AMRFinderPlus (Polymyxin / Colistin Resistance)
+    quote: Colistin/polymyxin resistance determinants (e.g. mcr-1..10) modify lipid A and confer polymyxin resistance.
+    resistant_classes: [polymyxins]
+  oxazolidinone_res:
+    label: Oxazolidinone Resistance (cfr / optrA / poxtA)
+    citation: NCBI AMRFinderPlus (Oxazolidinone Resistance)
+    quote: Oxazolidinone resistance genes (cfr, optrA, poxtA) confer resistance to linezolid (and clindamycin/chloramphenicol for cfr).
+    resistant_classes: [oxazolidinones]
+  daptomycin_res:
+    label: Lipopeptide / Daptomycin Resistance
+    citation: NCBI AMRFinderPlus (Daptomycin Resistance)
+    quote: Acquired lipopeptide resistance determinant confers daptomycin non-susceptibility.
+    resistant_classes: [lipopeptide]
+  fluoroquinolone_res:
+    label: Fluoroquinolone Resistance (qnr / gyrA / parC / aac(6')-Ib-cr)
+    citation: NCBI AMRFinderPlus (Quinolone Resistance)
+    quote: Plasmid-mediated or target-site quinolone resistance determinants reduce fluoroquinolone activity; avoid empiric ciprofloxacin/levofloxacin.
+    resistant_classes: [fluoroquinolones]
+  aminoglycoside_pan:
+    label: Pan-Aminoglycoside Resistance (16S rRNA Methyltransferase; e.g. armA/rmtB)
+    citation: NCBI AMRFinderPlus (16S rRNA Methyltransferase Pan-Aminoglycoside Resistance)
+    quote: 16S rRNA methyltransferases (armA, rmtA-H, npmA) confer high-level resistance to gentamicin, tobramycin, and amikacin.
+    resistant_drugs: [gentamicin, tobramycin, amikacin]
+  aminoglycoside_gent_tobra:
+    label: Gentamicin / Tobramycin Resistance (AME)
+    citation: NCBI AMRFinderPlus (Aminoglycoside Modifying Enzyme)
+    quote: Aminoglycoside-modifying enzyme confers resistance to gentamicin and tobramycin.
+    resistant_drugs: [gentamicin, tobramycin]
+  aminoglycoside_gent:
+    label: Gentamicin Resistance (AME)
+    citation: NCBI AMRFinderPlus (Gentamicin Resistance)
+    quote: Aminoglycoside-modifying enzyme confers resistance to gentamicin.
+    resistant_drugs: [gentamicin]
+  aminoglycoside_amik_tobra:
+    label: Amikacin / Tobramycin Resistance (AME)
+    citation: NCBI AMRFinderPlus (Amikacin/Tobramycin Resistance)
+    quote: Aminoglycoside-modifying enzyme (e.g. aac(6')-Ib) confers resistance to amikacin and tobramycin.
+    resistant_drugs: [amikacin, tobramycin]
+  mlsb_res:
+    label: MLS_B Macrolide-Lincosamide Resistance (erm)
+    citation: NCBI AMRFinderPlus (MLS_B Resistance)
+    quote: erm ribosomal methylases confer cross-resistance to macrolides and clindamycin (inducible or constitutive MLS_B).
+    resistant_classes: [macrolides, lincosamides]
+  macrolide_res:
+    label: Macrolide Efflux/Inactivation Resistance (mef / mph)
+    citation: NCBI AMRFinderPlus (Macrolide Resistance)
+    quote: Macrolide efflux or phosphotransferase determinant confers resistance to azithromycin, clarithromycin, and erythromycin.
+    resistant_classes: [macrolides]
+  lincosamide_res:
+    label: Lincosamide Resistance (lnu / lsa)
+    citation: NCBI AMRFinderPlus (Lincosamide Resistance)
+    quote: Lincosamide nucleotidyltransferase/efflux determinant confers clindamycin resistance.
+    resistant_classes: [lincosamides]
+  tetracycline_res:
+    label: Tetracycline Resistance (tet)
+    citation: NCBI AMRFinderPlus (Tetracycline Resistance)
+    quote: Acquired tetracycline efflux/ribosomal-protection determinant confers resistance to tetracycline and doxycycline.
+    resistant_classes: [tetracyclines]
+  tigecycline_res:
+    label: Tigecycline Resistance (tet(X) / tmexCD)
+    citation: NCBI AMRFinderPlus (Tigecycline Resistance)
+    quote: Acquired tigecycline-inactivating/efflux determinant (e.g. tet(X), tmexCD-toprJ) confers resistance to tigecycline and tetracyclines.
+    resistant_classes: [tetracyclines, glycylcyclines]
+  trimethoprim_res:
+    label: Trimethoprim Resistance (dfrA)
+    citation: NCBI AMRFinderPlus (Trimethoprim Resistance)
+    quote: Resistant dihydrofolate reductase (dfrA) confers trimethoprim resistance (impairing TMP-SMX).
+    resistant_classes: [trimethoprim]
+  sulfonamide_res:
+    label: Sulfonamide Resistance (sul1/sul2/sul3)
+    citation: NCBI AMRFinderPlus (Sulfonamide Resistance)
+    quote: Resistant dihydropteroate synthase (sul) confers sulfonamide resistance (impairing TMP-SMX).
+    resistant_classes: [sulfonamides]
+  fosfomycin_res:
+    label: Fosfomycin Resistance (fosA/fosB)
+    citation: NCBI AMRFinderPlus (Fosfomycin Resistance)
+    quote: Glutathione/bacillithiol-S-transferase (fosA/fosB) inactivates fosfomycin.
+    resistant_classes: [fosfomycin]
+  rifampin_res:
+    label: Rifampin Resistance (rpoB / arr)
+    citation: NCBI AMRFinderPlus (Rifamycin Resistance)
+    quote: Rifamycin resistance determinant (arr / rpoB) confers resistance to rifampin.
+    resistant_classes: [rifamycin]
+  nitrofurantoin_res:
+    label: Nitrofurantoin Resistance (nfsA / nfsB)
+    citation: NCBI AMRFinderPlus (Nitrofuran Resistance)
+    quote: Nitroreductase loss-of-function (nfsA/nfsB) confers resistance to nitrofurantoin.
+    resistant_classes: [nitrofuran]
+
+# EUCAST Expected Resistant Phenotypes v1.2 (2023) — Authoritative Organism Intrinsic Resistance
+eucast_organisms:
+  enterococcus_faecalis:
+    name: Enterococcus faecalis
+    aliases: [e_faecalis, enterococcus, enterococcus_spp]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 2.2 Enterococcus spp.)
+    quote: Enterococcus faecalis is intrinsically resistant to all cephalosporins, aztreonam, clindamycin, trimethoprim-sulfamethoxazole, and low-level aminoglycosides (monotherapy).
+    resistant_classes: [cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, cephalosporins_anti_mrsa, monobactam, monobactam_bli, lincosamides, sulfonamides, trimethoprim, polymyxins, nitroimidazole]
+    resistant_drugs: [ertapenem, nafcillin, oxacillin]
+  enterococcus_faecium:
+    name: Enterococcus faecium
+    aliases: [e_faecium]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 2.2 Enterococcus spp.)
+    quote: Enterococcus faecium is intrinsically resistant to all cephalosporins, aztreonam, clindamycin, TMP-SMX, and routinely resistant to ampicillin/penicillins (PBP5 mutation).
+    resistant_classes: [penicillins_natural, penicillins_antistaph, penicillins_bl_bli, cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, cephalosporins_anti_mrsa, carbapenems_group1, carbapenems_group2, monobactam, monobactam_bli, lincosamides, sulfonamides, trimethoprim, polymyxins, nitroimidazole]
+  pseudomonas_aeruginosa:
+    name: Pseudomonas aeruginosa
+    aliases: [p_aeruginosa, pseudomonas, mdr_pseudomonas]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.2 Non-fermentative Gram-negatives)
+    quote: Pseudomonas aeruginosa is intrinsically resistant to aminopenicillins, amoxicillin-clavulanate, ampicillin-sulbactam, 1st/2nd/3rd-gen non-antipseudomonal cephalosporins (cefazolin, ceftriaxone, cefotaxime), ertapenem, tetracyclines/tigecycline, TMP-SMX, nitrofurantoin, and Gram-positive agents.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, cephalosporins_1_2, cephamycins, cephalosporins_anti_mrsa, carbapenems_group1, glycopeptides, lipopeptide, oxazolidinones, macrolides, lincosamides, tetracyclines, glycylcyclines, sulfonamides, trimethoprim, nitroimidazole, nitrofuran]
+    resistant_drugs: [amoxicillin_clavulanate, ampicillin_sulbactam, ceftriaxone, cefotaxime, cefpodoxime, cefdinir]
+  stenotrophomonas_maltophilia:
+    name: Stenotrophomonas maltophilia
+    aliases: [s_maltophilia, stenotrophomonas]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.2) & IDSA 2024 AMR Guidance
+    quote: Stenotrophomonas maltophilia harbors chromosomal L1 metallo-beta-lactamase and L2 beta-lactamase, conferring intrinsic resistance to ALL carbapenems, aminoglycosides, aztreonam, piperacillin-tazobactam, and most cephalosporins; prefer TMP-SMX, levofloxacin, minocycline, or cefiderocol.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, penicillins_bl_bli, cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, cephalosporins_anti_mrsa, carbapenems_group1, carbapenems_group2, novel_bl_bli_serine, novel_bl_bli_pseudo, monobactam, aminoglycosides, glycopeptides, lipopeptide, oxazolidinones, nitroimidazole, fosfomycin]
+  acinetobacter_baumannii:
+    name: Acinetobacter baumannii
+    aliases: [a_baumannii, acinetobacter]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.2)
+    quote: Acinetobacter baumannii is intrinsically resistant to ampicillin, amoxicillin, cefazolin, cefuroxime, ertapenem, aztreonam, fosfomycin, and Gram-positive agents.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, cephalosporins_1_2, cephamycins, carbapenems_group1, monobactam, fosfomycin, glycopeptides, lipopeptide, oxazolidinones, nitroimidazole]
+    resistant_drugs: [amoxicillin_clavulanate]
+  burkholderia_cepacia:
+    name: Burkholderia cepacia complex
+    aliases: [b_cepacia, burkholderia]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.2)
+    quote: Burkholderia cepacia is intrinsically resistant to polymyxins (colistin), aminoglycosides, ampicillin, amoxicillin, 1st/2nd-gen cephalosporins, ertapenem, imipenem, and fosfomycin.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, cephalosporins_1_2, cephamycins, aminoglycosides, polymyxins, fosfomycin, glycopeptides, lipopeptide, oxazolidinones, nitroimidazole]
+    resistant_drugs: [ertapenem, imipenem, amoxicillin_clavulanate, ampicillin_sulbactam]
+  klebsiella_pneumoniae:
+    name: Klebsiella pneumoniae
+    aliases: [k_pneumoniae, klebsiella, klebsiella_oxytoca, cre_enterobacterales]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.1 Enterobacterales)
+    quote: Klebsiella pneumoniae carries chromosomal SHV-1 penicillinase and is intrinsically resistant to ampicillin, amoxicillin, and Gram-positive-only agents.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, glycopeptides, lipopeptide, oxazolidinones, lincosamides, nitroimidazole]
+  enterobacter_cloacae:
+    name: Enterobacter cloacae complex
+    aliases: [e_cloacae, enterobacter, klebsiella_aerogenes, citrobacter_freundii, hafnia_alvei]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.1) & IDSA 2024 AmpC Guidance
+    quote: "Enterobacter cloacae / K. aerogenes / C. freundii carry inducible chromosomal AmpC beta-lactamase: intrinsically resistant to ampicillin, amoxicillin-clavulanate, ampicillin-sulbactam, 1st/2nd-gen cephalosporins, and cefoxitin; avoid 3rd-gen cephalosporins (ceftriaxone/ceftazidime) for invasive infections (prefer cefepime or carbapenem)."
+    resistant_classes: [penicillins_natural, penicillins_antistaph, cephalosporins_1_2, cephamycins, glycopeptides, lipopeptide, oxazolidinones, lincosamides, nitroimidazole]
+    resistant_drugs: [amoxicillin_clavulanate, ampicillin_sulbactam, ceftriaxone, cefotaxime, ceftazidime]
+  serratia_marcescens:
+    name: Serratia marcescens
+    aliases: [s_marcescens, serratia]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.1 Enterobacterales)
+    quote: Serratia marcescens is intrinsically resistant to ampicillin, amoxicillin-clavulanate, 1st/2nd-gen cephalosporins, nitrofurantoin, and polymyxins (colistin).
+    resistant_classes: [penicillins_natural, penicillins_antistaph, cephalosporins_1_2, cephamycins, polymyxins, nitrofuran, glycopeptides, lipopeptide, oxazolidinones, lincosamides, nitroimidazole]
+    resistant_drugs: [amoxicillin_clavulanate, ampicillin_sulbactam]
+  proteus_mirabilis:
+    name: Proteus mirabilis
+    aliases: [p_mirabilis, proteus]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.1 Enterobacterales)
+    quote: Proteus mirabilis is intrinsically resistant to colistin/polymyxin B, nitrofurantoin, and tetracyclines/tigecycline.
+    resistant_classes: [polymyxins, nitrofuran, tetracyclines, glycylcyclines, glycopeptides, lipopeptide, oxazolidinones, lincosamides, nitroimidazole]
+  morganella_morganii:
+    name: Morganella morganii
+    aliases: [m_morganii, morganella, proteus_vulgaris, providencia_stuartii, providencia]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.1 Enterobacterales)
+    quote: Morganella / Providencia / Proteus vulgaris are intrinsically resistant to ampicillin, amoxicillin-clavulanate, 1st/2nd-gen cephalosporins, colistin/polymyxin B, nitrofurantoin, and tetracyclines/tigecycline.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, cephalosporins_1_2, polymyxins, nitrofuran, tetracyclines, glycylcyclines, glycopeptides, lipopeptide, oxazolidinones, lincosamides, nitroimidazole]
+    resistant_drugs: [amoxicillin_clavulanate, ampicillin_sulbactam]
+  escherichia_coli:
+    name: Escherichia coli
+    aliases: [e_coli, enterobacteriaceae]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 1.1 Enterobacterales)
+    quote: Escherichia coli is intrinsically resistant to Gram-positive-restricted agents (vancomycin, daptomycin, linezolid, clindamycin, nafcillin/oxacillin) and metronidazole.
+    resistant_classes: [penicillins_antistaph, glycopeptides, lipopeptide, oxazolidinones, lincosamides, nitroimidazole]
+  staphylococcus_aureus:
+    name: Staphylococcus aureus
+    aliases: [s_aureus, staph_aureus, staphylococcus]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 2.1 Staphylococcus spp.)
+    quote: Staphylococcus aureus is intrinsically resistant to aztreonam, polymyxins (colistin), metronidazole, and ceftazidime.
+    resistant_classes: [monobactam, monobactam_bli, polymyxins, nitroimidazole]
+    resistant_drugs: [ceftazidime]
+  listeria_monocytogenes:
+    name: Listeria monocytogenes
+    aliases: [l_monocytogenes, listeria]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 2.5 Listeria monocytogenes)
+    quote: Listeria monocytogenes is intrinsically resistant to ALL cephalosporins (including ceftriaxone and cefepime), aztreonam, clindamycin, and polymyxins; treat with ampicillin (+ gentamicin) or TMP-SMX.
+    resistant_classes: [cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, cephalosporins_anti_mrsa, siderophore_cephalosporin, monobactam, monobactam_bli, lincosamides, polymyxins, nitroimidazole]
+  streptococcus_pneumoniae:
+    name: Streptococcus pneumoniae
+    aliases: [s_pneumoniae, strep_pneumoniae, streptococcus_pyogenes, s_pyogenes, streptococcus]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 2.3 Streptococcus spp.)
+    quote: Streptococci are intrinsically resistant to aztreonam, polymyxins, metronidazole, and aminoglycoside monotherapy.
+    resistant_classes: [monobactam, monobactam_bli, polymyxins, nitroimidazole, aminoglycosides]
+  bacteroides_fragilis:
+    name: Bacteroides fragilis
+    aliases: [b_fragilis, bacteroides]
+    citation: EUCAST Expected Resistant Phenotypes v1.2 (2023, Table 3 Anaerobes)
+    quote: Bacteroides fragilis is intrinsically resistant to aminoglycosides, aztreonam, ciprofloxacin, colistin, TMP-SMX, and natural penicillins/1st-gen cephalosporins; use metronidazole, piperacillin-tazobactam, ampicillin-sulbactam, or carbapenems.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, cephalosporins_1_2, monobactam, monobactam_bli, aminoglycosides, polymyxins, sulfonamides, trimethoprim, glycopeptides, lipopeptide]
+    resistant_drugs: [ciprofloxacin, ceftriaxone, cefepime]
+  mycoplasma_pneumoniae:
+    name: Mycoplasma / Chlamydophila / Legionella (Atypical Pathogens)
+    aliases: [mycoplasma, chlamydophila_pneumoniae, legionella_pneumophila, legionella]
+    citation: IDSA/ATS CAP Guidelines & Clinical Microbiology Spectrum (Cell-Wall-Active Inactivity)
+    quote: Atypical respiratory pathogens (Mycoplasma lacks a cell wall; Legionella is intracellular) are intrinsically resistant to all beta-lactams and glycopeptides; use macrolides, doxycycline, or respiratory fluoroquinolones.
+    resistant_classes: [penicillins_natural, penicillins_antistaph, penicillins_bl_bli, cephalosporins_1_2, cephamycins, cephalosporins_3, cephalosporins_4, cephalosporins_anti_mrsa, carbapenems_group1, carbapenems_group2, monobactam, monobactam_bli, glycopeptides, lipopeptide, nitroimidazole]
+
+# FDA-labeled anatomical / pharmacokinetic site-of-infection antimicrobial inactivation
+site_inactivation:
+  pneumonia:
+    label: Pulmonary Surfactant Inactivation (Pneumonia)
+    drugs: [daptomycin]
+    condition_facts:
+      - condition:pneumonia
+      - condition:community_acquired_pneumonia
+      - condition:hospital_acquired_pneumonia
+      - condition:ventilator_associated_pneumonia
+      - culture.source:community_pneumonia
+      - culture.source:ventilator_pneumonia
+      - diagnosis:pneumonia
+      - hypothesis:pneumonia
+    citation: FDA Cubicin (daptomycin) Prescribing Information (Section 5.2 Pneumonia) & IDSA Guidelines
+    quote: Daptomycin is inactivated by pulmonary surfactant and is not indicated for the treatment of pneumonia; choose vancomycin or linezolid for MRSA pneumonia.
+  systemic_or_upper_uti:
+    label: Inadequate Systemic / Renal Parenchymal Penetration (Bacteremia / Sepsis / Pyelonephritis)
+    drugs: [nitrofurantoin, fosfomycin]
+    condition_facts:
+      - condition:bacteremia
+      - condition:sepsis
+      - condition:septic_shock
+      - condition:pyelonephritis
+      - syndrome:sepsis
+      - syndrome:septic_shock
+      - culture.site:blood
+    citation: FDA Prescribing Information (Macrobid / Monurol) & IDSA Complicated UTI/Pyelonephritis Guidelines
+    quote: Oral nitrofurantoin and fosfomycin achieve therapeutic concentrations only in lower urinary tract urine and fail in bacteremia, sepsis, or pyelonephritis; select systemic antimicrobial therapy.
+
+# Context-gated clinical failure rules (e.g. MERINO trial: ESBL bacteremia/sepsis + piperacillin-tazobactam)
+context_gated_resistance:
+  esbl_invasive_merino:
+    profile: esbl
+    drugs: [piperacillin_tazobactam]
+    label: Invasive ESBL Infection (MERINO Trial — Carbapenem Preferred)
+    condition_facts:
+      - condition:bacteremia
+      - condition:sepsis
+      - condition:septic_shock
+      - syndrome:sepsis
+      - syndrome:septic_shock
+      - culture.site:blood
+    citation: Harris et al. MERINO Trial (JAMA 2018) & IDSA 2024 AMR Guidance (ESBL-E)
+    quote: In ESBL-producing Enterobacterales bloodstream infection/sepsis, piperacillin-tazobactam had significantly higher 30-day mortality than meropenem (12.3% vs 3.7%); avoid TZP for invasive ESBL and use a carbapenem (meropenem or ertapenem).
+
+# Authoritative ICU/inpatient antimicrobial brand -> canonical compound mappings (prevents BL/BLI stripping)
+supplemental_amr_brands:
+  avycaz: [ceftazidime_avibactam]
+  vabomere: [meropenem_vaborbactam]
+  recarbrio: [imipenem_relebactam]
+  zerbaxa: [ceftolozane_tazobactam]
+  emblaveo: [aztreonam_avibactam]
+  zosyn: [piperacillin_tazobactam]
+  unasyn: [ampicillin_sulbactam]
+  augmentin: [amoxicillin_clavulanate]
+  fetroja: [cefiderocol]
+  maxipime: [cefepime]
+  merrem: [meropenem]
+  invanz: [ertapenem]
+  cubicin: [daptomycin]
+  zyvox: [linezolid]
+  teflaro: [ceftaroline]
+  rocephin: [ceftriaxone]
+  bactrim: [sulfamethoxazole, trimethoprim]
+  septra: [sulfamethoxazole, trimethoprim]
+  tmp_smx: [sulfamethoxazole, trimethoprim]
+  co_trimoxazole: [sulfamethoxazole, trimethoprim]

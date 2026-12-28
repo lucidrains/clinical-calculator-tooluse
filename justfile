@@ -19,11 +19,11 @@ build:
     mkdir -p build
     {{nim}} c -d:release --opt:speed --hints:off -o:{{kb_bin}} {{kb_src}}
 
-# download MED-RT + MeSH + DDInter + openFDA NDC + OnSIDES + CPIC + FDA DILIrank into /tmp cache, compile all 4 public kbs, and load them in nim
+# download upstream public clinical databases into /tmp cache, compile all 7 public kbs, and load them in nim
 kb-fetch out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}}
 
-# force re-download upstream public databases into /tmp cache, recompile all 4 public kbs, and load them in nim
+# force re-download upstream public databases into /tmp cache, recompile all 7 public kbs, and load them in nim
 kb-refresh out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}} --force
 
@@ -50,6 +50,10 @@ demo-sim cache_dir=kb_cache: build
     ./{{kb_bin}} bench --cache-dir={{cache_dir}}
     @echo ""
     PYTHONPATH=. {{python}} scripts/demo_sim.py
+
+# run e2e clinical simulations across the 3 extended public kbs (pk/pd, amr, rare-dx)
+demo-extended-sim:
+    PYTHONPATH=. {{python}} scripts/demo_extended_kbs_sim.py
 
 # run nim standalone smoke test + full pytest suite
 test:

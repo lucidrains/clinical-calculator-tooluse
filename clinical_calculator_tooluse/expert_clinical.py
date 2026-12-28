@@ -70,6 +70,61 @@ from clinical_calculator_tooluse.public_kbs import (
     parse_onsides_zip,
     parse_openfda_ndc_json,
 )
+from clinical_calculator_tooluse.pk_ddi_kb import (
+    DEFAULT_PK_DDI_KB_PATH,
+    FDA_CYP_CLINICAL_URL,
+    PK_PD_BURDEN_SPECS_PATH,
+    FDACYPTransporterData,
+    attach_pk_ddi,
+    build_and_save_pk_ddi_kb,
+    build_pk_ddi_engine,
+    check_pk_ddi,
+    compile_pk_ddi_kb,
+    compose_with_pk_ddi,
+    download_fda_cyp_html,
+    load_pk_ddi_kb,
+    parse_fda_cyp_html,
+)
+from clinical_calculator_tooluse.amr_kb import (
+    AMR_EUCAST_SPECS_PATH,
+    DEFAULT_AMR_KB_PATH,
+    NCBI_AMR_CATALOG_URL,
+    NCBI_AMR_HIERARCHY_URL,
+    NCBIAMRData,
+    NCBIGeneFamilyRecord,
+    attach_amr,
+    build_amr_engine,
+    build_and_save_amr_kb,
+    check_antimicrobial_resistance,
+    compile_amr_kb,
+    compose_with_amr,
+    download_ncbi_amr_catalog,
+    download_ncbi_amr_hierarchy,
+    load_amr_kb,
+    parse_ncbi_amr_tsv,
+)
+from clinical_calculator_tooluse.rare_dx_kb import (
+    DEFAULT_RARE_DX_KB_PATH,
+    HPO_JSON_URL,
+    LOINC2HPO_TSV_URL,
+    LOINC_LAB_HPO_SPECS_PATH,
+    ORPHADATA_PRODUCT4_URL,
+    HPOOntologyData,
+    OrphadataAssociation,
+    OrphadataDisorder,
+    OrphadataHPOData,
+    build_and_save_rare_dx_kb,
+    build_rare_dx_engine,
+    compile_rare_dx_kb,
+    diagnose_rare_disease,
+    download_hpo_json,
+    download_loinc2hpo_tsv,
+    download_orphadata_product4,
+    load_rare_dx_kb,
+    parse_hpo_json,
+    parse_loinc2hpo_tsv,
+    parse_orphadata_product4_xml,
+)
 
 # constants & declarative contraindication mappings (loaded from kbs/contraindications_mappings.yml)
 
@@ -123,6 +178,9 @@ BUNDLE_FILES = dict(
     ades = 'ades_onsides.json.gz',
     pharmacogenomics = 'pharmacogenomics_cpic.json.gz',
     organ_dosing = 'organ_dosing_fda.json.gz',
+    pk_ddi = 'pk_ddi_fda.json.gz',
+    amr = 'amr_eucast_ncbi.json.gz',
+    rare_dx = 'rare_dx_orphanet_hpo.json.gz',
 )
 
 _CI_CFG = load_kb(KB_DIR / 'contraindications_mappings.yml')
@@ -1304,12 +1362,12 @@ def _filter_compiled_medrt_rules(
         if not rule_id.startswith('MESH_ISA_'):
             continue
         asserted_conds = {
-            fact[11:] for fact in rule.get('assert_facts', ())
+            fact.removeprefix('medrt_cond:') for fact in rule.get('assert_facts', ())
             if isinstance(fact, str) and fact.startswith('medrt_cond:')
         }
         if asserted_conds & needed['medrt_cond']:
             kept_isa.append(rule)
-            needed['medrt_cond'].add(rule_id[9:])
+            needed['medrt_cond'].add(rule_id.removeprefix('MESH_ISA_'))
 
     trimester_conds = {'pregnancy_trimester_first', 'pregnancy_trimester_second', 'pregnancy_trimester_third'}
     age_conds = {'infant_newborn', 'infant', 'child_preschool', 'child'}
@@ -1387,9 +1445,9 @@ def compose_with_contraindications(
         if not include_lab_contraindications:
             ci_rules = [rule for rule in ci_rules if not rule['id'].startswith(('LAB_CI_', 'LAB_GATE_'))]
 
-    avail_drugs = {rule['id'][11:] for rule in ci_rules if rule['id'].startswith('MEDRT_DRUG_')}
-    avail_present = {rule['id'][14:] for rule in ci_rules if rule['id'].startswith('MEDRT_PRESENT_')}
-    avail_conds = {rule['id'][11:] for rule in ci_rules if rule['id'].startswith('MEDRT_COND_')}
+    avail_drugs = {rule['id'].removeprefix('MEDRT_DRUG_') for rule in ci_rules if rule['id'].startswith('MEDRT_DRUG_')}
+    avail_present = {rule['id'].removeprefix('MEDRT_PRESENT_') for rule in ci_rules if rule['id'].startswith('MEDRT_PRESENT_')}
+    avail_conds = {rule['id'].removeprefix('MEDRT_COND_') for rule in ci_rules if rule['id'].startswith('MEDRT_COND_')}
     bridges: list[dict[str, Any]] = []
 
     hyp_kb = bundle.get('hypotheses')
@@ -1660,16 +1718,22 @@ def compose_with_clinical_safety(
     ades_kb = None,
     pgx_kb = None,
     organ_kb = None,
+    pk_kb = None,
+    amr_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
     include_pharmacogenomics: bool = True,
     include_organ_dosing: bool = True,
+    include_pk_ddi: bool = True,
+    include_amr: bool = True,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
     include_dose_adjust: bool = True,
     include_dilirank: bool = True,
+    include_phenoconversion: bool = True,
+    include_pd_burden: bool = True,
 ) -> dict[str, Any]:
     merged = _resolve_base_bundle(base_kb)
     if include_contraindications:
@@ -1693,6 +1757,16 @@ def compose_with_clinical_safety(
             merged, organ_kb = organ_kb, drug_filter = drug_filter,
             include_dilirank = include_dilirank,
         )
+    if include_pk_ddi:
+        merged = compose_with_pk_ddi(
+            merged, pk_kb = pk_kb, drug_filter = drug_filter,
+            include_phenoconversion = include_phenoconversion,
+            include_pd_burden = include_pd_burden,
+        )
+    if include_amr:
+        merged = compose_with_amr(
+            merged, amr_kb = amr_kb, drug_filter = drug_filter,
+        )
     return merged
 
 def attach_clinical_safety(
@@ -1702,16 +1776,22 @@ def attach_clinical_safety(
     ades_kb = None,
     pgx_kb = None,
     organ_kb = None,
+    pk_kb = None,
+    amr_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
     include_pharmacogenomics: bool = True,
     include_organ_dosing: bool = True,
+    include_pk_ddi: bool = True,
+    include_amr: bool = True,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
     include_dose_adjust: bool = True,
     include_dilirank: bool = True,
+    include_phenoconversion: bool = True,
+    include_pd_burden: bool = True,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
 ) -> ExpertEngine:
@@ -1721,21 +1801,107 @@ def attach_clinical_safety(
         ades_kb = ades_kb,
         pgx_kb = pgx_kb,
         organ_kb = organ_kb,
+        pk_kb = pk_kb,
+        amr_kb = amr_kb,
         drug_filter = drug_filter,
         include_contraindications = include_contraindications,
         include_ades = include_ades,
         include_pharmacogenomics = include_pharmacogenomics,
         include_organ_dosing = include_organ_dosing,
+        include_pk_ddi = include_pk_ddi,
+        include_amr = include_amr,
         include_ddinter_major = include_ddinter_major,
         include_lab_contraindications = include_lab_contraindications,
         include_wp = include_wp,
         include_dose_adjust = include_dose_adjust,
         include_dilirank = include_dilirank,
+        include_phenoconversion = include_phenoconversion,
+        include_pd_burden = include_pd_burden,
     )
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
     return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+
+_AMR_SITE_CONDITIONS = frozenset({
+    'pneumonia', 'community_acquired_pneumonia', 'hospital_acquired_pneumonia',
+    'ventilator_associated_pneumonia', 'bacteremia', 'sepsis', 'septic_shock', 'pyelonephritis',
+})
+
+def _merge_phenoconversion_pgx(
+    base_pgx_res: dict[str, Any],
+    pheno_recs: list[dict[str, str]],
+    *,
+    conditions: Iterable[str],
+    patient_profile: dict[str, Any] | None,
+    include_dose_adjust: bool,
+    pgx_engine: ExpertEngine | None,
+) -> dict[str, Any]:
+    victim_overrides: dict[str, dict[str, str]] = {}
+    for pr in pheno_recs:
+        vic, perp, ph = pr.get('victim', ''), pr.get('perpetrator', ''), pr.get('phenotype', '')
+        if not vic or vic == perp or '_' not in ph:
+            continue
+        gene, _, state = ph.partition('_')
+        if gene and state:
+            victim_overrides.setdefault(vic, {})[gene] = state
+
+    if not victim_overrides:
+        return base_pgx_res
+
+    # Phenoconversion replaces (overrides) genetic phenotype for (victim, gene) pairs
+    overridden_pairs = {(vic, gene) for vic, gmap in victim_overrides.items() for gene in gmap}
+
+    def _is_overridden(rec: dict[str, Any]) -> bool:
+        drug = rec.get('drug', '')
+        raw_genes = rec.get('genes') or rec.get('gene') or ()
+        genes = (
+            [str(g).lower() for g in raw_genes if g]
+            if isinstance(raw_genes, (list, tuple, set))
+            else [g.lower() for g in str(raw_genes).split('+') if g]
+        )
+        return any((drug, g) in overridden_pairs for g in genes)
+
+    kept_recs = [r for r in (base_pgx_res.get('recommendations') or ()) if not _is_overridden(r)]
+    seen_alerts = {r['alert'] for r in kept_recs}
+
+    by_state_set: dict[tuple[str, ...], list[str]] = {}
+    for vic, gmap in victim_overrides.items():
+        key = tuple(sorted(f'{gene}:{state}' for gene, state in gmap.items()))
+        by_state_set.setdefault(key, []).append(vic)
+
+    clean_profile = {
+        k: v for k, v in (patient_profile or {}).items()
+        if k not in ('pgx', 'pharmacogenomics')
+    } or None
+
+    for state_tuple, victims in by_state_set.items():
+        extra = check_pharmacogenomics(
+            sorted(victims),
+            pgx = list(state_tuple),
+            conditions = conditions,
+            patient_profile = clean_profile,
+            include_dose_adjust = include_dose_adjust,
+            engine = pgx_engine,
+        )
+        for rec in extra.get('recommendations') or ():
+            if rec['alert'] not in seen_alerts:
+                seen_alerts.add(rec['alert'])
+                kept_recs.append(rec)
+
+    avoid_drugs = sorted({r['drug'] for r in kept_recs if r.get('kind') == 'pgx_avoid'})
+    dose_adjust_drugs = sorted({r['drug'] for r in kept_recs if r.get('kind') == 'pgx_dose_adjust'})
+    fired_rules = sorted({r['rule_id'] for r in kept_recs if r.get('rule_id')})
+
+    return dict(
+        base_pgx_res,
+        actionable = bool(kept_recs),
+        avoid_drugs = avoid_drugs,
+        dose_adjust_drugs = dose_adjust_drugs,
+        recommendations = kept_recs,
+        alerts = sorted(seen_alerts),
+        fired_pgx_rules = fired_rules,
+    )
 
 def screen_clinical_medications(
     drugs: str | Iterable[str] = (),
@@ -1746,6 +1912,9 @@ def screen_clinical_medications(
     findings: Iterable[str] = (),
     allergies: Iterable[str] = (),
     pgx: dict[str, Any] | Iterable[str] | None = None,
+    organism: str | None = None,
+    organisms: Iterable[str] = (),
+    resistance_genes: Iterable[str] = (),
     egfr: float | None = None,
     crcl: float | None = None,
     child_pugh: str | int | float | None = None,
@@ -1756,10 +1925,14 @@ def screen_clinical_medications(
     include_wp: bool = True,
     include_dose_adjust: bool = True,
     include_dilirank: bool = True,
+    include_pk_ddi: bool = True,
+    include_amr: bool = True,
     ci_engine: ExpertEngine | None = None,
     ade_engine: ExpertEngine | None = None,
     pgx_engine: ExpertEngine | None = None,
     organ_engine: ExpertEngine | None = None,
+    pk_engine: ExpertEngine | None = None,
+    amr_engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
     cand_list = [drugs] if isinstance(drugs, str) else list(drugs)
     home_list = list(home_medications)
@@ -1768,7 +1941,7 @@ def screen_clinical_medications(
         (patient_profile or {}).get('medications') or ()
     )
     # Causal exposure split:
-    # - forward contraindications, PGx, and organ dosing screen candidate + active/home medications
+    # - forward contraindications, PGx, PK/PD, AMR, and organ dosing screen candidate + active/home medications
     # - reverse iatrogenic ADE attribution ONLY blames exposed (home/active) medications, never unstarted candidates
     exposed_meds = list(dict.fromkeys([*home_list, *active_list, *profile_meds]))
     all_meds = list(dict.fromkeys([*cand_list, *exposed_meds]))
@@ -1790,6 +1963,18 @@ def screen_clinical_medications(
         engine = ci_engine,
     ) if cand_list else dict(contraindicated = False, contraindicated_drugs = [], contraindications = [], alerts = [])
 
+    pk_res = check_pk_ddi(
+        cand_list or all_meds,
+        home_medications = list(dict.fromkeys([*home_list, *active_list])) if cand_list else (),
+        conditions = conditions,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        engine = pk_engine,
+    ) if (include_pk_ddi and all_meds) else dict(
+        actionable = False, avoid_drugs = [], interactions = [], phenoconversions = [],
+        derived_pgx_phenotypes = [], pd_burdens = [], outputs = {}, alerts = [],
+    )
+
     pgx_res = check_pharmacogenomics(
         all_meds,
         pgx = pgx,
@@ -1797,7 +1982,17 @@ def screen_clinical_medications(
         patient_profile = patient_profile,
         include_dose_adjust = include_dose_adjust,
         engine = pgx_engine,
-    ) if all_meds else dict(actionable = False, avoid_drugs = [], dose_adjust_drugs = [], recommendations = [], alerts = [])
+    ) if all_meds else dict(actionable = False, avoid_drugs = [], dose_adjust_drugs = [], recommendations = [], alerts = [], fired_pgx_rules = [])
+
+    if all_meds and pk_res.get('phenoconversions'):
+        pgx_res = _merge_phenoconversion_pgx(
+            pgx_res,
+            pk_res['phenoconversions'],
+            conditions = conditions,
+            patient_profile = patient_profile,
+            include_dose_adjust = include_dose_adjust,
+            pgx_engine = pgx_engine,
+        )
 
     ade_res = check_drug_induced_ades(
         exposed_meds,
@@ -1825,19 +2020,39 @@ def screen_clinical_medications(
         dili_risk_drugs = [], recommendations = [], outputs = {}, alerts = [],
     )
 
+    has_site_cond = any(slugify_label(c) in _AMR_SITE_CONDITIONS for c in conditions)
+    has_micro = bool(organism or organisms or resistance_genes or has_site_cond or exists(amr_engine))
+    amr_res = check_antimicrobial_resistance(
+        all_meds,
+        organism = organism,
+        organisms = organisms,
+        resistance_genes = resistance_genes,
+        conditions = conditions,
+        engine = amr_engine,
+    ) if (include_amr and all_meds and has_micro) else dict(
+        any_resistant = False, resistant_drugs = [], potentially_active_drugs = [],
+        detected_gene_families = [], active_resistance_profiles = [], findings = [], outputs = {}, alerts = [],
+    )
+
     all_alerts = sorted(
-        set(ci_res['alerts']) | set(pgx_res['alerts']) | set(ade_res['alerts']) | set(organ_res['alerts'])
+        set(ci_res['alerts']) | set(pgx_res['alerts']) | set(ade_res['alerts'])
+        | set(organ_res['alerts']) | set(pk_res['alerts']) | set(amr_res['alerts'])
     )
     return dict(
         queried_drugs = cand_list,
         home_medications = home_list,
         active_medications = active_list,
         any_alert = bool(all_alerts),
-        contraindicated = bool(ci_res['contraindicated'] or pgx_res['avoid_drugs'] or organ_res['avoid_drugs']),
+        contraindicated = bool(
+            ci_res['contraindicated'] or pgx_res['avoid_drugs']
+            or organ_res['avoid_drugs'] or pk_res['avoid_drugs'] or amr_res['any_resistant']
+        ),
         contraindications = ci_res,
         pharmacogenomics = pgx_res,
         drug_induced_ades = ade_res,
         organ_dosing = organ_res,
+        pk_ddi = pk_res,
+        antimicrobial_resistance = amr_res,
         alerts = all_alerts,
     )
 

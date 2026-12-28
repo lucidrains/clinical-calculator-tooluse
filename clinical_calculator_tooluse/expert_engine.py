@@ -2632,7 +2632,7 @@ def _regimen_drug_tokens(regimen: str, reactive_spec: dict[str, Any]) -> set[str
             for af in rule.get('assert_facts', ()):
                 if isinstance(af, str) and ':' in af:
                     pfx, val = af.split(':', 1)
-                    if pfx in ('medrt_drug', 'cpic_drug', 'organ_drug', 'drug'):
+                    if pfx in ('medrt_drug', 'cpic_drug', 'organ_drug', 'pk_drug', 'amr_drug', 'drug'):
                         tokens.add(val)
     return tokens
 
@@ -2646,6 +2646,7 @@ def _veto_alerts_for_drugs(
     veto_prefixes = (
         'contraindication:', 'boxed_warning:', 'lab_contraindication:',
         'pgx_avoid:', 'major_ddi:', 'renal_avoid:', 'hepatic_avoid:',
+        'pk_avoid:', 'amr_resistant:',
     )
 
     for alert in reactive_out.get('alerts') or ():
@@ -2671,6 +2672,14 @@ def _veto_alerts_for_drugs(
                     break
             elif pfx == 'hepatic_avoid':
                 if rid.startswith(f'ORGAN_HEPATIC_AVOID_{drug}__'):
+                    matched_prov = prov.get(rid, {})
+                    break
+            elif pfx == 'pk_avoid':
+                if rid.startswith(('PK_DDI_', 'PD_SEROTONIN_MAOI_')) and drug in rid and target in rid:
+                    matched_prov = prov.get(rid, {})
+                    break
+            elif pfx == 'amr_resistant':
+                if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid:
                     matched_prov = prov.get(rid, {})
                     break
             elif drug in rid and (target in rid or kind == 'allergy'):

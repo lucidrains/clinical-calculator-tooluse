@@ -1,0 +1,370 @@
+source: FDA Clinical Drug Interaction Tables + FDA Prescribing Information + AGS/ACB/CredibleMeds Open Clinical Mechanisms
+version: '2026.12'
+
+# Supplemental clinically critical CYP/transporter roles from FDA Prescribing Information
+# not listed verbatim in the abbreviated FDA clinical examples HTML table.
+supplemental_pk_roles:
+  apixaban:
+    moderate_sensitive_substrate: [cyp3a4]
+    transporter_substrate: [p_gp, bcrp]
+  rivaroxaban:
+    moderate_sensitive_substrate: [cyp3a4]
+    transporter_substrate: [p_gp, bcrp]
+  edoxaban:
+    transporter_substrate: [p_gp]
+  dabigatran:
+    transporter_substrate: [p_gp]
+  ritonavir:
+    strong_inhibitor: [cyp3a4]
+    transporter_inhibitor: [p_gp]
+  ketoconazole:
+    strong_inhibitor: [cyp3a4]
+    transporter_inhibitor: [p_gp]
+  itraconazole:
+    strong_inhibitor: [cyp3a4]
+    transporter_inhibitor: [p_gp]
+  amiodarone:
+    moderate_inhibitor: [cyp2c9]
+    transporter_inhibitor: [p_gp]
+  metronidazole:
+    moderate_inhibitor: [cyp2c9]
+  sulfamethoxazole:
+    moderate_inhibitor: [cyp2c9]
+  miconazole:
+    moderate_inhibitor: [cyp2c9]
+  codeine:
+    sensitive_substrate: [cyp2d6]
+  tamoxifen:
+    sensitive_substrate: [cyp2d6]
+  esomeprazole:
+    moderate_inhibitor: [cyp2c19]
+  fentanyl:
+    sensitive_substrate: [cyp3a4]
+  fluticasone:
+    sensitive_substrate: [cyp3a4]
+  bictegravir:
+    moderate_sensitive_substrate: [cyp3a4]
+    transporter_substrate: [p_gp]
+  oxycodone:
+    moderate_sensitive_substrate: [cyp3a4]
+  methadone:
+    moderate_sensitive_substrate: [cyp3a4, cyp2b6]
+  colchicine:
+    moderate_sensitive_substrate: [cyp3a4]
+    transporter_substrate: [p_gp]
+  cyclosporine:
+    moderate_inhibitor: [cyp3a4]
+    transporter_inhibitor: [p_gp]
+  dronedarone:
+    moderate_inhibitor: [cyp3a4]
+    transporter_inhibitor: [p_gp]
+  dofetilide:
+    transporter_substrate: [oct2, mate1]
+  st_johns_wort:
+    strong_inducer: [cyp3a4]
+    moderate_inducer: [cyp2c19]
+    transporter_inducer: [p_gp]
+  voriconazole:
+    strong_inhibitor: [cyp3a4, cyp2c19]
+    moderate_inhibitor: [cyp2c9]
+  fluconazole:
+    strong_inhibitor: [cyp2c19]
+    moderate_inhibitor: [cyp3a4, cyp2c9]
+  clarithromycin:
+    strong_inhibitor: [cyp3a4]
+    transporter_inhibitor: [p_gp]
+  rifampin:
+    strong_inducer: [cyp3a4, cyp2c19, cyp2c9]
+    moderate_inducer: [cyp2b6, cyp2c8]
+    transporter_inducer: [p_gp]
+  carbamazepine:
+    strong_inducer: [cyp3a4, cyp2b6]
+    moderate_inducer: [cyp2c9]
+    transporter_inducer: [p_gp]
+  phenytoin:
+    strong_inducer: [cyp3a4, cyp2c19]
+    moderate_inducer: [cyp2b6, cyp2c9]
+    transporter_inducer: [p_gp]
+
+# High-severity FDA-labeled PK mechanisms beyond single-enzyme CYP tables:
+# (a) Narrow therapeutic index (NTI) CYP2C9 substrates where moderate CYP2C9 inhibition requires empiric dose reduction/INR monitoring
+# (b) P-gp induction causing therapeutic failure on P-gp-dependent anticoagulants/immunosuppressants
+# (c) Dual strong CYP3A4 + P-gp inhibition contraindication on rivaroxaban
+# (d) Non-CYP carbapenem-induced acylpeptide hydrolase inhibition causing rapid 60-100% drop in valproate levels
+nti_cyp_substrates:
+  cyp1a2: [clozapine, theophylline]
+  cyp2c9: [warfarin, phenytoin]
+
+pgp_inducer_avoid_substrates: [dabigatran, apixaban, rivaroxaban, edoxaban, tacrolimus, cyclosporine]
+
+dual_cyp3a4_pgp_avoid_substrates:
+  rivaroxaban:
+    citation: FDA Xarelto (rivaroxaban) Prescribing Information (Section 7.2 Combined P-gp and Strong CYP3A4 Inhibitors)
+    quote: Combined P-gp and strong CYP3A4 inhibitor ({perp}) markedly increases rivaroxaban exposure and major hemorrhage risk; avoid concomitant use.
+
+non_cyp_pk_avoid:
+  - id: CARBAPENEM_VALPROATE
+    mechanism: carbapenem_valproate_clearance
+    severity: avoid
+    victims: [valproic_acid]
+    perpetrators: [meropenem, ertapenem, imipenem, doripenem]
+    citation: FDA Prescribing Information (Meropenem / Ertapenem / Imipenem / Depakote Section 7 Warnings)
+    quote: Carbapenem ({perp}) inhibits acylpeptide hydrolase and rapidly lowers serum valproic acid ({vic}) concentrations by 60-100%, risking breakthrough status epilepticus; avoid combination or use non-carbapenem antibiotic.
+  - id: ALLOPURINOL_THIOPURINE
+    mechanism: xanthine_oxidase_inhibition
+    severity: avoid
+    victims: [azathioprine, mercaptopurine]
+    perpetrators: [allopurinol, febuxostat]
+    citation: FDA Prescribing Information (Imuran / Purinethol / Zyloprim — Xanthine Oxidase Inhibition)
+    quote: Xanthine oxidase inhibitor ({perp}) blocks inactivation of {vic} (6-MP), increasing active thiopurine exposure ~4-fold with severe/fatal myelosuppression risk; avoid febuxostat or reduce thiopurine dose by 75% with allopurinol.
+  - id: VALPROATE_LAMOTRIGINE
+    mechanism: ugt1a4_inhibition
+    severity: dose_adjust
+    victims: [lamotrigine]
+    perpetrators: [valproic_acid]
+    citation: FDA Lamictal (lamotrigine) Boxed Warning & Section 7 (Valproate UGT1A4 Inhibition)
+    quote: Valproic acid ({perp}) inhibits UGT1A4 glucuronidation of {vic}, more than doubling exposure and markedly elevating life-threatening Stevens-Johnson syndrome (SJS/TEN) risk; cut dose >50% and use ultra-slow titration.
+
+# Drug-Drug-Gene phenoconversion bridges (strong enzyme inhibitor -> functional Poor Metabolizer)
+# Emitted only for perpetrator != victim so a drug never self-phenoconverts, and directly asserts
+# cpic_pgx:<gene>:poor_metabolizer so composed CPIC rules fire & retract automatically via TMS.
+phenoconversion:
+  cyp2d6:
+    gene: cyp2d6
+    state: poor_metabolizer
+    extra_perpetrators: [bupropion, fluoxetine, paroxetine, quinidine, terbinafine, mirabegron]
+    victims: [amitriptyline, atomoxetine, codeine, metoprolol, nortriptyline, paroxetine, tamoxifen, tramadol, vortioxetine]
+    citation: FDA CYP2D6 Strong Inhibitor Phenoconversion -> CPIC CYP2D6 Poor Metabolizer Bridge
+    guidance: Strong CYP2D6 inhibition phenoconverts a normal/intermediate metabolizer into a functional CYP2D6 Poor Metabolizer.
+  cyp2c19:
+    gene: cyp2c19
+    state: poor_metabolizer
+    extra_perpetrators: [fluvoxamine, fluconazole, fluoxetine, omeprazole, esomeprazole, voriconazole, ticlopidine]
+    victims: [amitriptyline, citalopram, clopidogrel, escitalopram, lansoprazole, omeprazole, pantoprazole, sertraline, voriconazole]
+    citation: FDA CYP2C19 Strong/Clinical Inhibitor Phenoconversion -> CPIC CYP2C19 Poor Metabolizer Bridge
+    guidance: Potent CYP2C19 inhibition phenoconverts metabolism into a functional CYP2C19 Poor Metabolizer (blunts clopidogrel bioactivation; raises victim exposure).
+  cyp2c9:
+    gene: cyp2c9
+    state: poor_metabolizer
+    extra_perpetrators: [fluconazole, amiodarone, miconazole]
+    victims: [celecoxib, flurbiprofen, fluvastatin, fosphenytoin, ibuprofen, lornoxicam, meloxicam, phenytoin, piroxicam, warfarin]
+    citation: FDA CYP2C9 Inhibitor Phenoconversion -> CPIC CYP2C9 Poor Metabolizer Bridge
+    guidance: Potent CYP2C9 inhibition phenoconverts metabolism into a functional CYP2C9 Poor Metabolizer (elevated bleeding/NSAID/phenytoin toxicity risk).
+
+# Multi-drug pharmacodynamic burden & cumulative toxicity classes
+pd_burden:
+  geriatric_age_threshold: 65.0
+  # 1. Triple Whammy AKI (3 disjoint classes: RAAS inhibitor + NSAID + Diuretic)
+  triple_whammy:
+    raas_inhibitors:
+      - lisinopril
+      - enalapril
+      - ramipril
+      - captopril
+      - benazepril
+      - quinapril
+      - fosinopril
+      - perindopril
+      - trandolapril
+      - losartan
+      - valsartan
+      - irbesartan
+      - candesartan
+      - olmesartan
+      - telmisartan
+      - sacubitril
+    nsaids:
+      - ibuprofen
+      - naproxen
+      - ketorolac
+      - diclofenac
+      - meloxicam
+      - indomethacin
+      - celecoxib
+      - piroxicam
+      - etodolac
+      - nabumetone
+      - sulindac
+    diuretics:
+      - furosemide
+      - bumetanide
+      - torsemide
+      - hydrochlorothiazide
+      - chlorthalidone
+      - metolazone
+      - indapamide
+      - spironolactone
+      - eplerenone
+      - triamterene
+      - amiloride
+
+  # 2. Anticholinergic Cognitive Burden (ACB Score 3 strong anticholinergics)
+  anticholinergic_acb3:
+    - diphenhydramine
+    - hydroxyzine
+    - amitriptyline
+    - nortriptyline
+    - doxepin
+    - imipramine
+    - oxybutynin
+    - tolterodine
+    - solifenacin
+    - benztropine
+    - trihexyphenidyl
+    - promethazine
+    - olanzapine
+    - clozapine
+    - quetiapine
+    - chlorpromazine
+    - scopolamine
+    - cyclobenzaprine
+    - paroxetine
+    - meclizine
+    - chlorpheniramine
+    - dicyclomine
+    - hyoscyamine
+
+  # 3. Cumulative Serotonergic Load (disjoint high-potency MAOI/oxazolidinone vs serotonergic agonists)
+  serotonergic:
+    maoi_class:
+      - linezolid
+      - methylene_blue
+      - phenelzine
+      - tranylcypromine
+      - isocarboxazid
+      - selegiline
+      - rasagiline
+    serotonergic_agents:
+      - fluoxetine
+      - sertraline
+      - paroxetine
+      - citalopram
+      - escitalopram
+      - fluvoxamine
+      - venlafaxine
+      - desvenlafaxine
+      - duloxetine
+      - amitriptyline
+      - nortriptyline
+      - clomipramine
+      - trazodone
+      - mirtazapine
+      - tramadol
+      - meperidine
+      - fentanyl
+      - methadone
+      - dextromethorphan
+      - sumatriptan
+      - rizatriptan
+      - buspirone
+      - lithium
+      - st_johns_wort
+    opioid_serotonergics:
+      - tramadol
+      - meperidine
+      - fentanyl
+      - methadone
+      - dextromethorphan
+      - st_johns_wort
+    ssri_snri:
+      - fluoxetine
+      - sertraline
+      - paroxetine
+      - citalopram
+      - escitalopram
+      - fluvoxamine
+      - venlafaxine
+      - desvenlafaxine
+      - duloxetine
+
+  # 4. Cumulative QTc-Prolonging Stacking (Known TdP risk drugs)
+  qtc_known_tdp:
+    - amiodarone
+    - sotalol
+    - dofetilide
+    - ibutilide
+    - dronedarone
+    - procainamide
+    - quinidine
+    - haloperidol
+    - droperidol
+    - ziprasidone
+    - ondansetron
+    - azithromycin
+    - clarithromycin
+    - erythromycin
+    - levofloxacin
+    - moxifloxacin
+    - ciprofloxacin
+    - fluconazole
+    - methadone
+    - citalopram
+    - escitalopram
+
+  # 5. Cumulative Nephrotoxin Stacking (high-risk inpatient combinations)
+  nephrotoxin_pairs:
+    - [vancomycin, piperacillin, 'Vancomycin + Piperacillin-Tazobactam carries markedly increased AKI risk (~2-3x vs cefepime/meropenem); switch anti-pseudomonal beta-lactam or monitor SCr/trough closely.']
+    - [vancomycin, gentamicin, 'Concurrent vancomycin + aminoglycoside causes synergistic acute tubular necrosis; avoid if possible and perform strict TDM.']
+    - [vancomycin, tobramycin, 'Concurrent vancomycin + aminoglycoside causes synergistic acute tubular necrosis; avoid if possible and perform strict TDM.']
+    - [vancomycin, amikacin, 'Concurrent vancomycin + aminoglycoside causes synergistic acute tubular necrosis; avoid if possible and perform strict TDM.']
+    - [vancomycin, amphotericin_b, 'Concurrent vancomycin + amphotericin B causes severe additive nephrotoxicity; monitor SCr/electrolytes daily.']
+    - [vancomycin, ketorolac, 'Concurrent vancomycin + ketorolac combines tubular toxicity with afferent arteriolar vasoconstriction; avoid NSAID.']
+    - [gentamicin, ketorolac, 'Aminoglycoside + NSAID causes synergistic nephrotoxicity; avoid NSAID.']
+    - [gentamicin, ibuprofen, 'Aminoglycoside + NSAID causes synergistic nephrotoxicity; avoid NSAID.']
+    - [gentamicin, naproxen, 'Aminoglycoside + NSAID causes synergistic nephrotoxicity; avoid NSAID.']
+    - [gentamicin, amphotericin_b, 'Aminoglycoside + amphotericin B causes severe synergistic nephrotoxicity; avoid combination.']
+    - [gentamicin, cyclosporine, 'Aminoglycoside + calcineurin inhibitor causes severe additive nephrotoxicity; avoid or monitor closely.']
+    - [gentamicin, tacrolimus, 'Aminoglycoside + calcineurin inhibitor causes severe additive nephrotoxicity; avoid or monitor closely.']
+    - [tacrolimus, ibuprofen, 'Calcineurin inhibitor + NSAID causes severe afferent arteriolar vasoconstriction and AKI; avoid NSAIDs.']
+    - [tacrolimus, naproxen, 'Calcineurin inhibitor + NSAID causes severe afferent arteriolar vasoconstriction and AKI; avoid NSAIDs.']
+    - [tacrolimus, ketorolac, 'Calcineurin inhibitor + ketorolac causes severe acute nephrotoxicity; avoid NSAIDs.']
+    - [cyclosporine, ibuprofen, 'Calcineurin inhibitor + NSAID causes severe acute nephrotoxicity; avoid NSAIDs.']
+    - [cyclosporine, naproxen, 'Calcineurin inhibitor + NSAID causes severe acute nephrotoxicity; avoid NSAIDs.']
+    - [cyclosporine, ketorolac, 'Calcineurin inhibitor + ketorolac causes severe acute nephrotoxicity; avoid NSAIDs.']
+    - [lithium, ibuprofen, 'NSAIDs decrease renal lithium clearance and precipitate acute lithium toxicity; avoid or monitor lithium levels closely.']
+    - [lithium, naproxen, 'NSAIDs decrease renal lithium clearance and precipitate acute lithium toxicity; avoid or monitor lithium levels closely.']
+    - [lithium, ketorolac, 'Ketorolac markedly reduces renal lithium clearance and precipitates acute lithium toxicity; avoid.']
+    - [methotrexate, ibuprofen, 'NSAIDs impair renal tubular secretion of methotrexate, risking severe myelosuppression/nephrotoxicity; avoid with moderate/high-dose MTX.']
+    - [methotrexate, naproxen, 'NSAIDs impair renal tubular secretion of methotrexate, risking severe myelosuppression/nephrotoxicity; avoid with moderate/high-dose MTX.']
+    - [methotrexate, ketorolac, 'Ketorolac impairs renal clearance of methotrexate, risking fatal pancytopenia/AKI; avoid.']
+
+  # 6. High-Risk Therapeutic Duplication classes
+  therapeutic_duplication:
+    dual_raas_blockade:
+      label: Dual RAAS Blockade (ACEi / ARB / ARNI)
+      severity: avoid
+      citation: ACC/AHA & KDIGO Guidelines (ONTARGET / VA NEPHRON-D Dual RAAS Contraindication)
+      quote: Dual RAAS blockade (ACEi + ARB or duplicate ACEi/ARB) increases hyperkalemia, hypotension, and AKI without mortality benefit; avoid.
+      groups:
+        - [lisinopril, enalapril, ramipril, captopril, benazepril, quinapril, fosinopril, perindopril, trandolapril]
+        - [losartan, valsartan, irbesartan, candesartan, olmesartan, telmisartan]
+    dual_anticoagulation:
+      label: Duplicate Therapeutic Anticoagulation
+      severity: avoid
+      citation: ACCP / ISTH Anticoagulation Stewardship (Duplicate Anticoagulant Safety)
+      quote: Concurrent use of two systemic anticoagulants (outside brief intentional warfarin bridging) markedly elevates major hemorrhage risk; reconcile immediately.
+      members: [apixaban, rivaroxaban, dabigatran, edoxaban, warfarin, enoxaparin, fondaparinux, heparin]
+    dual_nsaid:
+      label: Duplicate Systemic NSAIDs
+      severity: avoid
+      citation: FDA NSAID Class Labeling & AGS Beers Criteria
+      quote: Concurrent systemic NSAIDs increase GI hemorrhage, ulceration, and AKI risk without added analgesia; avoid duplication.
+      members: [ibuprofen, naproxen, ketorolac, diclofenac, meloxicam, indomethacin, celecoxib, piroxicam]
+    dual_beta_blocker:
+      label: Duplicate Systemic Beta-Blockers
+      severity: warn
+      citation: ACC/AHA Cardiovascular Medication Reconciliation
+      quote: Duplicate systemic beta-blockers increase severe bradycardia, heart block, and hypotension risk; reconcile therapy.
+      members: [metoprolol, carvedilol, atenolol, bisoprolol, propranolol, nadolol, labetalol, sotalol]
+    dual_statin:
+      label: Duplicate Statin Therapy
+      severity: warn
+      citation: ACC/AHA Lipid Safety Guidelines
+      quote: Duplicate HMG-CoA reductase inhibitors elevate rhabdomyolysis and hepatotoxicity risk without added benefit; reconcile therapy.
+      members: [atorvastatin, rosuvastatin, simvastatin, pravastatin, lovastatin, fluvastatin, pitavastatin]
+    dual_benzodiazepine:
+      label: Duplicate Benzodiazepines
+      severity: warn
+      citation: FDA Benzodiazepine Boxed Warning & AGS Beers Criteria
+      quote: Duplicate benzodiazepines compound CNS/respiratory depression, falls, and delirium risk; reconcile therapy.
+      members: [lorazepam, diazepam, alprazolam, clonazepam, midazolam, temazepam, chlordiazepoxide]
