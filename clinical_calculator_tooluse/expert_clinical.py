@@ -17,7 +17,8 @@ from clinical_calculator_tooluse.calculators import (
     wells_criteria_dvt, wells_criteria_pe,
 )
 from clinical_calculator_tooluse.expert_engine import (
-    ExpertEngine, _iter_keyed, default, exists, load_kb, run_calculators, save_kb, slugify_label,
+    ExpertEngine, _iter_keyed, default, engine_backend_cache_key, exists,
+    load_kb, run_calculators, save_kb, slugify_label,
 )
 from clinical_calculator_tooluse.public_kbs import (
     CPIC_SQL_GZ_URL,
@@ -1264,9 +1265,9 @@ def build_and_save_medrt_kb(
 
 # loading, composition & screening
 
-_ENGINES: dict[str, ExpertEngine] = {}
+_ENGINES: dict[tuple[Any, ...], ExpertEngine] = {}
 _CACHED_CI_KB: dict[str, Any] | None = None
-_CACHED_CI_ENGINE: ExpertEngine | None = None
+_CACHED_CI_ENGINES: dict[tuple[Any, ...], ExpertEngine] = {}
 
 def load_contraindications_kb(path: str | Path = DEFAULT_CONTRAINDICATIONS_KB_PATH) -> dict[str, Any]:
     global _CACHED_CI_KB
@@ -1277,14 +1278,18 @@ def load_contraindications_kb(path: str | Path = DEFAULT_CONTRAINDICATIONS_KB_PA
         return copy.deepcopy(_CACHED_CI_KB)
     return load_kb(kb_path)
 
-def build_contraindications_engine(path: str | Path = DEFAULT_CONTRAINDICATIONS_KB_PATH) -> ExpertEngine:
-    global _CACHED_CI_ENGINE
+def build_contraindications_engine(
+    path: str | Path = DEFAULT_CONTRAINDICATIONS_KB_PATH,
+    *,
+    backend: Any = None,
+) -> ExpertEngine:
     kb_path = Path(path)
     if kb_path == DEFAULT_CONTRAINDICATIONS_KB_PATH:
-        if not exists(_CACHED_CI_ENGINE):
-            _CACHED_CI_ENGINE = ExpertEngine.from_dict(load_contraindications_kb(kb_path))
-        return _CACHED_CI_ENGINE
-    return ExpertEngine.from_file(kb_path)
+        ckey = engine_backend_cache_key(backend)
+        if ckey not in _CACHED_CI_ENGINES:
+            _CACHED_CI_ENGINES[ckey] = ExpertEngine.from_dict(load_contraindications_kb(kb_path), backend = backend)
+        return _CACHED_CI_ENGINES[ckey]
+    return ExpertEngine.from_file(kb_path, backend = backend)
 
 def _resolve_base_bundle(base_kb: dict[str, Any] | str | Path | ExpertEngine) -> dict[str, Any]:
     if isinstance(base_kb, ExpertEngine):
@@ -1528,6 +1533,7 @@ def attach_contraindications(
     include_lab_contraindications: bool = True,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
+    backend: Any = None,
 ) -> ExpertEngine:
     merged = compose_with_contraindications(
         base_kb, contraindications_kb = contraindications_kb, drug_filter = drug_filter,
@@ -1537,7 +1543,8 @@ def attach_contraindications(
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
-    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+        backend = default(backend, base_kb.backend)
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
 _ALERT_RULE_TEMPLATES = {
     ('contraindication', 'ci_with'): ('contraindicated', ('MEDRT_CI_WITH_{drug}__{target}',)),
@@ -1567,7 +1574,7 @@ def check_contraindications(
     include_major_ddi: bool = True,
     engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
-    ci_engine = default(engine, build_contraindications_engine())
+    ci_engine = engine if exists(engine) else build_contraindications_engine()
     drug_slugs = _norm_drug_keys([drugs] if isinstance(drugs, str) else drugs)
 
     profile = copy.deepcopy(dict(patient_profile or {}))
@@ -1683,14 +1690,16 @@ def check_contraindications(
 def run_clinical_calculators(calculator_inputs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return run_calculators(calculator_inputs, CLINICAL_CALCULATOR_FNS, label_attrs = CLINICAL_LABEL_ATTRS)
 
-def get_engine(name: str) -> ExpertEngine:
-    if name not in _ENGINES:
-        _ENGINES[name] = ExpertEngine.from_file(
+def get_engine(name: str, *, backend: Any = None) -> ExpertEngine:
+    ckey = (name, engine_backend_cache_key(backend))
+    if ckey not in _ENGINES:
+        _ENGINES[ckey] = ExpertEngine.from_file(
             KB_DIR / BUNDLE_FILES[name],
             calculators = CLINICAL_CALCULATOR_FNS,
             label_attrs = CLINICAL_LABEL_ATTRS,
+            backend = backend,
         )
-    return _ENGINES[name]
+    return _ENGINES[ckey]
 
 def build_antimicrobial_kb() -> dict[str, Any]:
     return load_kb(KB_DIR / 'antimicrobial.yml')
@@ -1701,11 +1710,12 @@ def build_acid_base_aki_kb() -> dict[str, Any]:
 def build_acid_base_renal_kb() -> dict[str, Any]:
     return load_kb(KB_DIR / 'acid_base_renal.yml')['hypotheses']
 
-def build_icu_multiorgan_engine() -> ExpertEngine:
+def build_icu_multiorgan_engine(*, backend: Any = None) -> ExpertEngine:
     return ExpertEngine.from_file(
         KB_DIR / BUNDLE_FILES['icu'],
         calculators = CLINICAL_CALCULATOR_FNS,
         label_attrs = CLINICAL_LABEL_ATTRS,
+        backend = backend,
     )
 
 def build_contraindications_kb() -> dict[str, Any]:
@@ -1794,6 +1804,7 @@ def attach_clinical_safety(
     include_pd_burden: bool = True,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
+    backend: Any = None,
 ) -> ExpertEngine:
     merged = compose_with_clinical_safety(
         base_kb,
@@ -1821,7 +1832,8 @@ def attach_clinical_safety(
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
-    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+        backend = default(backend, base_kb.backend)
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
 _AMR_SITE_CONDITIONS = frozenset({
     'pneumonia', 'community_acquired_pneumonia', 'hospital_acquired_pneumonia',

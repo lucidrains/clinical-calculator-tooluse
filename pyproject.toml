@@ -1,6 +1,6 @@
 [project]
 name = "clinical-calculator-tooluse"
-version = "0.0.3"
+version = "0.0.4"
 description = "Clinical Calculator Tool Use"
 authors = [
     { name = "Phil Wang", email = "lucidrains@gmail.com" }

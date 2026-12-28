@@ -8,7 +8,7 @@ import re
 from typing import Any, Callable, Iterable
 
 from clinical_calculator_tooluse.expert_engine import (
-    ExpertEngine, default, exists, load_kb, save_kb, slugify_label,
+    ExpertEngine, default, engine_backend_cache_key, exists, load_kb, save_kb, slugify_label,
 )
 from clinical_calculator_tooluse.public_kbs import (
     DRUG_SYNONYM_TO_CANONICAL,
@@ -699,7 +699,7 @@ def build_and_save_amr_kb(
 # loading, composition & screening
 
 _CACHED_AMR_KB: dict[str, Any] | None = None
-_CACHED_AMR_ENGINE: ExpertEngine | None = None
+_CACHED_AMR_ENGINES: dict[tuple[Any, ...], ExpertEngine] = {}
 
 def load_amr_kb(path: str | Path = DEFAULT_AMR_KB_PATH) -> dict[str, Any]:
     global _CACHED_AMR_KB
@@ -710,14 +710,14 @@ def load_amr_kb(path: str | Path = DEFAULT_AMR_KB_PATH) -> dict[str, Any]:
         return copy.deepcopy(_CACHED_AMR_KB)
     return load_kb(kb_path)
 
-def build_amr_engine(path: str | Path = DEFAULT_AMR_KB_PATH) -> ExpertEngine:
-    global _CACHED_AMR_ENGINE
+def build_amr_engine(path: str | Path = DEFAULT_AMR_KB_PATH, *, backend: Any = None) -> ExpertEngine:
     kb_path = Path(path)
     if kb_path == DEFAULT_AMR_KB_PATH:
-        if not exists(_CACHED_AMR_ENGINE):
-            _CACHED_AMR_ENGINE = ExpertEngine.from_dict(load_amr_kb(kb_path))
-        return _CACHED_AMR_ENGINE
-    return ExpertEngine.from_file(kb_path)
+        ckey = engine_backend_cache_key(backend)
+        if ckey not in _CACHED_AMR_ENGINES:
+            _CACHED_AMR_ENGINES[ckey] = ExpertEngine.from_dict(load_amr_kb(kb_path), backend = backend)
+        return _CACHED_AMR_ENGINES[ckey]
+    return ExpertEngine.from_file(kb_path, backend = backend)
 
 def _filter_amr_rules(rules: list[dict[str, Any]], wanted_drugs: set[str]) -> list[dict[str, Any]]:
     wanted_keys = {f'amr_drug:{d}' for d in wanted_drugs}
@@ -816,12 +816,14 @@ def attach_amr(
     drug_filter = None,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
+    backend: Any = None,
 ) -> ExpertEngine:
     merged = compose_with_amr(base_kb, amr_kb = amr_kb, drug_filter = drug_filter)
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
-    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+        backend = default(backend, base_kb.backend)
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
 def _resolve_amr_rule_id(mech_type: str, source: str, drug: str) -> str:
     prefix_map = dict(intrinsic = 'AMR_INTRINSIC', site_inactivation = 'AMR_SITE')
@@ -836,7 +838,7 @@ def check_antimicrobial_resistance(
     conditions: Iterable[str] = (),
     engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
-    amr_engine = default(engine, build_amr_engine())
+    amr_engine = engine if exists(engine) else build_amr_engine()
     drug_list = [drugs] if isinstance(drugs, str) else list(drugs)
     drug_slugs = [_norm_drug_slug(d) for d in drug_list if _norm_drug_slug(d)]
     org_list = ([organism] if exists(organism) and organism else []) + list(organisms)

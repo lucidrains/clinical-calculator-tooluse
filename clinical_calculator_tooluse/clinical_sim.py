@@ -2148,16 +2148,17 @@ class SimScenarioBundle:
     expected_unsafe_complications: tuple[str, ...]
     available_interventions: tuple[str, ...]
 
-    def build_expert_engine(self) -> ExpertEngine:
-        return ExpertEngine.from_dict(self.kb)
+    def build_expert_engine(self, *, backend: Any = None) -> ExpertEngine:
+        return ExpertEngine.from_dict(self.kb, backend = backend)
 
     def build_sim(
         self, *, with_expert: bool = True, alias_map = None, seed: int | None = 0,
         enable_noise: bool = False, sample_initial_variation: bool = False,
+        backend: Any = None,
     ) -> ClinicalSimulator:
         return ClinicalSimulator(
             self.scenario,
-            expert_engine = self.build_expert_engine() if with_expert else None,
+            expert_engine = self.build_expert_engine(backend = backend) if with_expert else None,
             alias_map = alias_map, seed = seed,
             enable_noise = enable_noise, sample_initial_variation = sample_initial_variation,
         )

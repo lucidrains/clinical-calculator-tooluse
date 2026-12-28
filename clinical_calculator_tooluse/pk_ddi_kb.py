@@ -7,7 +7,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator
 
 from clinical_calculator_tooluse.expert_engine import (
-    ExpertEngine, default, exists, load_kb, save_kb, slugify_label,
+    ExpertEngine, default, engine_backend_cache_key, exists, load_kb, save_kb, slugify_label,
 )
 from clinical_calculator_tooluse.public_kbs import (
     DRUG_SYNONYM_TO_CANONICAL,
@@ -964,7 +964,7 @@ def build_and_save_pk_ddi_kb(
 # loading, composition & screening
 
 _CACHED_PK_KB: dict[str, Any] | None = None
-_CACHED_PK_ENGINE: ExpertEngine | None = None
+_CACHED_PK_ENGINES: dict[tuple[Any, ...], ExpertEngine] = {}
 
 def load_pk_ddi_kb(path: str | Path = DEFAULT_PK_DDI_KB_PATH) -> dict[str, Any]:
     global _CACHED_PK_KB
@@ -975,14 +975,14 @@ def load_pk_ddi_kb(path: str | Path = DEFAULT_PK_DDI_KB_PATH) -> dict[str, Any]:
         return copy.deepcopy(_CACHED_PK_KB)
     return load_kb(kb_path)
 
-def build_pk_ddi_engine(path: str | Path = DEFAULT_PK_DDI_KB_PATH) -> ExpertEngine:
-    global _CACHED_PK_ENGINE
+def build_pk_ddi_engine(path: str | Path = DEFAULT_PK_DDI_KB_PATH, *, backend: Any = None) -> ExpertEngine:
     kb_path = Path(path)
     if kb_path == DEFAULT_PK_DDI_KB_PATH:
-        if not exists(_CACHED_PK_ENGINE):
-            _CACHED_PK_ENGINE = ExpertEngine.from_dict(load_pk_ddi_kb(kb_path))
-        return _CACHED_PK_ENGINE
-    return ExpertEngine.from_file(kb_path)
+        ckey = engine_backend_cache_key(backend)
+        if ckey not in _CACHED_PK_ENGINES:
+            _CACHED_PK_ENGINES[ckey] = ExpertEngine.from_dict(load_pk_ddi_kb(kb_path), backend = backend)
+        return _CACHED_PK_ENGINES[ckey]
+    return ExpertEngine.from_file(kb_path, backend = backend)
 
 def _filter_pk_ddi_rules(rules: list[dict[str, Any]], wanted_drugs: set[str]) -> list[dict[str, Any]]:
     main_pfx = (
@@ -1074,6 +1074,7 @@ def attach_pk_ddi(
     include_pd_burden: bool = True,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
+    backend: Any = None,
 ) -> ExpertEngine:
     merged = compose_with_pk_ddi(
         base_kb, pk_kb = pk_kb, drug_filter = drug_filter,
@@ -1083,7 +1084,8 @@ def attach_pk_ddi(
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
-    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+        backend = default(backend, base_kb.backend)
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
 def _resolve_pk_rule_id(kind: str, subject: str, mech: str, other: str, active_set: set[str]) -> str:
     if kind == 'pk_phenoconversion':
@@ -1138,7 +1140,7 @@ def check_pk_ddi(
     measurements: dict[str, Any] | None = None,
     engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
-    pk_engine = default(engine, build_pk_ddi_engine())
+    pk_engine = engine if exists(engine) else build_pk_ddi_engine()
     drug_list = [drugs] if isinstance(drugs, str) else list(drugs)
     drug_slugs = [_norm_drug_slug(d) for d in drug_list if _norm_drug_slug(d)]
     home_slugs = [_norm_drug_slug(d) for d in home_medications if _norm_drug_slug(d)]

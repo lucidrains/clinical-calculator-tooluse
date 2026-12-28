@@ -11,7 +11,7 @@ from typing import Any, Iterable
 import xml.etree.ElementTree as ET
 
 from clinical_calculator_tooluse.expert_engine import (
-    ExpertEngine, default, exists, load_kb, save_kb, slugify_label,
+    ExpertEngine, default, engine_backend_cache_key, exists, load_kb, save_kb, slugify_label,
 )
 from clinical_calculator_tooluse.public_kbs import KB_DIR, _download_file, _fetch_bytes
 
@@ -574,7 +574,7 @@ def build_and_save_rare_dx_kb(
 # loading & INTERNIST-1 differential diagnosis API
 
 _CACHED_RARE_DX_KB: dict[str, Any] | None = None
-_CACHED_RARE_DX_ENGINE: ExpertEngine | None = None
+_CACHED_RARE_DX_ENGINES: dict[tuple[Any, ...], ExpertEngine] = {}
 
 def load_rare_dx_kb(path: str | Path = DEFAULT_RARE_DX_KB_PATH) -> dict[str, Any]:
     global _CACHED_RARE_DX_KB
@@ -585,14 +585,14 @@ def load_rare_dx_kb(path: str | Path = DEFAULT_RARE_DX_KB_PATH) -> dict[str, Any
         return copy.deepcopy(_CACHED_RARE_DX_KB)
     return load_kb(kb_path)
 
-def build_rare_dx_engine(path: str | Path = DEFAULT_RARE_DX_KB_PATH) -> ExpertEngine:
-    global _CACHED_RARE_DX_ENGINE
+def build_rare_dx_engine(path: str | Path = DEFAULT_RARE_DX_KB_PATH, *, backend: Any = None) -> ExpertEngine:
     kb_path = Path(path)
     if kb_path == DEFAULT_RARE_DX_KB_PATH:
-        if not exists(_CACHED_RARE_DX_ENGINE):
-            _CACHED_RARE_DX_ENGINE = ExpertEngine.from_dict(load_rare_dx_kb(kb_path))
-        return _CACHED_RARE_DX_ENGINE
-    return ExpertEngine.from_file(kb_path)
+        ckey = engine_backend_cache_key(backend)
+        if ckey not in _CACHED_RARE_DX_ENGINES:
+            _CACHED_RARE_DX_ENGINES[ckey] = ExpertEngine.from_dict(load_rare_dx_kb(kb_path), backend = backend)
+        return _CACHED_RARE_DX_ENGINES[ckey]
+    return ExpertEngine.from_file(kb_path, backend = backend)
 
 def _resolve_hpo_inputs(
     items: Iterable[str],
@@ -627,7 +627,7 @@ def diagnose_rare_disease(
     top_k_questions: int = 5,
     engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
-    dx_engine = default(engine, build_rare_dx_engine())
+    dx_engine = engine if exists(engine) else build_rare_dx_engine()
     prov = dx_engine.metadata.get('provenance') or {}
     label_to_fid: dict[str, str] = prov.get('label_to_fid') or {}
     loinc_to_fid: dict[str, str] = prov.get('loinc_to_fid') or {}

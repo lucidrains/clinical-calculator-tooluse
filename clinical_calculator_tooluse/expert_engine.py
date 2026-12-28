@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
 import copy
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -10,6 +12,14 @@ import re
 from typing import Any, Callable
 
 import yaml
+
+from clinical_calculator_tooluse.rdbms_engine import (
+    RDBMSAdapter,
+    RDBMSCore,
+    SQLiteAdapter,
+    build_reasoning_trace,
+    format_reasoning_trace,
+)
 
 # constants
 
@@ -146,6 +156,9 @@ _DOSING_NORM_UNITS = {'kg': 'kg', 'm2': 'm2', 'm^2': 'm2', 'm²': 'm2', 'bsa': '
 _DOSING_TIME_HOURS = {u: scale for u, (_, scale) in ANALYTE_UNITS['time'].items()}
 
 _NIM_CORE = None
+_ENGINE_BACKENDS: dict[str, Callable[[], Any]] = {}
+_DEFAULT_ENGINE_BACKEND: ContextVar[Any] = ContextVar('clinical_expert_engine_backend', default = 'nim')
+_ADAPTER_CORE_CACHE: dict[int, RDBMSCore] = {}
 
 # core helpers
 
@@ -232,6 +245,84 @@ def get_nim_core():
         from clinical_calculator_tooluse.nim import expert_engine
         _NIM_CORE = expert_engine
     return _NIM_CORE
+
+def register_engine_backend(name: str, factory: Callable[[], Any]):
+    """Register a custom engine backend factory by name (e.g. 'postgres', 'duckdb')."""
+    key = name.strip().lower()
+    if not key:
+        raise ValueError('backend name must be non-empty')
+    _ENGINE_BACKENDS[key] = factory
+
+def get_default_engine_backend() -> Any:
+    return _DEFAULT_ENGINE_BACKEND.get()
+
+def set_default_engine_backend(backend: Any):
+    _DEFAULT_ENGINE_BACKEND.set(default(backend, 'nim'))
+
+@contextmanager
+def use_engine_backend(backend: Any):
+    """Context manager to swap the active expert-system engine backend cleanly."""
+    token = _DEFAULT_ENGINE_BACKEND.set(default(backend, 'nim'))
+    try:
+        yield backend
+    finally:
+        _DEFAULT_ENGINE_BACKEND.reset(token)
+
+def engine_backend_cache_key(backend: Any = None) -> tuple[Any, ...]:
+    spec = backend if exists(backend) else get_default_engine_backend()
+    if isinstance(spec, str):
+        low = spec.strip().lower()
+        if low in ('sqlite', 'sqlite3', 'rdbms'):
+            return ('sqlite', ':memory:')
+        if low.startswith('sqlite:///'):
+            return ('sqlite', spec.strip()[len('sqlite:///'):])
+        return (low,)
+    if isinstance(spec, RDBMSCore):
+        return ('rdbms_core', id(spec))
+    if isinstance(spec, RDBMSAdapter):
+        return ('rdbms_adapter', id(spec))
+    return ('custom', id(spec))
+
+def _backend_display_name(core: Any) -> str:
+    return core.dialect.name if isinstance(core, RDBMSCore) else getattr(core, 'backend_name', 'nim')
+
+def resolve_engine_core(backend: Any = None) -> tuple[Any, str]:
+    """Resolve a backend specifier ('nim', 'sqlite', 'sqlite:///path', RDBMSAdapter, RDBMSCore, or custom) to (core, name)."""
+    spec = backend if exists(backend) else get_default_engine_backend()
+    if isinstance(spec, str):
+        raw = spec.strip()
+        low = raw.lower()
+        if low == 'nim':
+            return get_nim_core(), 'nim'
+        if low in ('sqlite', 'sqlite3', 'rdbms'):
+            core = RDBMSCore(SQLiteAdapter(':memory:'))
+            return core, core.dialect.name
+        if low.startswith('sqlite:///'):
+            db_target = raw[len('sqlite:///'):]
+            core = RDBMSCore(SQLiteAdapter(db_target or ':memory:'))
+            return core, core.dialect.name
+        if low in _ENGINE_BACKENDS:
+            core = _ENGINE_BACKENDS[low]()
+            return core, _backend_display_name(core)
+        raise ValueError(
+            f"unknown engine backend {spec!r}; expected 'nim', 'sqlite', 'rdbms', "
+            f"'sqlite:///...', registered backend {sorted(_ENGINE_BACKENDS)}, RDBMSAdapter, or RDBMSCore"
+        )
+    if isinstance(spec, RDBMSCore):
+        return spec, spec.dialect.name
+    if isinstance(spec, RDBMSAdapter):
+        aid = id(spec)
+        core = _ADAPTER_CORE_CACHE.get(aid)
+        if not exists(core) or core.adapter is not spec:
+            core = RDBMSCore(spec)
+            _ADAPTER_CORE_CACHE[aid] = core
+        return core, core.dialect.name
+    if callable(spec):
+        core = spec()
+        return core, _backend_display_name(core)
+    if all(hasattr(spec, m) for m in ('create_backward_engine', 'create_hypothesis_engine', 'create_reactive_engine')):
+        return spec, _backend_display_name(spec)
+    raise ValueError(f'unsupported engine backend: {spec!r}')
 
 def combine_cf(cf1: float, cf2: float, *, eps: float = CF_EPS) -> float:
     if not (math.isfinite(cf1) and math.isfinite(cf2)):
@@ -1940,14 +2031,19 @@ def _check_snapshot_header(
 # sub-engines: backward, hypothesis, reactive
 
 class BackwardEngine:
-    def __init__(self, kb: dict[str, Any] | str | Path):
-        self._core = get_nim_core()
+    def __init__(self, kb: dict[str, Any] | str | Path, *, backend: Any = None):
+        self._core, self.backend_name = resolve_engine_core(backend)
+        self.backend = self._core if isinstance(self._core, RDBMSCore) else self.backend_name
         self.kb = resolve_spec(kb, validate_backward_kb)
         self._handle = int(self._core.create_backward_engine(json.dumps(self.kb)))
 
+    @property
+    def rdbms(self) -> RDBMSCore | None:
+        return self._core if isinstance(self._core, RDBMSCore) else None
+
     @classmethod
-    def from_file(cls, path: str | Path) -> 'BackwardEngine':
-        return cls(load_kb(path))
+    def from_file(cls, path: str | Path, *, backend: Any = None) -> 'BackwardEngine':
+        return cls(load_kb(path), backend = backend)
 
     def reload(self, kb: dict[str, Any] | str | Path):
         self.kb = resolve_spec(kb, validate_backward_kb)
@@ -2110,18 +2206,32 @@ class BackwardSession:
         return cls.from_dict(engine, load_state_file(path), strict = strict, recompute = recompute)
 
 class HypothesisEngine:
-    def __init__(self, kb: dict[str, Any] | str | Path):
-        self._core = get_nim_core()
+    def __init__(self, kb: dict[str, Any] | str | Path, *, backend: Any = None):
+        self._core, self.backend_name = resolve_engine_core(backend)
+        self.backend = self._core if isinstance(self._core, RDBMSCore) else self.backend_name
         self.kb = resolve_spec(kb, validate_hypothesis_kb)
         self._handle = int(self._core.create_hypothesis_engine(json.dumps(self.kb)))
+        self._refresh_kb_caches()
+
+    def _refresh_kb_caches(self):
+        self._unit_specs = validate_unit_specs(self.kb.get('units'))
+        self._declared_findings = {fid for fid, _ in _iter_keyed(self.kb.get('findings', {}))}
+        self._declared_hypotheses = {hid for hid, _ in _iter_keyed(self.kb.get('hypotheses', {}))}
+        self._tmap_key: int | None = None
+        self._tmap_cache: dict[str, list[str]] = {}
+
+    @property
+    def rdbms(self) -> RDBMSCore | None:
+        return self._core if isinstance(self._core, RDBMSCore) else None
 
     @classmethod
-    def from_file(cls, path: str | Path) -> 'HypothesisEngine':
-        return cls(load_kb(path))
+    def from_file(cls, path: str | Path, *, backend: Any = None) -> 'HypothesisEngine':
+        return cls(load_kb(path), backend = backend)
 
     def reload(self, kb: dict[str, Any] | str | Path):
         self.kb = resolve_spec(kb, validate_hypothesis_kb)
         self._core.reload_hypothesis_engine(self._handle, json.dumps(self.kb))
+        self._refresh_kb_caches()
 
     def stats(self) -> dict[str, Any]:
         return json.loads(self._core.hypothesis_stats_json(self._handle))
@@ -2144,7 +2254,14 @@ class HypothesisEngine:
         return out
 
     def _resolve_temporal_missing(self, res: dict[str, Any]):
-        tmap = self._temporal_source_map()
+        t_raw = self.kb.get('temporal')
+        if not t_raw:
+            return
+        t_key = id(t_raw)
+        if self._tmap_key != t_key:
+            self._tmap_cache = self._temporal_source_map()
+            self._tmap_key = t_key
+        tmap = self._tmap_cache
         if not tmap:
             return
 
@@ -2191,7 +2308,7 @@ class HypothesisEngine:
         hypothesis_cfs: dict[str, float] | None = None, config: dict[str, Any] | None = None,
         top_k_questions: int = DEFAULT_TOP_K_QUESTIONS, max_cost: int = DEFAULT_MAX_COST,
     ) -> dict[str, Any]:
-        us = validate_unit_specs(self.kb.get('units'))
+        us = self._unit_specs
         norm_meas, conv_log = normalize_measurements(
             measurements, unit_specs = us, measurement_units = measurement_units,
         )
@@ -2211,12 +2328,22 @@ class HypothesisEngine:
                 if fid not in pres_list:
                     pres_list.append(fid)
 
-        raw_out = self._core.hypothesis_infer_json(
-            self._handle,
-            self._pack_case(pres_list, absent, present_cfs, norm_meas, hypothesis_cfs),
-            json.dumps(config) if exists(config) else '', int(top_k_questions), int(max_cost),
-        )
-        res = json.loads(raw_out)
+        if isinstance(self._core, RDBMSCore):
+            case_dict = dict(
+                present = pres_list, absent = list(absent), present_cfs = dict(default(present_cfs, {})),
+                measurements = norm_meas, hypothesis_cfs = dict(default(hypothesis_cfs, {})),
+            )
+            res = self._core.hypothesis_infer_dict(
+                self._handle, case_dict, config if exists(config) else None,
+                int(top_k_questions), int(max_cost),
+            )
+        else:
+            raw_out = self._core.hypothesis_infer_json(
+                self._handle,
+                self._pack_case(pres_list, absent, present_cfs, norm_meas, hypothesis_cfs),
+                json.dumps(config) if exists(config) else '', int(top_k_questions), int(max_cost),
+            )
+            res = json.loads(raw_out)
         self._resolve_temporal_missing(res)
         if conv_log:
             res['unit_conversions'] = conv_log
@@ -2240,15 +2367,40 @@ class HypothesisEngine:
         return format_backward_chain(bc)
 
 class ReactiveEngine:
-    def __init__(self, spec: dict[str, Any] | str | Path):
-        self._core = get_nim_core()
+    def __init__(self, spec: dict[str, Any] | str | Path, *, backend: Any = None):
+        self._core, self.backend_name = resolve_engine_core(backend)
+        self.backend = self._core if isinstance(self._core, RDBMSCore) else self.backend_name
         self.spec = resolve_spec(spec, validate_reactive_spec)
-        self._handle = int(self._core.create_reactive_engine(json.dumps(self.spec)))
+        self._spec_json = json.dumps(self.spec)
+        self._handle = int(self._core.create_reactive_engine(self._spec_json))
+        self._unit_specs = validate_unit_specs(self.spec.get('units'))
+        self._missing_index_cache: dict[tuple[Any, ...], Any] = {}
         self._raw_measurements: dict[str, dict[str, Any]] = {}
 
+    def clone_session(self) -> 'ReactiveEngine':
+        """Create a fresh isolated reactive/TMS session sharing this compiled KB (0ms reopen on RDBMS)."""
+        clone = object.__new__(ReactiveEngine)
+        clone._core = self._core
+        clone.backend_name = self.backend_name
+        clone.backend = self.backend
+        clone.spec = self.spec
+        clone._spec_json = self._spec_json
+        clone._unit_specs = self._unit_specs
+        clone._missing_index_cache = self._missing_index_cache
+        clone._raw_measurements = {}
+        if isinstance(self._core, RDBMSCore):
+            clone._handle = int(self._core.open_reactive_session(self._core.reactive_kb_id(self._handle)))
+        else:
+            clone._handle = int(self._core.create_reactive_engine(self._spec_json))
+        return clone
+
+    @property
+    def rdbms(self) -> RDBMSCore | None:
+        return self._core if isinstance(self._core, RDBMSCore) else None
+
     @classmethod
-    def from_file(cls, path: str | Path) -> 'ReactiveEngine':
-        return cls(load_kb(path))
+    def from_file(cls, path: str | Path, *, backend: Any = None) -> 'ReactiveEngine':
+        return cls(load_kb(path), backend = backend)
 
     def reset(self):
         self._core.reactive_reset(self._handle)
@@ -2261,20 +2413,29 @@ class ReactiveEngine:
         retract_measurements: list[str] | tuple[str, ...] | None = None,
         measurement_units: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        us = validate_unit_specs(self.spec.get('units')) if exists(measurements) else {}
+        us = self._unit_specs if exists(measurements) else {}
         norm_meas = None
         if exists(measurements):
             norm_meas, _ = normalize_measurements(
                 measurements, unit_specs = us, measurement_units = measurement_units,
             )
 
-        res = json.loads(self._core.reactive_update_json(
-            self._handle,
-            json.dumps(assert_facts) if exists(assert_facts) else '',
-            json.dumps(list(retract_facts)) if exists(retract_facts) else '',
-            json.dumps(norm_meas) if exists(norm_meas) else '',
-            json.dumps(list(retract_measurements)) if exists(retract_measurements) else '',
-        ))
+        if isinstance(self._core, RDBMSCore):
+            res = self._core.reactive_update_dict(
+                self._handle,
+                assert_facts if exists(assert_facts) else None,
+                list(retract_facts) if exists(retract_facts) else None,
+                norm_meas if exists(norm_meas) else None,
+                list(retract_measurements) if exists(retract_measurements) else None,
+            )
+        else:
+            res = json.loads(self._core.reactive_update_json(
+                self._handle,
+                json.dumps(assert_facts) if exists(assert_facts) else '',
+                json.dumps(list(retract_facts)) if exists(retract_facts) else '',
+                json.dumps(norm_meas) if exists(norm_meas) else '',
+                json.dumps(list(retract_measurements)) if exists(retract_measurements) else '',
+            ))
         if exists(measurements) and exists(norm_meas):
             for mk, raw_v in measurements.items():
                 if mk in norm_meas:
@@ -2296,6 +2457,8 @@ class ReactiveEngine:
         return self.update(retract_measurements = [key])
 
     def state(self) -> dict[str, Any]:
+        if isinstance(self._core, RDBMSCore):
+            return self._core.reactive_state_dict(self._handle)
         return json.loads(self._core.reactive_state_json(self._handle))
 
     def kb_fingerprint(self) -> str:
@@ -2480,9 +2643,8 @@ def _infer_hypotheses_bridged(
     h_eng: HypothesisEngine, *, present, absent, present_cfs, meas, calc_hc,
     backward_out, config, top_k_questions, max_cost,
 ) -> tuple[dict[str, Any], list[str]]:
-    hkb = h_eng.kb
-    dec_f = {fid for fid, _ in _iter_keyed(hkb.get('findings', {}))}
-    dec_h = {hid for hid, _ in _iter_keyed(hkb.get('hypotheses', {}))}
+    dec_f = h_eng._declared_findings
+    dec_h = h_eng._declared_hypotheses
     hp = list(dict.fromkeys([*present, *(c for c in calc_hc if c in dec_f)]))
     hpc = dict(default(present_cfs, {}))
     ext_h: dict[str, float] = {}
@@ -2679,12 +2841,17 @@ def _veto_alerts_for_drugs(
                     matched_prov = prov.get(rid, {})
                     break
             elif pfx == 'amr_resistant':
-                if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid:
+                if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid and target in rid:
                     matched_prov = prov.get(rid, {})
                     break
             elif drug in rid and (target in rid or kind == 'allergy'):
                 matched_prov = prov.get(rid, {})
                 break
+        if not matched_prov and pfx == 'amr_resistant':
+            for rid in sorted(active):
+                if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid:
+                    matched_prov = prov.get(rid, {})
+                    break
         details.append(dict(
             alert = alert, drug = drug, kind = kind, target = target, severity = pfx,
             citation = matched_prov.get('citation', ''), quote = matched_prov.get('quote', ''),
@@ -2949,11 +3116,14 @@ class ExpertEngine:
         self, *, backward_kb = None, hypothesis_kb = None, reactive_spec = None,
         calculators: dict[str, Callable[..., Any]] | None = None, label_attrs: tuple[str, ...] = (),
         units: dict[str, Any] | None = None, temporal: list[dict[str, Any]] | None = None,
-        metadata: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None, backend: Any = None,
     ):
-        self.backward = BackwardEngine(backward_kb) if exists(backward_kb) else None
-        self.hypotheses = HypothesisEngine(hypothesis_kb) if exists(hypothesis_kb) else None
-        self.reactive = ReactiveEngine(reactive_spec) if exists(reactive_spec) else None
+        self._shared_core, self.backend_name = resolve_engine_core(backend)
+        self.backend = self._shared_core if isinstance(self._shared_core, RDBMSCore) else self.backend_name
+        sub_backend = self._shared_core if isinstance(self._shared_core, RDBMSCore) else backend
+        self.backward = BackwardEngine(backward_kb, backend = sub_backend) if exists(backward_kb) else None
+        self.hypotheses = HypothesisEngine(hypothesis_kb, backend = sub_backend) if exists(hypothesis_kb) else None
+        self.reactive = ReactiveEngine(reactive_spec, backend = sub_backend) if exists(reactive_spec) else None
         self.calculators = dict(default(calculators, {}))
         self.label_attrs = tuple(label_attrs)
         self.metadata = dict(default(metadata, {}))
@@ -2979,7 +3149,10 @@ class ExpertEngine:
             for obj, attr in ((self.backward, 'kb'), (self.hypotheses, 'kb'), (self.reactive, 'spec')):
                 if exists(obj):
                     cur = getattr(obj, attr)
-                    setattr(obj, attr, {**cur, 'units': {**self.units, **validate_unit_specs(cur.get('units'))}})
+                    new_u = {**self.units, **validate_unit_specs(cur.get('units'))}
+                    setattr(obj, attr, {**cur, 'units': new_u})
+                    if hasattr(obj, '_unit_specs'):
+                        obj._unit_specs = new_u
 
         merged_t: list[dict[str, Any]] = []
         seen_t: set[str] = set()
@@ -2992,9 +3165,40 @@ class ExpertEngine:
         if self.temporal and exists(self.hypotheses):
             self.hypotheses.kb = {**self.hypotheses.kb, 'temporal': list(self.temporal)}
 
+    @property
+    def rdbms(self) -> RDBMSCore | None:
+        return self._shared_core if isinstance(self._shared_core, RDBMSCore) else None
+
+    def with_backend(self, backend: Any) -> 'ExpertEngine':
+        """Clone this ExpertEngine onto another backend (e.g. 'sqlite', 'nim', SQLiteAdapter, RDBMSCore)."""
+        return ExpertEngine(
+            backward_kb = copy.deepcopy(self.backward.kb) if exists(self.backward) else None,
+            hypothesis_kb = copy.deepcopy(self.hypotheses.kb) if exists(self.hypotheses) else None,
+            reactive_spec = copy.deepcopy(self.reactive.spec) if exists(self.reactive) else None,
+            calculators = self.calculators,
+            label_attrs = self.label_attrs,
+            units = copy.deepcopy(self.units) if self.units else None,
+            temporal = copy.deepcopy(self.temporal) if self.temporal else None,
+            metadata = copy.deepcopy(self.metadata),
+            backend = backend,
+        )
+
+    def explain_trace(
+        self,
+        result: dict[str, Any],
+        *,
+        title: str = '',
+        format_text: bool = True,
+        max_alerts: int | None = None,
+        include_quotes: bool = True,
+    ) -> str | dict[str, Any]:
+        trace = build_reasoning_trace(result, engine = self, title = title, max_alert_proofs = max_alerts)
+        return format_reasoning_trace(trace, max_alerts = max_alerts, include_quotes = include_quotes) if format_text else trace
+
     @classmethod
     def from_dict(
         cls, cfg: dict[str, Any], *, calculators = None, label_attrs: tuple[str, ...] = (),
+        backend: Any = None,
     ) -> 'ExpertEngine':
         meta_keys = ('name', 'version', 'source', 'guideline', 'provenance')
         return cls(
@@ -3002,11 +3206,13 @@ class ExpertEngine:
             reactive_spec = cfg.get('reactive'), calculators = calculators, label_attrs = label_attrs,
             units = cfg.get('units'), temporal = cfg.get('temporal'),
             metadata = {k: cfg[k] for k in meta_keys if k in cfg},
+            backend = backend,
         )
 
     @classmethod
     def from_file(
         cls, path: str | Path, *, calculators = None, label_attrs: tuple[str, ...] = (),
+        backend: Any = None,
     ) -> 'ExpertEngine':
         p = Path(path)
         cfg = load_kb(p)
@@ -3015,7 +3221,7 @@ class ExpertEngine:
             if isinstance(cfg.get(key), str):
                 target = Path(cfg[key])
                 resolved[key] = target if target.is_absolute() else p.parent / target
-        return cls.from_dict(resolved, calculators = calculators, label_attrs = label_attrs)
+        return cls.from_dict(resolved, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
     def run(
         self, *, calculators = None, backward_facts = None, backward_goals = None, present = (),
@@ -3236,13 +3442,9 @@ def _collect_hyp_supporting_inputs(
             _exp_find(fid)
     return supports
 
-def _find_missing_reactive_inputs(
-    rspec: dict[str, Any] | None, current_facts: dict[str, str],
-    current_meas: dict[str, float], temporal_specs: list[dict[str, Any]] | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    if not exists(rspec):
-        return [], []
-
+def _build_reactive_missing_index(
+    rspec: dict[str, Any], temporal_specs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     binds = {b['name']: b for b in rspec.get('binds', []) if isinstance(b, dict) and 'name' in b}
     tmap: dict[str, list[str]] = {}
     for ts in temporal_specs or ():
@@ -3258,19 +3460,79 @@ def _find_missing_reactive_inputs(
         t['assert_fact'] for t in (temporal_specs or ()) if isinstance(t, dict) and t.get('assert_fact')
     }
 
-    def _raw_deps(vn: str, seen: set[str]) -> set[str]:
-        if vn in seen:
-            return set()
-        seen.add(vn)
+    raw_deps_cache: dict[str, frozenset[str]] = {}
+
+    def _raw_deps(vn: str, seen: set[str] | None = None) -> frozenset[str]:
+        if not exists(seen) and vn in raw_deps_cache:
+            return raw_deps_cache[vn]
+        s = set() if not exists(seen) else seen
+        if vn in s:
+            return frozenset()
+        s.add(vn)
         if vn not in binds:
-            return {vn}
-        deps: set[str] = set()
-        for d in _extract_math_deps(binds[vn]):
-            deps |= _raw_deps(d, seen)
-        return deps
+            res = frozenset((vn,))
+        else:
+            acc: set[str] = set()
+            for d in _extract_math_deps(binds[vn]):
+                acc |= _raw_deps(d, s)
+            res = frozenset(acc)
+        if not exists(seen):
+            raw_deps_cache[vn] = res
+        return res
 
     def _is_ext(k: str) -> bool:
         return k not in asserted and not k.startswith(_BRIDGE_FACT_PREFIXES)
+
+    meas_rules: list[dict[str, Any]] = []
+    ext_rules_by_trig: dict[str, list[int]] = {}
+    ext_rules: list[dict[str, Any]] = []
+
+    for r in rspec.get('rules', []):
+        conds = r.get('conditions') or ()
+        any_c = r.get('any_conditions') or ()
+        if not conds and not any_c:
+            continue
+
+        has_meas_need = (
+            any(str(c.get('op', 'present')).lower() in _NUM_INEQ_OPS for c in (*conds, *any_c))
+            or any(isinstance(o, dict) and o.get('from_bind') for o in (r.get('outputs') or ()))
+        )
+        if has_meas_need:
+            meas_rules.append(r)
+
+        trig_keys: list[str] = []
+        has_ext = False
+        for c in (*conds, *any_c):
+            if str(c.get('op', 'present')).lower() in ('present', 'eq', '=='):
+                k = c['key']
+                if _is_ext(k):
+                    has_ext = True
+                else:
+                    trig_keys.append(k)
+        if has_ext and trig_keys:
+            r_idx = len(ext_rules)
+            ext_rules.append(r)
+            for tk in set(trig_keys):
+                ext_rules_by_trig.setdefault(tk, []).append(r_idx)
+
+    return dict(
+        binds = binds, tmap = tmap, asserted = asserted,
+        raw_deps = _raw_deps, is_ext = _is_ext,
+        meas_rules = meas_rules, ext_rules = ext_rules, ext_rules_by_trig = ext_rules_by_trig,
+    )
+
+def _find_missing_reactive_inputs(
+    rspec: dict[str, Any] | None, current_facts: dict[str, str],
+    current_meas: dict[str, float], temporal_specs: list[dict[str, Any]] | None = None,
+    *, _index: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    if not exists(rspec):
+        return [], []
+
+    idx = _index if exists(_index) else _build_reactive_missing_index(rspec, temporal_specs)
+    tmap = idx['tmap']
+    _raw_deps = idx['raw_deps']
+    _is_ext = idx['is_ext']
 
     def _fact_ok(c: dict[str, Any], allow_act: bool = False) -> bool | None:
         op = str(c.get('op', 'present')).lower()
@@ -3293,15 +3555,12 @@ def _find_missing_reactive_inputs(
     miss_m: dict[str, dict[str, Any]] = {}
     miss_f: dict[str, dict[str, Any]] = {}
 
-    for r in rspec.get('rules', []):
-        conds = list(r.get('conditions', []))
-        any_c = list(r.get('any_conditions', []))
-        if not conds and not any_c:
-            continue
+    # Pass 1: missing measurements (only rules with numeric conditions or from_bind outputs)
+    for r in idx['meas_rules']:
+        conds = r.get('conditions') or ()
+        any_c = r.get('any_conditions') or ()
         sal = int(r.get('salience', 0) or 0)
         rid = str(r.get('id', ''))
-
-        # missing measurements pass
 
         f_ok = True
         exact = True
@@ -3333,12 +3592,12 @@ def _find_missing_reactive_inputs(
                         falsified = True
                         break
                 else:
-                    r_miss |= _raw_deps(c['key'], set())
+                    r_miss |= _raw_deps(c['key'])
 
             if not falsified:
                 for o in r.get('outputs') or ():
                     if isinstance(o, dict) and o.get('from_bind') and o['from_bind'] not in current_meas:
-                        r_miss |= _raw_deps(o['from_bind'], set())
+                        r_miss |= _raw_deps(o['from_bind'])
                 if any_c:
                     any_true = False
                     any_miss: set[str] = set()
@@ -3354,7 +3613,7 @@ def _find_missing_reactive_inputs(
                                     any_true = True
                                     break
                             else:
-                                any_miss |= _raw_deps(c['key'], set())
+                                any_miss |= _raw_deps(c['key'])
                     if not any_true:
                         r_miss |= any_miss
 
@@ -3376,69 +3635,79 @@ def _find_missing_reactive_inputs(
                         if rid not in entry['via_reactive']:
                             entry['via_reactive'].append(rid)
 
-        # missing external reactive facts pass
+    # missing external reactive facts (only rules triggered by a currently present non-external fact)
+    ext_rules_by_trig = idx['ext_rules_by_trig']
+    if ext_rules_by_trig and current_facts:
+        cand_ext_idxs = {ri for fk in current_facts for ri in ext_rules_by_trig.get(fk, ())}
+        ext_rules = idx['ext_rules']
+        for r_idx in sorted(cand_ext_idxs):
+            r = ext_rules[r_idx]
+            conds = r.get('conditions') or ()
+            any_c = r.get('any_conditions') or ()
+            sal = int(r.get('salience', 0) or 0)
+            rid = str(r.get('id', ''))
 
-        has_trig = False
-        blocked = False
-        ext_need: list[str] = []
-        for c in conds:
-            op = str(c.get('op', 'present')).lower()
-            if op in _NUM_INEQ_OPS:
-                continue
-            if op == 'ncc':
-                if all(k in current_facts for k in c.get('keys', ())):
-                    blocked = True
-                    break
-                continue
-            k = c['key']
-            exp = str(c.get('value', ''))
-            pnow = (k in current_facts) and (not exp or current_facts[k] == exp)
-            if op in _ABSENT_OPS:
-                if pnow:
-                    blocked = True
-                    break
-            elif op in ('present', 'eq', '=='):
-                if pnow:
-                    if not _is_ext(k):
-                        has_trig = True
-                elif _is_ext(k):
-                    ext_need.append(k)
-                else:
-                    blocked = True
-                    break
-
-        if not blocked and any_c:
-            any_m = False
-            any_ext: list[str] = []
-            for c in any_c:
-                if str(c.get('op', 'present')).lower() in ('present', 'eq', '=='):
-                    k = c['key']
-                    exp = str(c.get('value', ''))
-                    if (k in current_facts) and (not exp or current_facts[k] == exp):
-                        any_m = True
+            has_trig = False
+            blocked = False
+            ext_need: list[str] = []
+            for c in conds:
+                op = str(c.get('op', 'present')).lower()
+                if op in _NUM_INEQ_OPS:
+                    continue
+                if op == 'ncc':
+                    if all(k in current_facts for k in c.get('keys', ())):
+                        blocked = True
+                        break
+                    continue
+                k = c['key']
+                exp = str(c.get('value', ''))
+                pnow = (k in current_facts) and (not exp or current_facts[k] == exp)
+                if op in _ABSENT_OPS:
+                    if pnow:
+                        blocked = True
+                        break
+                elif op in ('present', 'eq', '=='):
+                    if pnow:
                         if not _is_ext(k):
                             has_trig = True
                     elif _is_ext(k):
-                        any_ext.append(k)
-            if not any_m:
-                if any_ext and has_trig:
-                    ext_need.extend(any_ext)
-                else:
-                    blocked = True
+                        ext_need.append(k)
+                    else:
+                        blocked = True
+                        break
 
-        if not blocked and has_trig:
-            for fk in ext_need:
-                if fk in current_facts:
-                    continue
-                entry = miss_f.setdefault(
-                    fk, dict(fact_key = fk, salience = sal, target_rules = [], alerts = []),
-                )
-                entry['salience'] = max(entry['salience'], sal)
-                if rid not in entry['target_rules']:
-                    entry['target_rules'].append(rid)
-                for al in r.get('alerts') or ():
-                    if al not in entry['alerts']:
-                        entry['alerts'].append(al)
+            if not blocked and any_c:
+                any_m = False
+                any_ext: list[str] = []
+                for c in any_c:
+                    if str(c.get('op', 'present')).lower() in ('present', 'eq', '=='):
+                        k = c['key']
+                        exp = str(c.get('value', ''))
+                        if (k in current_facts) and (not exp or current_facts[k] == exp):
+                            any_m = True
+                            if not _is_ext(k):
+                                has_trig = True
+                        elif _is_ext(k):
+                            any_ext.append(k)
+                if not any_m:
+                    if any_ext and has_trig:
+                        ext_need.extend(any_ext)
+                    else:
+                        blocked = True
+
+            if not blocked and has_trig:
+                for fk in ext_need:
+                    if fk in current_facts:
+                        continue
+                    entry = miss_f.setdefault(
+                        fk, dict(fact_key = fk, salience = sal, target_rules = [], alerts = []),
+                    )
+                    entry['salience'] = max(entry['salience'], sal)
+                    if rid not in entry['target_rules']:
+                        entry['target_rules'].append(rid)
+                    for al in r.get('alerts') or ():
+                        if al not in entry['alerts']:
+                            entry['alerts'].append(al)
 
     ordered_m = sorted(miss_m.values(), key = lambda x: (-x['utility'], x['measurement_id']))
     ordered_f = sorted(miss_f.values(), key = lambda x: (-x['salience'], x['fact_key']))
@@ -3473,7 +3742,10 @@ class ExpertSession:
         self.config = copy.deepcopy(config) if exists(config) else None
         self.measurement_units = dict(default(measurement_units, {}))
         self.patient_profile = copy.deepcopy(dict(default(patient_profile, {})))
-        self._reactive = ReactiveEngine(engine.reactive.spec) if exists(engine.reactive) else None
+        self._reactive = (
+            engine.reactive.clone_session()
+            if exists(engine.reactive) else None
+        )
 
         self.present: list[str] = []
         self.absent: list[str] = []
@@ -3504,6 +3776,18 @@ class ExpertSession:
     @property
     def reactive(self) -> ReactiveEngine | None:
         return self._reactive
+
+    def explain_trace(
+        self,
+        result: dict[str, Any] | None = None,
+        *,
+        title: str = '',
+        format_text: bool = True,
+        max_alerts: int | None = None,
+        include_quotes: bool = True,
+    ) -> str | dict[str, Any]:
+        trace = build_reasoning_trace(default(result, self.last_result), engine = self, title = title, max_alert_proofs = max_alerts)
+        return format_reasoning_trace(trace, max_alerts = max_alerts, include_quotes = include_quotes) if format_text else trace
 
     def resolve_diagnosis(self, hypothesis_id: str, *, reason: str = 'manual') -> dict[str, Any]:
         return self.update(resolve_diagnoses = [hypothesis_id], _resolve_reason = reason)
@@ -3913,9 +4197,15 @@ class ExpertSession:
                 reactive_out = self._reactive.state()
             self._last_bridged_facts = nf
             self._last_reactive_meas = rm
+            t_key = id(self.engine.temporal)
+            m_idx = self._reactive._missing_index_cache.get(t_key)
+            if not exists(m_idx):
+                m_idx = _build_reactive_missing_index(self._reactive.spec, self.engine.temporal)
+                self._reactive._missing_index_cache[t_key] = m_idx
             miss_rm, miss_rf = _find_missing_reactive_inputs(
                 self._reactive.spec, reactive_out.get('facts', {}),
                 {**rm, **reactive_out.get('derived_measurements', {})}, self.engine.temporal,
+                _index = m_idx,
             )
 
         result = dict(
@@ -4382,8 +4672,8 @@ def _satisfy_hyp_rule_inputs(
 
     return present, absent, meas, solvable
 
-def analyze_hypothesis_calibration(kb: dict[str, Any]) -> dict[str, Any]:
-    eng = HypothesisEngine(kb)
+def analyze_hypothesis_calibration(kb: dict[str, Any], *, backend: Any = None) -> dict[str, Any]:
+    eng = HypothesisEngine(kb, backend = backend)
     findings = {fid: f for fid, f in _iter_keyed(kb.get('findings', {}))}
     hyps = {hid: h for hid, h in _iter_keyed(kb.get('hypotheses', {}))}
     per_hyp: dict[str, Any] = {}
@@ -4664,7 +4954,8 @@ def audit_expert_kb(
         _check_threshold_boundaries(h_thr, 'hypotheses', report)
 
         if h_valid and check_calibration and hmap:
-            cal_stats = analyze_hypothesis_calibration(hkb)
+            audit_backend = bundle_or_engine.backend if isinstance(bundle_or_engine, ExpertEngine) else None
+            cal_stats = analyze_hypothesis_calibration(hkb, backend = audit_backend)
             for hid, cal in cal_stats.items():
                 has_skipped = any(rc['status'] == 'skipped_computed_metric' for rc in cal['rule_checks'])
                 unconcludable = (

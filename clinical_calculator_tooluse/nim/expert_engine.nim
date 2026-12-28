@@ -2849,6 +2849,7 @@ type
     val: string
   ReactiveSession* = ref object
     rules: seq[ReactiveRule]
+    vacuously_eligible: seq[int]
     superseded_by: seq[seq[int]]
     sup_rank: seq[int]
     binds: seq[ReactiveBind]
@@ -2975,6 +2976,10 @@ proc compile_reactive_session*(spec_json: string): ReactiveSession =
             ))
 
       let prov = parse_provenance(r)
+      let all_neg = conds.allIt(it.kind in {rc_not_present, rc_ncc})
+      let any_vac = any_conds.len == 0 or any_conds.anyIt(it.kind in {rc_not_present, rc_ncc})
+      if all_neg and any_vac:
+        result.vacuously_eligible.add(rule_idx)
       result.rules.add(ReactiveRule(
         id: rule_id, name: r.getOrDefault("name").getStr(rule_id),
         salience: r.getOrDefault("salience").getInt(0),
@@ -3138,19 +3143,31 @@ proc remove_tms_support(sess: ReactiveSession, key: string, rule_idx: int): bool
     return true
   false
 
+func has_all_positive_facts(sess: ReactiveSession, r: ReactiveRule): bool {.inline.} =
+  for c in r.conditions:
+    if c.kind in {rc_present, rc_eq} and not sess.has_fact(c.key, c.str_val):
+      return false
+  true
+
 proc propagate_reactive(sess: ReactiveSession, initial_dirty: HashSet[int]) =
   var dirty = initial_dirty
   var guard = 0
   while dirty.len > 0 and guard < max_tms_steps:
     inc guard
-    inc sess.last_propagation_steps
-    var batch = toSeq(dirty)
+    var batch: seq[int] = @[]
+    for ri in dirty:
+      if ri in sess.active_rules or sess.has_all_positive_facts(sess.rules[ri]):
+        batch.add(ri)
     dirty.clear()
-    batch.sort(proc(a, b: int): int =
-      result = cmp(
-        (sess.sup_rank[a], sess.rules[b].salience, a),
-        (sess.sup_rank[b], sess.rules[a].salience, b),
-      ))
+    if batch.len == 0:
+      break
+    inc sess.last_propagation_steps
+    if batch.len > 1:
+      batch.sort(proc(a, b: int): int =
+        result = cmp(
+          (sess.sup_rank[a], sess.rules[b].salience, a),
+          (sess.sup_rank[b], sess.rules[a].salience, b),
+        ))
 
     for ri in batch:
       inc sess.last_evaluated_rules
@@ -3279,11 +3296,13 @@ proc reactive_state_json_impl*(sess: ReactiveSession): JsonNode =
     out_obj[k] = out_map[k]
 
   var suppressed_ids: seq[string] = @[]
-  for i in 0 ..< sess.rules.len:
-    if i notin sess.active_rules and
-        sess.is_rule_superseded(i) and
-        sess.eval_reactive_conditions(sess.rules[i]):
-      suppressed_ids.add(sess.rules[i].id)
+  var suppressed_seen = initHashSet[int]()
+  for hi in sess.active_rules:
+    for lo in sess.rules[hi].supersedes_idxs:
+      if lo notin sess.active_rules and lo notin suppressed_seen:
+        suppressed_seen.incl(lo)
+        if sess.eval_reactive_conditions(sess.rules[lo]):
+          suppressed_ids.add(sess.rules[lo].id)
   suppressed_ids.sort()
 
   %*{
@@ -3316,7 +3335,7 @@ proc reactive_update_impl*(
 
   if not sess.initialized:
     sess.initialized = true
-    for i in 0 ..< sess.rules.len:
+    for i in sess.vacuously_eligible:
       dirty_rules.incl(i)
 
   if assert_json.len > 0:

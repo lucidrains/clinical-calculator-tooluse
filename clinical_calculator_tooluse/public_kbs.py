@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from clinical_calculator_tooluse.expert_engine import (
-    ExpertEngine, _iter_keyed, default, exists, load_kb, save_kb, slugify_label,
+    ExpertEngine, _iter_keyed, default, engine_backend_cache_key, exists, load_kb, save_kb, slugify_label,
 )
 
 # constants & declarative mappings
@@ -1274,9 +1274,9 @@ def build_and_save_cpic_kb(
 # 4. Loading, composition & clinical screening APIs
 
 _CACHED_ADES_KB: dict[str, Any] | None = None
-_CACHED_ADES_ENGINE: ExpertEngine | None = None
+_CACHED_ADES_ENGINES: dict[tuple[Any, ...], ExpertEngine] = {}
 _CACHED_PGX_KB: dict[str, Any] | None = None
-_CACHED_PGX_ENGINE: ExpertEngine | None = None
+_CACHED_PGX_ENGINES: dict[tuple[Any, ...], ExpertEngine] = {}
 
 def load_ades_kb(path: str | Path = DEFAULT_ADES_KB_PATH) -> dict[str, Any]:
     global _CACHED_ADES_KB
@@ -1287,14 +1287,14 @@ def load_ades_kb(path: str | Path = DEFAULT_ADES_KB_PATH) -> dict[str, Any]:
         return copy.deepcopy(_CACHED_ADES_KB)
     return load_kb(kb_path)
 
-def build_ades_engine(path: str | Path = DEFAULT_ADES_KB_PATH) -> ExpertEngine:
-    global _CACHED_ADES_ENGINE
+def build_ades_engine(path: str | Path = DEFAULT_ADES_KB_PATH, *, backend: Any = None) -> ExpertEngine:
     kb_path = Path(path)
     if kb_path == DEFAULT_ADES_KB_PATH:
-        if not exists(_CACHED_ADES_ENGINE):
-            _CACHED_ADES_ENGINE = ExpertEngine.from_dict(load_ades_kb(kb_path))
-        return _CACHED_ADES_ENGINE
-    return ExpertEngine.from_file(kb_path)
+        ckey = engine_backend_cache_key(backend)
+        if ckey not in _CACHED_ADES_ENGINES:
+            _CACHED_ADES_ENGINES[ckey] = ExpertEngine.from_dict(load_ades_kb(kb_path), backend = backend)
+        return _CACHED_ADES_ENGINES[ckey]
+    return ExpertEngine.from_file(kb_path, backend = backend)
 
 def load_pharmacogenomics_kb(path: str | Path = DEFAULT_PGX_KB_PATH) -> dict[str, Any]:
     global _CACHED_PGX_KB
@@ -1305,14 +1305,14 @@ def load_pharmacogenomics_kb(path: str | Path = DEFAULT_PGX_KB_PATH) -> dict[str
         return copy.deepcopy(_CACHED_PGX_KB)
     return load_kb(kb_path)
 
-def build_pharmacogenomics_engine(path: str | Path = DEFAULT_PGX_KB_PATH) -> ExpertEngine:
-    global _CACHED_PGX_ENGINE
+def build_pharmacogenomics_engine(path: str | Path = DEFAULT_PGX_KB_PATH, *, backend: Any = None) -> ExpertEngine:
     kb_path = Path(path)
     if kb_path == DEFAULT_PGX_KB_PATH:
-        if not exists(_CACHED_PGX_ENGINE):
-            _CACHED_PGX_ENGINE = ExpertEngine.from_dict(load_pharmacogenomics_kb(kb_path))
-        return _CACHED_PGX_ENGINE
-    return ExpertEngine.from_file(kb_path)
+        ckey = engine_backend_cache_key(backend)
+        if ckey not in _CACHED_PGX_ENGINES:
+            _CACHED_PGX_ENGINES[ckey] = ExpertEngine.from_dict(load_pharmacogenomics_kb(kb_path), backend = backend)
+        return _CACHED_PGX_ENGINES[ckey]
+    return ExpertEngine.from_file(kb_path, backend = backend)
 
 def _filter_prefixed_kb_rules(
     rules: list[dict[str, Any]],
@@ -1486,6 +1486,7 @@ def attach_ades(
     include_lab_gates: bool = True,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
+    backend: Any = None,
 ) -> ExpertEngine:
     merged = compose_with_ades(
         base_kb, ades_kb = ades_kb, drug_filter = drug_filter,
@@ -1494,7 +1495,8 @@ def attach_ades(
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
-    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+        backend = default(backend, base_kb.backend)
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
 def compose_with_pharmacogenomics(
     base_kb: dict[str, Any] | str | Path | ExpertEngine,
@@ -1549,6 +1551,7 @@ def attach_pharmacogenomics(
     include_dose_adjust: bool = True,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
+    backend: Any = None,
 ) -> ExpertEngine:
     merged = compose_with_pharmacogenomics(
         base_kb, pgx_kb = pgx_kb, drug_filter = drug_filter,
@@ -1557,7 +1560,8 @@ def attach_pharmacogenomics(
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
-    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+        backend = default(backend, base_kb.backend)
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
 def check_drug_induced_ades(
     medications: str | Iterable[str],
@@ -1569,7 +1573,7 @@ def check_drug_induced_ades(
     include_wp: bool = True,
     engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
-    ade_engine = default(engine, build_ades_engine())
+    ade_engine = engine if exists(engine) else build_ades_engine()
     med_list = [medications] if isinstance(medications, str) else list(medications)
     med_slugs = [_norm_drug_slug(m) for m in med_list if _norm_drug_slug(m)]
 
@@ -1646,7 +1650,7 @@ def check_pharmacogenomics(
     include_dose_adjust: bool = True,
     engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
-    pgx_engine = default(engine, build_pharmacogenomics_engine())
+    pgx_engine = engine if exists(engine) else build_pharmacogenomics_engine()
     drug_list = [drugs] if isinstance(drugs, str) else list(drugs)
     drug_slugs = [_norm_drug_slug(d) for d in drug_list if _norm_drug_slug(d)]
 
@@ -2488,12 +2492,16 @@ def build_and_save_organ_dosing_kb(
 def load_organ_dosing_kb(path: str | Path = DEFAULT_ORGAN_DOSING_KB_PATH) -> dict[str, Any]:
     return load_kb(path)
 
-def build_organ_dosing_engine(kb: dict[str, Any] | str | Path | None = None) -> ExpertEngine:
+def build_organ_dosing_engine(
+    kb: dict[str, Any] | str | Path | None = None,
+    *,
+    backend: Any = None,
+) -> ExpertEngine:
     if not exists(kb):
-        return ExpertEngine.from_file(DEFAULT_ORGAN_DOSING_KB_PATH)
+        return ExpertEngine.from_file(DEFAULT_ORGAN_DOSING_KB_PATH, backend = backend)
     if isinstance(kb, (str, Path)):
-        return ExpertEngine.from_file(kb)
-    return ExpertEngine.from_dict(kb)
+        return ExpertEngine.from_file(kb, backend = backend)
+    return ExpertEngine.from_dict(kb, backend = backend)
 
 def _filter_organ_dosing_rules(
     rules: list[dict[str, Any]],
@@ -2596,6 +2604,7 @@ def attach_organ_dosing(
     include_dilirank: bool = True,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
+    backend: Any = None,
 ) -> ExpertEngine:
     merged = compose_with_organ_dosing(
         base_kb, organ_kb = organ_kb, drug_filter = drug_filter,
@@ -2604,7 +2613,8 @@ def attach_organ_dosing(
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
-    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs)
+        backend = default(backend, base_kb.backend)
+    return ExpertEngine.from_dict(merged, calculators = calculators, label_attrs = label_attrs, backend = backend)
 
 def check_organ_dosing(
     drugs: str | Iterable[str],
@@ -2619,7 +2629,7 @@ def check_organ_dosing(
     include_dilirank: bool = True,
     engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
-    org_engine = default(engine, build_organ_dosing_engine())
+    org_engine = engine if exists(engine) else build_organ_dosing_engine()
     drug_list = [drugs] if isinstance(drugs, str) else list(drugs)
     drug_slugs = [_norm_drug_slug(d) for d in drug_list if _norm_drug_slug(d)]
 
