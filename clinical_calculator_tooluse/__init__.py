@@ -97,14 +97,12 @@ from clinical_calculator_tooluse.expert_engine import (
 )
 
 from clinical_calculator_tooluse.rdbms_engine import (
-    DUCKDB_DIALECT,
     POSTGRES_DIALECT,
-    SQLITE_DIALECT,
     DBAPIAdapter,
+    PostgreSQLAdapter,
     RDBMSAdapter,
     RDBMSCore,
     SQLDialect,
-    SQLiteAdapter,
     build_reasoning_trace,
     format_reasoning_trace,
 )
@@ -304,6 +302,23 @@ from clinical_calculator_tooluse.expert_clinical import (
     run_clinical_calculators,
     save_expert_dataset,
     screen_clinical_medications,
+)
+
+from clinical_calculator_tooluse.neuro_kb import (
+    DEFAULT_NEURO_KB_PATH,
+    SEMIO2BRAIN_CITATION,
+    SEMIO2BRAIN_DICT_URL,
+    SEMIO2BRAIN_XLSX_URL,
+    Semio2BrainData,
+    attach_neuro,
+    build_and_save_neuro_kb,
+    build_neuro_engine,
+    compile_semio2brain_kb,
+    compose_with_neuro,
+    load_neuro_kb,
+    localize_seizure,
+    parse_semio2brain,
+    resolve_semiology_id,
 )
 
 from clinical_calculator_tooluse.sgrpo import (

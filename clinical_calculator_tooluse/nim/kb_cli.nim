@@ -13,9 +13,10 @@ const
   default_pk_kb = "clinical_calculator_tooluse/kbs/pk_ddi_fda.json.gz"
   default_amr_kb = "clinical_calculator_tooluse/kbs/amr_eucast_ncbi.json.gz"
   default_rare_dx_kb = "clinical_calculator_tooluse/kbs/rare_dx_orphanet_hpo.json.gz"
+  default_neuro_kb = "clinical_calculator_tooluse/kbs/neuro_semio2brain.json.gz"
   default_public_kbs = [
     default_ci_kb, default_ades_kb, default_pgx_kb, default_organ_kb,
-    default_pk_kb, default_amr_kb, default_rare_dx_kb,
+    default_pk_kb, default_amr_kb, default_rare_dx_kb, default_neuro_kb,
   ]
   default_cache_dir = "/tmp/clinical-kb-cache"
   medrt_zip_url = "https://evs.nci.nih.gov/ftp1/MED-RT/Core_MEDRT_XML.zip"
@@ -31,6 +32,8 @@ const
   orphadata_p4_url = "https://www.orphadata.com/data/xml/en_product4.xml"
   hpo_json_url = "https://purl.obolibrary.org/obo/hp.json"
   loinc2hpo_url = "https://raw.githubusercontent.com/TheJacksonLaboratory/loinc2hpoAnnotation/master/loinc2hpo-annotations.tsv"
+  semio2brain_xlsx_url = "https://raw.githubusercontent.com/thenineteen/Semio2Brain-Database/main/Semio2Brain%20Database.xlsx"
+  semio2brain_dict_url = "https://raw.githubusercontent.com/fepegar/Semiology-Visualisation-Tool/stable/resources/semiology_dictionary.yaml"
 
 # timing & io helpers
 
@@ -190,6 +193,8 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
   let orpha_path = cache_dir / "en_product4.xml"
   let hpo_path = cache_dir / "hp.json"
   let loinc2hpo_path = cache_dir / "loinc2hpo-annotations.tsv"
+  let semio_xlsx_path = cache_dir / "Semio2Brain_Database.xlsx"
+  let semio_dict_path = cache_dir / "semiology_dictionary.yaml"
   createDir(ddinter_dir)
 
   echo &"Fetching public clinical databases into {cache_dir} ..."
@@ -206,6 +211,8 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
     (orphadata_p4_url, orpha_path),
     (hpo_json_url, hpo_path),
     (loinc2hpo_url, loinc2hpo_path),
+    (semio2brain_xlsx_url, semio_xlsx_path),
+    (semio2brain_dict_url, semio_dict_path),
   ]:
     if download_cached(url, dest, force):
       echo &"  downloaded {extractFilename(dest)} ({getFileSize(dest) div 1024} KB)"
@@ -227,11 +234,12 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
   let pk_out = if out_path == default_ci_kb: default_pk_kb else: out_dir / "pk_ddi_fda.json.gz"
   let amr_out = if out_path == default_ci_kb: default_amr_kb else: out_dir / "amr_eucast_ncbi.json.gz"
   let rare_out = if out_path == default_ci_kb: default_rare_dx_kb else: out_dir / "rare_dx_orphanet_hpo.json.gz"
+  let neuro_out = if out_path == default_ci_kb: default_neuro_kb else: out_dir / "neuro_semio2brain.json.gz"
 
   let t_build = getMonoTime()
   let py_code =
     "import sys; " &
-    "from clinical_calculator_tooluse import build_and_save_medrt_kb, build_and_save_onsides_kb, build_and_save_cpic_kb, build_and_save_organ_dosing_kb, build_and_save_pk_ddi_kb, build_and_save_amr_kb, build_and_save_rare_dx_kb; " &
+    "from clinical_calculator_tooluse import build_and_save_medrt_kb, build_and_save_onsides_kb, build_and_save_cpic_kb, build_and_save_organ_dosing_kb, build_and_save_pk_ddi_kb, build_and_save_amr_kb, build_and_save_rare_dx_kb, build_and_save_neuro_kb; " &
     "ci = build_and_save_medrt_kb(sys.argv[1], source_path=sys.argv[2], mesh_trees_path=sys.argv[3], ddinter_dir=sys.argv[4], ndc_path=sys.argv[5]); " &
     "ade = build_and_save_onsides_kb(sys.argv[6], onsides_path=sys.argv[7], ndc_path=sys.argv[5]); " &
     "pgx = build_and_save_cpic_kb(sys.argv[8], cpic_path=sys.argv[9], ndc_path=sys.argv[5]); " &
@@ -239,12 +247,14 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
     "pk = build_and_save_pk_ddi_kb(sys.argv[12], fda_html_path=sys.argv[13], ndc_path=sys.argv[5]); " &
     "amr = build_and_save_amr_kb(sys.argv[14], ncbi_hierarchy_path=sys.argv[15], ndc_path=sys.argv[5]); " &
     "rdx = build_and_save_rare_dx_kb(sys.argv[16], orphadata_path=sys.argv[17], hpo_json_path=sys.argv[18], loinc2hpo_path=sys.argv[19]); " &
-    "print(len(ci['reactive']['rules']), len(ade['reactive']['rules']), len(pgx['reactive']['rules']), len(org['reactive']['rules']), len(pk['reactive']['rules']), len(amr['reactive']['rules']), len(rdx['hypotheses']['hypotheses']))"
+    "neu = build_and_save_neuro_kb(sys.argv[20], xlsx_path=sys.argv[21], dict_yaml_path=sys.argv[22]); " &
+    "print(len(ci['reactive']['rules']), len(ade['reactive']['rules']), len(pgx['reactive']['rules']), len(org['reactive']['rules']), len(pk['reactive']['rules']), len(amr['reactive']['rules']), len(rdx['hypotheses']['hypotheses']), len(neu['hypotheses']['findings']))"
 
   let py_args = @[
     out_path, medrt_path, mesh_path, ddinter_dir, ndc_path,
     ades_out, onsides_path, pgx_out, cpic_path, organ_out, dilirank_path,
     pk_out, fda_cyp_path, amr_out, ncbi_amr_path, rare_out, orpha_path, hpo_path, loinc2hpo_path,
+    neuro_out, semio_xlsx_path, semio_dict_path,
   ]
   let build_cmd = "PYTHONPATH=. python3 -c " & quoteShell(py_code) & " " & py_args.map(quoteShell).join(" ")
 
@@ -256,7 +266,7 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
   let counts = build_out.strip().splitWhitespace()
   for idx, entry in [
     (out_path, "rules"), (ades_out, "rules"), (pgx_out, "rules"),
-    (organ_out, "rules"), (pk_out, "rules"), (amr_out, "rules"), (rare_out, "disorders"),
+    (organ_out, "rules"), (pk_out, "rules"), (amr_out, "rules"), (rare_out, "disorders"), (neuro_out, "semiologies"),
   ]:
     let (path, unit) = entry
     let suffix = if idx == counts.high: &"  [total compile {build_ms:.0f} ms]" else: ""
@@ -271,13 +281,13 @@ proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool) =
     let stats = reactive_stats(sess)
     echo &"  nim load   {extractFilename(kb_file):<32} {stats[\"num_rules\"].getInt():>6} rules, {stats[\"num_fact_keys\"].getInt():>5} alpha keys (read={read_ms:.1f}ms, compile={comp_ms:.1f}ms)"
 
-  block:
-    let (bundle, read_ms) = read_kb_json(rare_out)
+  for kb_file in [rare_out, neuro_out]:
+    let (bundle, read_ms) = read_kb_json(kb_file)
     let t_comp = getMonoTime()
     let hkb = compile_hypothesis_kb($bundle["hypotheses"])
     let comp_ms = elapsed_ms(t_comp)
     let stats = hypothesis_stats(hkb)
-    echo &"  nim load   {extractFilename(rare_out):<32} {stats[\"num_hypotheses\"].getInt():>6} hyps,  {stats[\"num_findings\"].getInt():>5} findings   (read={read_ms:.1f}ms, compile={comp_ms:.1f}ms)"
+    echo &"  nim load   {extractFilename(kb_file):<32} {stats[\"num_hypotheses\"].getInt():>6} hyps,  {stats[\"num_findings\"].getInt():>5} findings   (read={read_ms:.1f}ms, compile={comp_ms:.1f}ms)"
 
   echo &"  done       total={elapsed_ms(t_all):.0f}ms"
 

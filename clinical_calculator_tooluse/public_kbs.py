@@ -236,7 +236,10 @@ def _merge_reactive_rules(bundle: dict[str, Any], new_rules: Iterable[dict[str, 
         seen_ids.add(rule['id'])
         base_rules.append(rule)
 
-    bundle['reactive'] = dict(binds = list(base_reactive.get('binds', ())), rules = base_rules)
+    merged_reactive: dict[str, Any] = dict(binds = list(base_reactive.get('binds', ())), rules = base_rules)
+    if base_reactive.get('facts'):
+        merged_reactive['facts'] = list(base_reactive['facts'])
+    bundle['reactive'] = merged_reactive
     return bundle
 
 def _canon_ndc_ingredient(

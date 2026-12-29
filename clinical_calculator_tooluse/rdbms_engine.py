@@ -3,9 +3,12 @@ from dataclasses import dataclass
 import hashlib
 import json
 import math
-from pathlib import Path
-import sqlite3
+import os
+import re
 from typing import Any, Callable, Iterable, Sequence
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import uuid
+import weakref
 
 # constants (aligned 1:1 with nim/expert_engine.nim)
 
@@ -77,7 +80,7 @@ _HYP_OP_MAP = {
     'gt': 'gt', '>': 'gt', 'gte': 'gte', '>=': 'gte', 'lt': 'lt', '<': 'lt', 'lte': 'lte', '<=': 'lte',
 }
 _REACTIVE_OP_MAP = {
-    **_HYP_OP_MAP, 'absent': 'not_present', 'ncc': 'ncc', 'eq': 'eq', '==': 'eq',
+    **_HYP_OP_MAP, 'absent': 'not_present', 'ncc': 'ncc', 'eq': 'eq', '==': 'eq', 'ne': 'ne', '!=': 'ne',
 }
 _NUM_OPS = frozenset({'gt', 'gte', 'lt', 'lte'})
 _MATH_OP_MAP = {
@@ -186,6 +189,156 @@ def parse_provenance(node: dict[str, Any]) -> tuple[str, str]:
 def canonical_fingerprint(obj: Any) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys = True, separators = (',', ':')).encode('utf-8')).hexdigest()
 
+# polymorphic static fact & pattern-rule helpers (aligned 1:1 with nim/expert_engine.nim)
+
+_TPL_VAR_RE = re.compile(r'\{([A-Za-z_][A-Za-z0-9_]*)\}')
+_VAR_SLOT_RE = re.compile(r'^\{([A-Za-z_][A-Za-z0-9_]*)\}$')
+
+def _split_atom(key: str) -> tuple[str, str, str, str]:
+    p = str(key).split(':', 3)
+    return (p[0], p[1] if len(p) > 1 else '', p[2] if len(p) > 2 else '', p[3] if len(p) > 3 else '')
+
+def _var_slot(s: str) -> str | None:
+    m = _VAR_SLOT_RE.match(s)
+    return m.group(1) if exists(m) else None
+
+def _has_vars(s: str) -> bool:
+    return '{' in s and exists(_TPL_VAR_RE.search(s))
+
+def _tpl_vars(s: str) -> list[str]:
+    return _TPL_VAR_RE.findall(s) if '{' in s else []
+
+def _render_tpl(s: str, env: dict[str, str]) -> str:
+    return _TPL_VAR_RE.sub(lambda m: env.get(m.group(1), m.group(0)), s) if '{' in s else s
+
+def _pack_ground_active(handle: int, rec: dict[str, Any], rule_idx: int | None = None) -> tuple[Any, ...]:
+    ri = rec['rule_idx'] if not exists(rule_idx) else rule_idx
+    return (
+        handle, str(rec['ground_id']), int(ri), str(rec.get('rule_id') or ''),
+        int(rec.get('salience', 0)), json.dumps(rec.get('asserted') or {}),
+        json.dumps(rec.get('alerts') or []), str(rec.get('citation') or ''), str(rec.get('quote') or ''),
+    )
+
+def _reconcile_fact_winner(
+    fk: str,
+    just_map: dict[str, list[tuple[int, int, str]]],
+    ground_just: dict[str, list[tuple[str, int, str]]],
+) -> tuple[bool, str, int, int]:
+    cands = [((-sal, 0, ri, ''), fv, ri, sal) for ri, sal, fv in just_map.get(fk, ())]
+    cands.extend(((-sal, 1, 0, gid), fv, -1, sal) for gid, sal, fv in ground_just.get(fk, ()))
+    if not cands:
+        return False, '', -1, 0
+    _, fv, ri, sal = min(cands, key = lambda c: c[0])
+    return True, fv, ri, sal
+
+def _parse_kb_facts(raw_facts: Iterable[Any]) -> list[tuple[str, str, str, str, str, str, str, str]]:
+    dedup: dict[str, tuple[str, str, str, str, str, str, str, str]] = {}
+    for item in raw_facts:
+        if isinstance(item, str):
+            fact_key, fact_val, citation, quote = item, 'true', '', ''
+        elif isinstance(item, dict):
+            fact_key = str(item['key'])
+            fact_val = json_as_str(item['value']) if exists(item.get('value')) else 'true'
+            citation, quote = parse_provenance(item)
+        else:
+            raise ValueError('reactive static fact entry must be a string or object')
+        prev = dedup.get(fact_key)
+        if exists(prev):
+            citation, quote = citation or prev[6], quote or prev[7]
+        dedup[fact_key] = (*_split_atom(fact_key), fact_key, fact_val, citation, quote)
+    return list(dedup.values())
+
+def _build_pattern_meta(
+    ri: int, rid: str, rname: str, sal: int, cite: str, qt: str,
+    parsed_all: Sequence[tuple[str, str, str, float | None, list[str]]],
+    parsed_any: Sequence[Any], r_asserts: Sequence[tuple[str, str]], r_alerts: list[str],
+) -> dict[str, Any]:
+    if parsed_any or any(op == 'ncc' for op, *_ in parsed_all):
+        raise ValueError(f"pattern rule '{rid}' does not support any_conditions or ncc")
+
+    pos_c, neg_c, ne_c, meas_c = [], [], [], []
+    buckets = dict(present = pos_c, eq = pos_c, not_present = neg_c, ne = ne_c)
+    bound: set[str] = set()
+
+    for op, key, sval, nval, _ in parsed_all:
+        slots = list(_split_atom(key))
+        if op in ('present', 'eq', 'not_present') and _has_vars(slots[0]):
+            raise ValueError(f"pattern rule '{rid}' predicate cannot contain variables: {key}")
+        if op in ('present', 'eq'):
+            for s in slots[1:]:
+                vn = _var_slot(s)
+                if exists(vn):
+                    if vn != '_':
+                        bound.add(vn)
+                elif _has_vars(s):
+                    raise ValueError(f"pattern rule '{rid}' variable must occupy a full ':' segment: {key}")
+            vn = _var_slot(sval)
+            if exists(vn) and vn != '_':
+                bound.add(vn)
+        buckets.get(op, meas_c).append(dict(op = op, slots = slots, key = key, str_val = sval, num_val = nval))
+
+    if not pos_c:
+        raise ValueError(f"pattern rule '{rid}' requires at least one positive condition")
+
+    def _check_bound(s: str, allow_wild: bool = False):
+        for v in _tpl_vars(s):
+            if v == '_' and not allow_wild:
+                raise ValueError(f"pattern rule '{rid}' wildcard '{{_}}' not allowed in: {s}")
+            if v != '_' and v not in bound:
+                raise ValueError(f"unsafe pattern variable '{v}' in rule '{rid}'")
+
+    for c in neg_c:
+        _check_bound(c['key'], allow_wild = True)
+        _check_bound(c['str_val'])
+    for s in (
+        *(c['key'] for c in (*ne_c, *meas_c)),
+        *(c['str_val'] for c in ne_c),
+        *(x for pair in r_asserts for x in pair),
+        *r_alerts,
+    ):
+        _check_bound(s)
+
+    return dict(
+        rule_idx = ri, rule_id = rid, name = rname, salience = sal,
+        pos_conds = pos_c, neg_conds = neg_c, ne_conds = ne_c, meas_conds = meas_c,
+        asserts = [[fk, fv] for fk, fv in r_asserts], alerts = r_alerts,
+        vars = sorted(bound), citation = cite, quote = qt,
+    )
+
+def _stratify_pattern_rules(pms: list[dict[str, Any]]) -> list[int]:
+    if not pms:
+        return []
+    preds: set[str] = set()
+    edges: list[tuple[str, str, int, str]] = []
+    rule_heads: list[list[str]] = []
+    for pm in pms:
+        rid = pm['rule_id']
+        heads = list(dict.fromkeys(_split_atom(fk)[0] for fk, _ in pm['asserts'])) or [f"__rule_{pm['rule_idx']}"]
+        rule_heads.append(heads)
+        preds.update(heads)
+        for h in heads[1:]:
+            edges.append((heads[0], h, 0, rid))
+            edges.append((h, heads[0], 0, rid))
+        for w, clist in ((0, pm['pos_conds']), (1, pm['neg_conds'])):
+            for c in clist:
+                preds.add(c['slots'][0])
+                edges.extend((c['slots'][0], h, w, rid) for h in heads)
+
+    # bellman-ford longest-path stratification (weight 1 on negated edges)
+    stratum = {p: 0 for p in preds}
+    for _ in range(max(1, len(preds))):
+        changed = False
+        for src, dst, w, _ in edges:
+            if stratum[src] + w > stratum[dst]:
+                stratum[dst] = stratum[src] + w
+                changed = True
+        if not changed:
+            break
+    for src, dst, w, rid in edges:
+        if stratum[src] + w > stratum[dst]:
+            raise ValueError(f"unstratifiable negation cycle involving rule '{rid}'")
+    return [max((stratum[h] for h in heads), default = 0) for heads in rule_heads]
+
 _QMARK_CACHE: dict[int, str] = {}
 
 def qmarks(n: int) -> str:
@@ -201,21 +354,47 @@ def qmarks(n: int) -> str:
 @dataclass(frozen = True)
 class SQLDialect:
     name: str
-    paramstyle: str = 'qmark'
+    paramstyle: str = 'format'
     supports_on_conflict: bool = True
     supports_recursive_cte: bool = True
     int_type: str = 'INTEGER'
-    float_type: str = 'REAL'
+    float_type: str = 'DOUBLE PRECISION'
     text_type: str = 'TEXT'
 
-SQLITE_DIALECT = SQLDialect(name = 'sqlite', paramstyle = 'qmark')
 POSTGRES_DIALECT = SQLDialect(name = 'postgresql', paramstyle = 'format', float_type = 'DOUBLE PRECISION')
-DUCKDB_DIALECT = SQLDialect(name = 'duckdb', paramstyle = 'qmark', float_type = 'DOUBLE')
+
+_PG_IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+
+def _validate_pg_ident(name: str, label: str = 'schema') -> str:
+    s = str(name).strip()
+    if not _PG_IDENT_RE.match(s):
+        raise ValueError(f'invalid PostgreSQL {label} identifier: {name!r}')
+    return s
+
+def _split_pg_dsn_schema(dsn: str, schema: str | None = None) -> tuple[str, str | None]:
+    raw = str(dsn).strip()
+    if raw.startswith(('postgresql://', 'postgres://')):
+        parts = urlsplit(raw)
+        qitems = parse_qsl(parts.query, keep_blank_values = True)
+        kept: list[tuple[str, str]] = []
+        uri_schema: str | None = None
+        for k, v in qitems:
+            if k.lower() == 'schema' and v:
+                uri_schema = v
+            else:
+                kept.append((k, v))
+        if exists(uri_schema):
+            q = urlencode(kept)
+            raw = f'{parts.scheme}://{parts.netloc}{parts.path}' + (f'?{q}' if q else '') + (f'#{parts.fragment}' if parts.fragment else '')
+            if not exists(schema):
+                schema = uri_schema
+    return raw, schema
 
 def _translate_qmark_sql(sql: str, paramstyle: str) -> str:
     if paramstyle == 'qmark':
         return sql
-    token = '%s' if paramstyle in ('format', 'pyformat') else '?'
+    is_pct = paramstyle in ('format', 'pyformat')
+    token = '%s' if is_pct else '?'
     out, in_single, i, n = [], False, 0, len(sql)
     while i < n:
         ch = sql[i]
@@ -226,6 +405,8 @@ def _translate_qmark_sql(sql: str, paramstyle: str) -> str:
                 i += 2
                 continue
             in_single = not in_single
+        elif ch == '%' and is_pct:
+            out.append('%%')
         elif ch == '?' and not in_single:
             out.append(token)
         else:
@@ -236,7 +417,7 @@ def _translate_qmark_sql(sql: str, paramstyle: str) -> str:
 class RDBMSAdapter:
     """Minimal portable SQL adapter interface; subclass or wrap any DB-API 2.0 driver via DBAPIAdapter."""
 
-    def __init__(self, dialect: SQLDialect = SQLITE_DIALECT):
+    def __init__(self, dialect: SQLDialect = POSTGRES_DIALECT):
         self.dialect = dialect
         self._tx_depth = 0
         self._sp_counter = 0
@@ -247,6 +428,12 @@ class RDBMSAdapter:
 
     def close(self):
         raise NotImplementedError
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
 
     def cache_key(self) -> tuple[Any, ...]:
         return (self.dialect.name, id(self))
@@ -269,25 +456,41 @@ class RDBMSAdapter:
     def executemany(self, sql: str, rows: Iterable[Sequence[Any]]):
         batch = rows if isinstance(rows, (list, tuple)) else list(rows)
         if batch:
-            self.connect().cursor().executemany(self.prepare_sql(sql), batch)
+            cur = self.connect().cursor()
+            try:
+                cur.executemany(self.prepare_sql(sql), batch)
+            finally:
+                cur.close()
+
+    def bulk_insert(self, table: str, cols: str, rows: Iterable[Sequence[Any]]):
+        batch = rows if isinstance(rows, (list, tuple)) else list(rows)
+        if not batch:
+            return
+        ncols = cols.count(',') + 1
+        self.executemany(f'INSERT INTO {table} ({cols}) VALUES ({qmarks(ncols)})', batch)
 
     def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[tuple[Any, ...]]:
         cur = self.execute(sql, params)
-        rows = cur.fetchall()
-        cur.close()
+        try:
+            rows = cur.fetchall()
+        finally:
+            cur.close()
         return list(rows)
 
     def fetchone(self, sql: str, params: Sequence[Any] = ()) -> tuple[Any, ...] | None:
         cur = self.execute(sql, params)
-        row = cur.fetchone()
-        cur.close()
+        try:
+            row = cur.fetchone()
+        finally:
+            cur.close()
         return row
 
     def execute_ddl(self, statements: Sequence[str]):
         with self.transaction():
             for stmt in statements:
                 if stmt.strip():
-                    self.execute(stmt.strip())
+                    cur = self.execute(stmt.strip())
+                    cur.close()
 
     def upsert_sql(
         self, table: str, cols: Sequence[str], conflict_cols: Sequence[str], update_cols: Sequence[str],
@@ -330,7 +533,7 @@ class RDBMSAdapter:
             self._tx_depth -= 1
 
 class DBAPIAdapter(RDBMSAdapter):
-    """Generic PEP 249 DB-API 2.0 adapter supporting PostgreSQL, DuckDB, SQLite, or custom connections."""
+    """Generic PEP 249 DB-API 2.0 adapter supporting PostgreSQL or custom DB-API connections."""
 
     def __init__(
         self,
@@ -363,84 +566,160 @@ class DBAPIAdapter(RDBMSAdapter):
     def cache_key(self) -> tuple[Any, ...]:
         return (self.dialect.name, self._identifier if exists(self._identifier) else id(self))
 
-class SQLiteAdapter(DBAPIAdapter):
-    """Zero-dependency built-in SQLite3 adapter with direct statement-cached C fast-path."""
+def _import_pg_driver() -> tuple[Any, str]:
+    try:
+        import psycopg
+        return psycopg, 'psycopg'
+    except ImportError:
+        try:
+            import psycopg2
+            return psycopg2, 'psycopg2'
+        except ImportError as exc:
+            raise ImportError(
+                'PostgreSQL backend requires psycopg (v3) or psycopg2. '
+                'Install via: pip install "psycopg[binary]>=3.1"'
+            ) from exc
+
+def _cleanup_ephemeral_pg_schema(dsn: str, schema: str, state: list[bool]):
+    if state[0]:
+        return
+    state[0] = True
+    try:
+        drv, name = _import_pg_driver()
+        conn = drv.connect(dsn, autocommit = True) if name == 'psycopg' else drv.connect(dsn)
+        try:
+            if name == 'psycopg2':
+                conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+class PostgreSQLAdapter(DBAPIAdapter):
+    """Native PostgreSQL adapter (psycopg 3 / psycopg2) with COPY bulk loading and schema isolation."""
 
     def __init__(
         self,
-        database: str | Path = ':memory:',
+        dsn: str | None = None,
         *,
-        timeout: float = 30.0,
-        check_same_thread: bool = False,
-        wal_mode: bool = True,
-        connection: sqlite3.Connection | None = None,
+        schema: str | None = None,
+        ephemeral: bool = False,
+        connection: Any = None,
     ):
-        self.database = str(database)
-        self._timeout = float(timeout)
-        self._check_same_thread = bool(check_same_thread)
-        self._wal_mode = bool(wal_mode)
+        raw_dsn = dsn if exists(dsn) else (
+            os.environ.get('CLINICAL_EXPERT_PG_DSN')
+            or os.environ.get('DATABASE_URL')
+            or 'dbname=postgres'
+        )
+        clean_dsn, parsed_schema = _split_pg_dsn_schema(raw_dsn, schema)
+        self.dsn = clean_dsn
+        self.ephemeral = bool(ephemeral)
+        if self.ephemeral and not exists(parsed_schema):
+            parsed_schema = f'es_tmp_{uuid.uuid4().hex[:12]}'
+        self.schema: str | None = _validate_pg_ident(parsed_schema) if exists(parsed_schema) else None
+        self._driver: str = ''
+        self._cleaned_up: list[bool] = [False]
+        ident = f'{self.dsn}#{self.schema or "public"}'
 
         if exists(connection):
-            super().__init__(connection, dialect = SQLITE_DIALECT, owns_connection = False, identifier = self.database)
-            self._configure(connection)
+            self._driver = 'psycopg' if type(connection).__module__.startswith('psycopg.') or type(connection).__module__ == 'psycopg' else 'psycopg2'
+            super().__init__(connection, dialect = POSTGRES_DIALECT, owns_connection = False, identifier = ident)
+            self._configure(connection, own = False)
             return
 
-        def _make_conn() -> sqlite3.Connection:
-            if self.database != ':memory:' and not self.database.startswith('file:'):
-                Path(self.database).parent.mkdir(parents = True, exist_ok = True)
-            conn = sqlite3.connect(
-                self.database, timeout = self._timeout, check_same_thread = self._check_same_thread,
-                uri = self.database.startswith('file:'), isolation_level = None, cached_statements = 512,
-            )
-            self._configure(conn)
+        def _make_conn():
+            drv, name = _import_pg_driver()
+            self._driver = name
+            conn = drv.connect(self.dsn, autocommit = True) if name == 'psycopg' else drv.connect(self.dsn)
+            self._configure(conn, own = True)
             return conn
 
-        super().__init__(_make_conn, dialect = SQLITE_DIALECT, owns_connection = True, identifier = self.database)
+        super().__init__(_make_conn, dialect = POSTGRES_DIALECT, owns_connection = True, identifier = ident)
+        if self.ephemeral and exists(self.schema):
+            weakref.finalize(self, _cleanup_ephemeral_pg_schema, self.dsn, self.schema, self._cleaned_up)
 
-    def _configure(self, conn: sqlite3.Connection):
-        conn.execute('PRAGMA foreign_keys = ON')
-        conn.execute('PRAGMA temp_store = MEMORY')
-        conn.execute('PRAGMA cache_size = -64000')
-        if self.database == ':memory:':
-            conn.execute('PRAGMA synchronous = OFF')
-            conn.execute('PRAGMA journal_mode = MEMORY')
-            conn.execute('PRAGMA locking_mode = EXCLUSIVE')
-        else:
-            if self._wal_mode:
-                conn.execute('PRAGMA journal_mode = WAL')
-            conn.execute('PRAGMA synchronous = NORMAL')
-            conn.execute('PRAGMA mmap_size = 268435456')
+    def _configure(self, conn: Any, *, own: bool):
+        if own and self._driver == 'psycopg2':
+            conn.autocommit = True
+        if own and self.ephemeral:
+            cur = conn.cursor()
+            try:
+                cur.execute('SET synchronous_commit = off')
+            finally:
+                cur.close()
+        if exists(self.schema):
+            cur = conn.cursor()
+            try:
+                cur.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"')
+                cur.execute(f'SET search_path TO "{self.schema}", public')
+            finally:
+                cur.close()
+            if not own and not getattr(conn, 'autocommit', False):
+                conn.commit()
 
-    def _conn_fast(self) -> sqlite3.Connection:
-        return self._conn if exists(self._conn) else self.connect()
-
-    def execute(self, sql: str, params: Sequence[Any] = ()):
-        return self._conn_fast().execute(sql, params)
-
-    def executemany(self, sql: str, rows: Iterable[Sequence[Any]]):
+    def bulk_insert(self, table: str, cols: str, rows: Iterable[Sequence[Any]]):
         batch = rows if isinstance(rows, (list, tuple)) else list(rows)
-        if batch:
-            self._conn_fast().executemany(sql, batch)
+        if not batch:
+            return
+        conn = self.connect()
+        if len(batch) >= 32 and self._driver == 'psycopg':
+            with conn.cursor() as cur:
+                with cur.copy(f'COPY {table} ({cols}) FROM STDIN') as copy:
+                    for row in batch:
+                        copy.write_row(row)
+            return
+        super().bulk_insert(table, cols, batch)
 
-    def fetchall(self, sql: str, params: Sequence[Any] = ()) -> list[tuple[Any, ...]]:
-        return self._conn_fast().execute(sql, params).fetchall()
+    def drop_schema(self):
+        """Drop this adapter's dedicated PostgreSQL schema (CASCADE)."""
+        if not exists(self.schema) or self._cleaned_up[0]:
+            return
+        self._cleaned_up[0] = True
+        if exists(self._conn):
+            try:
+                if not getattr(self._conn, 'autocommit', False):
+                    self._conn.rollback()
+                with self._conn.cursor() as cur:
+                    cur.execute(f'DROP SCHEMA IF EXISTS "{self.schema}" CASCADE')
+                if not getattr(self._conn, 'autocommit', False):
+                    self._conn.commit()
+                return
+            except Exception:
+                pass
+        _cleanup_ephemeral_pg_schema(self.dsn, self.schema, [False])
 
-    def fetchone(self, sql: str, params: Sequence[Any] = ()) -> tuple[Any, ...] | None:
-        return self._conn_fast().execute(sql, params).fetchone()
+    def close(self):
+        if self.ephemeral and exists(self.schema):
+            self.drop_schema()
+        super().close()
 
     @contextmanager
     def transaction(self):
-        conn = self._conn_fast()
+        conn = self.connect()
+        manual = bool(getattr(conn, 'autocommit', False))
         if self._tx_depth == 0:
             self._tx_depth += 1
-            manual = conn.isolation_level is None
             if manual:
-                conn.execute('BEGIN')
+                cur = conn.cursor()
+                cur.execute('BEGIN')
+                cur.close()
             try:
                 yield conn
-                conn.execute('COMMIT') if manual else conn.commit()
+                if manual:
+                    cur = conn.cursor()
+                    cur.execute('COMMIT')
+                    cur.close()
+                else:
+                    conn.commit()
             except Exception:
-                conn.execute('ROLLBACK') if manual else conn.rollback()
+                if manual:
+                    cur = conn.cursor()
+                    cur.execute('ROLLBACK')
+                    cur.close()
+                else:
+                    conn.rollback()
                 raise
             finally:
                 self._tx_depth -= 1
@@ -449,19 +728,21 @@ class SQLiteAdapter(DBAPIAdapter):
         self._sp_counter += 1
         sp = f'sp_es_{self._sp_counter}'
         self._tx_depth += 1
-        conn.execute(f'SAVEPOINT {sp}')
+        cur = conn.cursor()
+        cur.execute(f'SAVEPOINT {sp}')
         try:
             yield conn
-            conn.execute(f'RELEASE SAVEPOINT {sp}')
+            cur.execute(f'RELEASE SAVEPOINT {sp}')
         except Exception:
-            conn.execute(f'ROLLBACK TO SAVEPOINT {sp}')
-            conn.execute(f'RELEASE SAVEPOINT {sp}')
+            cur.execute(f'ROLLBACK TO SAVEPOINT {sp}')
+            cur.execute(f'RELEASE SAVEPOINT {sp}')
             raise
         finally:
+            cur.close()
             self._tx_depth -= 1
 
     def cache_key(self) -> tuple[Any, ...]:
-        return ('sqlite', self.database, id(self))
+        return ('postgresql', self.dsn, self.schema or 'public', id(self))
 
 # math expressions (aligned 1:1 with nim/expert_engine.nim)
 
@@ -738,8 +1019,17 @@ def _cols_to_fact_val(vk: str, vt: str, vn: float | None) -> _FactVal:
 
 # relational schema ddl
 
-def _schema_ddl(dialect: SQLDialect) -> list[str]:
+def _schema_ddl(dialect: SQLDialect = POSTGRES_DIALECT) -> list[str]:
     I, F, T = dialect.int_type, dialect.float_type, dialect.text_type
+
+    def _view(name: str, body: str) -> list[str]:
+        return [f'CREATE OR REPLACE VIEW {name} AS {body}']
+
+    def _round4(expr: str) -> str:
+        return f'CAST(ROUND(CAST({expr} AS NUMERIC), 4) AS {F})'
+
+    pattern_alert_join = 'CROSS JOIN LATERAL jsonb_array_elements_text(ga.alerts_json::jsonb) AS je(value)'
+
     return [
         # backward chaining tables
         f'CREATE TABLE IF NOT EXISTS b_kbs (kb_id {I} PRIMARY KEY, kb_fingerprint {T} UNIQUE, name {T}, version {T}, optimize_premise_order {I}, stop_on_concluded_goal {I})',
@@ -792,6 +1082,10 @@ def _schema_ddl(dialect: SQLDialect) -> list[str]:
         f'CREATE TABLE IF NOT EXISTS r_outputs (kb_id {I}, rule_idx {I}, out_idx {I}, name {T}, from_bind {T}, unit {T}, static_val {T}, PRIMARY KEY (kb_id, rule_idx, out_idx))',
         f'CREATE TABLE IF NOT EXISTS r_supersedes (kb_id {I}, higher_rule_idx {I}, lower_rule_idx {I}, PRIMARY KEY (kb_id, higher_rule_idx, lower_rule_idx))',
         'CREATE INDEX IF NOT EXISTS idx_r_sup_lower ON r_supersedes(kb_id, lower_rule_idx, higher_rule_idx)',
+        f'CREATE TABLE IF NOT EXISTS r_kb_facts (kb_id {I}, pred {T}, a1 {T}, a2 {T}, a3 {T}, fact_key {T}, fact_val {T}, citation {T}, quote {T}, PRIMARY KEY (kb_id, fact_key))',
+        'CREATE INDEX IF NOT EXISTS idx_r_kbf_p12 ON r_kb_facts(kb_id, pred, a1, a2)',
+        'CREATE INDEX IF NOT EXISTS idx_r_kbf_p21 ON r_kb_facts(kb_id, pred, a2, a1)',
+        f'CREATE TABLE IF NOT EXISTS r_pattern_rules (kb_id {I}, rule_idx {I}, stratum {I}, meta_json {T}, PRIMARY KEY (kb_id, rule_idx))',
 
         # reactive per-session working memory & tms tables (isolated by handle_id)
         f'CREATE TABLE IF NOT EXISTS r_sessions (handle_id {I} PRIMARY KEY, kb_id {I} NOT NULL, initialized {I}, last_evaluated_rules {I}, last_propagation_steps {I}, next_event_seq {I}, min_trace_run_id {I})',
@@ -803,6 +1097,10 @@ def _schema_ddl(dialect: SQLDialect) -> list[str]:
         f'CREATE TABLE IF NOT EXISTS r_justifications (handle_id {I}, fact_key {T}, rule_idx {I}, salience {I}, fact_val {T}, PRIMARY KEY (handle_id, fact_key, rule_idx))',
         'CREATE INDEX IF NOT EXISTS idx_r_just_rule ON r_justifications(handle_id, rule_idx)',
         f'CREATE TABLE IF NOT EXISTS r_tms_events (handle_id {I}, event_seq {I}, propagation_step {I}, rule_idx {I}, rule_id {T}, event {T}, facts_json {T}, matched_evidence_json {T}, PRIMARY KEY (handle_id, event_seq))',
+        f'CREATE TABLE IF NOT EXISTS r_session_atoms (handle_id {I}, pred {T}, a1 {T}, a2 {T}, a3 {T}, fact_key {T}, fact_val {T}, PRIMARY KEY (handle_id, fact_key))',
+        'CREATE INDEX IF NOT EXISTS idx_r_satoms_p12 ON r_session_atoms(handle_id, pred, a1, a2)',
+        'CREATE INDEX IF NOT EXISTS idx_r_satoms_p21 ON r_session_atoms(handle_id, pred, a2, a1)',
+        f'CREATE TABLE IF NOT EXISTS r_ground_active (handle_id {I}, ground_id {T}, rule_idx {I}, rule_id {T}, salience {I}, asserted_json {T}, alerts_json {T}, citation {T}, quote {T}, PRIMARY KEY (handle_id, ground_id))',
 
         # relational reasoning trace ledger
         f'CREATE TABLE IF NOT EXISTS es_trace_runs (run_id {I} PRIMARY KEY, engine_kind {T}, handle_id {I}, kb_id {I}, kb_name {T}, status {T}, summary_json {T})',
@@ -811,6 +1109,136 @@ def _schema_ddl(dialect: SQLDialect) -> list[str]:
         'CREATE INDEX IF NOT EXISTS idx_es_trace_steps_target ON es_trace_steps(run_id, target)',
         f'CREATE TABLE IF NOT EXISTS es_trace_edges (run_id {I}, edge_seq {I}, src_fact {T}, dst_fact {T}, rule_id {T}, hop {I}, event {T}, PRIMARY KEY (run_id, edge_seq))',
         'CREATE INDEX IF NOT EXISTS idx_es_trace_edges_dst ON es_trace_edges(run_id, dst_fact, src_fact, rule_id, hop, event)',
+
+        # read-only meta-query views (live session state + unified alerts + cross-engine thresholds + 1-step readiness)
+        *_view(
+            'v_r_live_facts',
+            "SELECT handle_id, fact_key, fact_val, 'user' AS source FROM r_user_facts "
+            "UNION ALL "
+            "SELECT handle_id, fact_key, fact_val, 'derived' AS source FROM r_derived_facts",
+        ),
+        *_view(
+            'v_r_live_meas',
+            "SELECT handle_id, meas_key, val, 'user' AS source FROM r_measurements "
+            "UNION ALL "
+            "SELECT handle_id, meas_key, val, 'derived' AS source FROM r_derived_meas",
+        ),
+        *_view(
+            'v_r_active_alerts',
+            "SELECT ar.handle_id, s.kb_id, ar.rule_idx, r.rule_id, r.rule_id AS ground_id, r.salience, "
+            "  al.alert, 'propositional' AS source, r.citation, r.quote "
+            "FROM r_active_rules ar "
+            "JOIN r_sessions s ON s.handle_id = ar.handle_id "
+            "JOIN r_rules r ON r.kb_id = s.kb_id AND r.rule_idx = ar.rule_idx "
+            "JOIN r_alerts al ON al.kb_id = s.kb_id AND al.rule_idx = ar.rule_idx "
+            "UNION ALL "
+            "SELECT ga.handle_id, s.kb_id, ga.rule_idx, ga.rule_id, ga.ground_id, ga.salience, "
+            "  je.value AS alert, 'pattern' AS source, ga.citation, ga.quote "
+            "FROM r_ground_active ga "
+            "JOIN r_sessions s ON s.handle_id = ga.handle_id "
+            f"{pattern_alert_join}",
+        ),
+        *_view(
+            'v_numeric_thresholds',
+            "SELECT 'reactive' AS engine, c.kb_id, c.rule_idx, r.rule_id, c.cond_group, c.cond_idx, "
+            "  c.fact_key AS meas_key, c.op, c.num_val AS threshold "
+            "FROM r_conditions c JOIN r_rules r ON r.kb_id = c.kb_id AND r.rule_idx = c.rule_idx "
+            "WHERE c.op IN ('lt', 'lte', 'gt', 'gte') "
+            "UNION ALL "
+            "SELECT 'hypothesis' AS engine, hc.kb_id, hc.rule_idx, hr.rule_id, hc.cond_group, hc.cond_idx, "
+            "  hc.finding_id AS meas_key, hc.op, hc.threshold "
+            "FROM h_rule_conditions hc JOIN h_rules hr ON hr.kb_id = hc.kb_id AND hr.rule_idx = hc.rule_idx "
+            "WHERE hc.is_num_op = 1 AND hc.op IN ('lt', 'lte', 'gt', 'gte') "
+            "UNION ALL "
+            "SELECT 'backward' AS engine, bp.kb_id, bp.rule_idx, br.rule_id, 'all' AS cond_group, bp.prem_idx AS cond_idx, "
+            "  bp.param_name AS meas_key, "
+            "  CASE bp.op WHEN '<' THEN 'lt' WHEN '<=' THEN 'lte' WHEN '>' THEN 'gt' WHEN '>=' THEN 'gte' ELSE bp.op END AS op, "
+            "  bp.val_num AS threshold "
+            "FROM b_premises bp JOIN b_rules br ON br.kb_id = bp.kb_id AND br.rule_idx = bp.rule_idx "
+            "WHERE bp.val_num IS NOT NULL AND bp.op IN ('<', '<=', '>', '>=', 'lt', 'lte', 'gt', 'gte')",
+        ),
+        *_view(
+            'v_r_dormant_numeric_gates',
+            "SELECT s.handle_id, s.kb_id, c.rule_idx AS gate_rule_idx, r.rule_id AS gate_rule_id, "
+            "  am.meas_key, m.val AS current_val, c.op, c.num_val AS threshold, "
+            f"  {_round4('c.num_val - m.val')} AS signed_delta, {_round4('ABS(c.num_val - m.val)')} AS abs_margin "
+            "FROM r_sessions s "
+            "JOIN v_r_live_meas m ON m.handle_id = s.handle_id "
+            "JOIN r_alpha_meas am ON am.kb_id = s.kb_id AND am.meas_key = m.meas_key "
+            "JOIN r_conditions c ON c.kb_id = am.kb_id AND c.rule_idx = am.rule_idx "
+            "  AND c.cond_group IN ('all', 'any') AND c.fact_key = am.meas_key AND c.op IN ('lt', 'lte', 'gt', 'gte') "
+            "JOIN r_rules r ON r.kb_id = c.kb_id AND r.rule_idx = c.rule_idx "
+            "WHERE am.meas_key NOT IN ('age_years', 'age_days', 'age_months', 'sex_female', 'height_cm', 'ibw_kg', 'age_adjusted_ddimer_uln') "
+            "  AND NOT EXISTS (SELECT 1 FROM r_active_rules ar WHERE ar.handle_id = s.handle_id AND ar.rule_idx = c.rule_idx) "
+            "  AND ((c.op = 'lt' AND m.val >= c.num_val) OR (c.op = 'lte' AND m.val > c.num_val) "
+            "    OR (c.op = 'gt' AND m.val <= c.num_val) OR (c.op = 'gte' AND m.val < c.num_val)) "
+            "  AND (c.cond_group = 'any' OR NOT EXISTS ("
+            "    SELECT 1 FROM r_conditions c2 "
+            "    WHERE c2.kb_id = c.kb_id AND c2.rule_idx = c.rule_idx AND c2.cond_idx != c.cond_idx "
+            "      AND c2.cond_group = 'all' AND c2.op IN ('lt', 'lte', 'gt', 'gte') AND c2.fact_key = c.fact_key "
+            "      AND ((c.op = 'lt' AND c2.op IN ('gte', 'gt') AND c.num_val <= c2.num_val) "
+            "        OR (c.op = 'lte' AND ((c2.op = 'gte' AND c.num_val < c2.num_val) OR (c2.op = 'gt' AND c.num_val <= c2.num_val))) "
+            "        OR (c.op = 'gt' AND c2.op IN ('lte', 'lt') AND c.num_val >= c2.num_val) "
+            "        OR (c.op = 'gte' AND ((c2.op = 'lt' AND c.num_val >= c2.num_val) OR (c2.op = 'lte' AND c.num_val > c2.num_val))))"
+            "  )) "
+            "  AND NOT EXISTS ("
+            "    SELECT 1 FROM r_conditions c2 "
+            "    WHERE c2.kb_id = c.kb_id AND c2.rule_idx = c.rule_idx "
+            "      AND c2.cond_group = 'all' AND c2.op IN ('lt', 'lte', 'gt', 'gte') AND c2.fact_key != c.fact_key "
+            "      AND NOT EXISTS ("
+            "        SELECT 1 FROM r_measurements m2 WHERE m2.handle_id = s.handle_id AND m2.meas_key = c2.fact_key "
+            "          AND ((c2.op = 'lt' AND m2.val < c2.num_val) OR (c2.op = 'lte' AND m2.val <= c2.num_val) "
+            "            OR (c2.op = 'gt' AND m2.val > c2.num_val) OR (c2.op = 'gte' AND m2.val >= c2.num_val)) "
+            "        UNION ALL "
+            "        SELECT 1 FROM r_derived_meas m2 WHERE m2.handle_id = s.handle_id AND m2.meas_key = c2.fact_key "
+            "          AND ((c2.op = 'lt' AND m2.val < c2.num_val) OR (c2.op = 'lte' AND m2.val <= c2.num_val) "
+            "            OR (c2.op = 'gt' AND m2.val > c2.num_val) OR (c2.op = 'gte' AND m2.val >= c2.num_val))"
+            "      )"
+            "  ) "
+            "  AND NOT EXISTS ("
+            "    SELECT 1 FROM r_conditions c2 "
+            "    WHERE c2.kb_id = c.kb_id AND c2.rule_idx = c.rule_idx AND c2.cond_group = 'all' AND c2.op = 'present' "
+            "      AND NOT EXISTS (SELECT 1 FROM r_user_facts uf WHERE uf.handle_id = s.handle_id AND uf.fact_key = c2.fact_key) "
+            "      AND NOT EXISTS (SELECT 1 FROM r_derived_facts df WHERE df.handle_id = s.handle_id AND df.fact_key = c2.fact_key)"
+            "  ) "
+            "  AND NOT EXISTS ("
+            "    SELECT 1 FROM r_conditions c2 "
+            "    WHERE c2.kb_id = c.kb_id AND c2.rule_idx = c.rule_idx AND c2.cond_group = 'all' AND c2.op = 'not_present' "
+            "      AND (EXISTS (SELECT 1 FROM r_user_facts uf WHERE uf.handle_id = s.handle_id AND uf.fact_key = c2.fact_key) "
+            "        OR EXISTS (SELECT 1 FROM r_derived_facts df WHERE df.handle_id = s.handle_id AND df.fact_key = c2.fact_key))"
+            "  )",
+        ),
+        *_view(
+            'v_r_ready_rules',
+            "SELECT s.handle_id, af.kb_id, af.fact_key AS trigger_fact, af.rule_idx, r.rule_id "
+            "FROM r_alpha_fact af "
+            "JOIN r_sessions s ON s.kb_id = af.kb_id "
+            "JOIN r_conditions rc ON rc.kb_id = af.kb_id AND rc.rule_idx = af.rule_idx "
+            "  AND rc.fact_key = af.fact_key AND rc.op = 'present' "
+            "JOIN r_rules r ON r.kb_id = af.kb_id AND r.rule_idx = af.rule_idx "
+            "WHERE NOT EXISTS (SELECT 1 FROM r_active_rules ar WHERE ar.handle_id = s.handle_id AND ar.rule_idx = af.rule_idx) "
+            "  AND NOT EXISTS ("
+            "    SELECT 1 FROM r_conditions sib "
+            "    WHERE sib.kb_id = af.kb_id AND sib.rule_idx = af.rule_idx AND sib.cond_group = 'all' AND sib.op = 'present' "
+            "      AND sib.fact_key != af.fact_key "
+            "      AND NOT EXISTS (SELECT 1 FROM r_user_facts uf WHERE uf.handle_id = s.handle_id AND uf.fact_key = sib.fact_key) "
+            "      AND NOT EXISTS (SELECT 1 FROM r_derived_facts df WHERE df.handle_id = s.handle_id AND df.fact_key = sib.fact_key)"
+            "  ) "
+            "  AND (rc.cond_group = 'any' "
+            "    OR NOT EXISTS (SELECT 1 FROM r_conditions anyc WHERE anyc.kb_id = af.kb_id AND anyc.rule_idx = af.rule_idx AND anyc.cond_group = 'any') "
+            "    OR EXISTS ("
+            "      SELECT 1 FROM r_conditions anyc "
+            "      WHERE anyc.kb_id = af.kb_id AND anyc.rule_idx = af.rule_idx AND anyc.cond_group = 'any' AND anyc.op = 'present' "
+            "        AND (EXISTS (SELECT 1 FROM r_user_facts uf WHERE uf.handle_id = s.handle_id AND uf.fact_key = anyc.fact_key) "
+            "          OR EXISTS (SELECT 1 FROM r_derived_facts df WHERE df.handle_id = s.handle_id AND df.fact_key = anyc.fact_key))"
+            "    )) "
+            "  AND NOT EXISTS ("
+            "    SELECT 1 FROM r_conditions neg "
+            "    WHERE neg.kb_id = af.kb_id AND neg.rule_idx = af.rule_idx AND neg.cond_group = 'all' AND neg.op = 'not_present' "
+            "      AND (EXISTS (SELECT 1 FROM r_user_facts uf WHERE uf.handle_id = s.handle_id AND uf.fact_key = neg.fact_key) "
+            "        OR EXISTS (SELECT 1 FROM r_derived_facts df WHERE df.handle_id = s.handle_id AND df.fact_key = neg.fact_key))"
+            "  )",
+        ),
     ]
 
 # shared hypothesis condition evaluation helpers
@@ -852,7 +1280,7 @@ class RDBMSCore:
     """
 
     def __init__(self, adapter: RDBMSAdapter | None = None, *, record_traces: bool = True):
-        self.adapter = adapter if exists(adapter) else SQLiteAdapter(':memory:')
+        self.adapter = adapter if exists(adapter) else PostgreSQLAdapter(ephemeral = True)
         self.record_traces = bool(record_traces)
         self._last_run_id: dict[tuple[str, int], int] = {}
         self._h_kb_meta: dict[int, tuple[Any, ...]] = {}
@@ -860,6 +1288,7 @@ class RDBMSCore:
         self._h_metrics_cache: dict[int, list[tuple[str, dict[str, Any]]]] = {}
         self._h_not_present_cache: dict[int, list[int]] = {}
         self._r_kb_meta: dict[int, tuple[Any, ...]] = {}
+        self._r_pat_cache: dict[int, tuple[frozenset[str], list[dict[str, Any]]]] = {}
         self._r_sess: dict[int, dict[str, Any]] = {}
 
         u = self.adapter.upsert_sql
@@ -869,6 +1298,8 @@ class RDBMSCore:
         self._sql_up_just = u('r_justifications', ('handle_id', 'fact_key', 'rule_idx', 'salience', 'fact_val'), ('handle_id', 'fact_key', 'rule_idx'), ('salience', 'fact_val'))
         self._sql_up_df = u('r_derived_facts', ('handle_id', 'fact_key', 'fact_val', 'winner_rule_idx', 'winner_salience'), ('handle_id', 'fact_key'), ('fact_val', 'winner_rule_idx', 'winner_salience'))
         self._sql_ins_act = u('r_active_rules', ('handle_id', 'rule_idx'), ('handle_id', 'rule_idx'), ())
+        self._sql_up_satom = u('r_session_atoms', ('handle_id', 'pred', 'a1', 'a2', 'a3', 'fact_key', 'fact_val'), ('handle_id', 'fact_key'), ('pred', 'a1', 'a2', 'a3', 'fact_val'))
+        self._sql_up_gact = u('r_ground_active', ('handle_id', 'ground_id', 'rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'citation', 'quote'), ('handle_id', 'ground_id'), ('rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'citation', 'quote'))
         self.adapter.execute_ddl(_schema_ddl(self.dialect))
 
     @property
@@ -877,6 +1308,12 @@ class RDBMSCore:
 
     def close(self):
         self.adapter.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
 
     def cache_key(self) -> tuple[Any, ...]:
         return ('rdbms', *self.adapter.cache_key())
@@ -888,11 +1325,7 @@ class RDBMSCore:
     def _insert_kb_rows(self, table: str, cols: str, kb_id: int, rows: Sequence[tuple[Any, ...]]):
         if not rows:
             return
-        ncols = cols.count(',') + 2
-        self.adapter.executemany(
-            f'INSERT INTO {table} (kb_id, {cols}) VALUES ({qmarks(ncols)})',
-            [(kb_id, *row) for row in rows],
-        )
+        self.adapter.bulk_insert(table, f'kb_id, {cols}', [(kb_id, *row) for row in rows])
 
     def _query_in(
         self, sql_prefix: str, in_vals: Sequence[Any], sql_suffix: str = '',
@@ -1698,8 +2131,9 @@ class RDBMSCore:
             self._insert_kb_rows('h_links', 'link_seq, src_hyp_idx, dst_hyp_idx, direction, kind, bonus', kb_id, link_rows)
             self._insert_kb_rows('h_rules', 'rule_idx, rule_id, name, min_match, derive_finding_idx, target_hyp_idx, cf, conclude, evidence_group, alert_level, recommendation, rationale, citation, quote', kb_id, rule_rows)
             self._insert_kb_rows('h_rule_conditions', 'rule_idx, cond_group, cond_idx, finding_id, finding_idx, op, is_num_op, threshold', kb_id, cond_rows)
-        if self.dialect.name == 'sqlite' and (len(profile_map) >= 500 or len(rule_rows) >= 50):
-            self.adapter.execute('ANALYZE')
+        if len(profile_map) >= 500 or len(rule_rows) >= 50:
+            cur = self.adapter.execute('ANALYZE h_findings, h_profiles, h_rules, h_rule_conditions')
+            cur.close()
         return kb_id
 
     def _get_h_kb_meta(self, kb_id: int) -> tuple[str, bool, dict[str, Any], bool, bool, bool, bool, bool]:
@@ -2695,13 +3129,15 @@ class RDBMSCore:
             bind_rows.append((bi, bname, json.dumps(expr), json.dumps(deps)))
             bind_dep_rows.extend((dep, bi) for dep in deps)
 
+        kb_fact_rows = _parse_kb_facts(root.get('facts') or ())
+
         raw_rules = list(root.get('rules') or ())
         seen_rules: set[str] = set()
         id_to_idx: dict[str, int] = {}
         cond_rows, ncc_rows = [], []
         af_rows, am_rows = [], []
         assert_rows, alert_rows, out_rows = [], [], []
-        rule_meta, sup_raw = [], []
+        rule_meta, sup_raw, pat_metas = [], [], []
         af_keys, am_keys = set(), set()
 
         for ri, r in enumerate(raw_rules):
@@ -2718,38 +3154,48 @@ class RDBMSCore:
                     af_rows.append((k, ri))
                     af_keys.add(k)
 
-            def _index_c(grp: str, ci: int, c: dict[str, Any]) -> str:
+            raw_all, raw_any = list(r.get('conditions') or ()), list(r.get('any_conditions') or ())
+            if not raw_all and not raw_any:
+                raise ValueError(f"reactive rule '{rid}' must define at least one condition or any_condition")
+            r_asserts = [(it, 'true') if isinstance(it, str) else (str(it['key']), str(it.get('value', 'true'))) for it in (r.get('assert_facts') or ())]
+            r_alerts = [str(al) for al in (r.get('alerts') or ())]
+
+            def _parse_c(c: dict[str, Any]) -> tuple[str, str, str, float | None, list[str]]:
                 op = _REACTIVE_OP_MAP.get(str(c.get('op', 'present')).lower())
                 if not exists(op):
                     raise ValueError(f"unknown reactive condition op: {c.get('op')}")
                 if op == 'ncc':
-                    cond_rows.append((ri, grp, ci, 'ncc', '', '', None))
-                    for ko, k in enumerate(str(x) for x in (c.get('keys') or ())):
-                        ncc_rows.append((ri, grp, ci, ko, k))
-                        _add_af(k)
-                    return 'ncc'
+                    return 'ncc', '', '', None, [str(x) for x in (c.get('keys') or ())]
                 key = str(c['key'])
-                if op in ('present', 'not_present', 'eq'):
-                    sval = str(c['value']) if op == 'eq' else str(c.get('value') or '')
-                    cond_rows.append((ri, grp, ci, op, key, sval, None))
-                    _add_af(key)
-                else:
-                    cond_rows.append((ri, grp, ci, op, key, '', finite_float(c['value'], f'reactive.{op}')))
-                    if key not in seen_m:
+                if op in ('present', 'not_present', 'eq', 'ne'):
+                    return op, key, str(c['value']) if op in ('eq', 'ne') else str(c.get('value') or ''), None, []
+                return op, key, '', finite_float(c['value'], f'reactive.{op}'), []
+
+            parsed_all, parsed_any = [_parse_c(c) for c in raw_all], [_parse_c(c) for c in raw_any]
+            is_pat = (
+                any(_has_vars(k) or _has_vars(sv) for _, k, sv, _, _ in (*parsed_all, *parsed_any))
+                or any(_has_vars(fk) or _has_vars(fv) for fk, fv in r_asserts)
+                or any(_has_vars(al) for al in r_alerts)
+            )
+
+            for grp, plist in (('all', parsed_all), ('any', parsed_any)):
+                for ci, (op, key, sval, nval, nkeys) in enumerate(plist):
+                    cond_rows.append((ri, grp, ci, op, key, sval, nval))
+                    ncc_rows.extend((ri, grp, ci, ko, nk) for ko, nk in enumerate(nkeys))
+                    if is_pat:
+                        continue
+                    if op == 'ncc':
+                        for nk in nkeys:
+                            _add_af(nk)
+                    elif op in ('present', 'not_present', 'eq', 'ne'):
+                        _add_af(key)
+                    elif key not in seen_m:
                         seen_m.add(key)
                         am_rows.append((key, ri))
                         am_keys.add(key)
-                return op
 
-            all_ops = [_index_c('all', ci, c) for ci, c in enumerate(r.get('conditions') or ())]
-            any_ops = [_index_c('any', ci, c) for ci, c in enumerate(r.get('any_conditions') or ())]
-            if not all_ops and not any_ops:
-                raise ValueError(f"reactive rule '{rid}' must define at least one condition or any_condition")
-            vac = int(all(op in ('not_present', 'ncc') for op in all_ops) and ((not any_ops) or any(op in ('not_present', 'ncc') for op in any_ops)))
-
-            for ai, item in enumerate(r.get('assert_facts') or ()):
-                assert_rows.append((ri, ai, item, 'true') if isinstance(item, str) else (ri, ai, str(item['key']), str(item.get('value', 'true'))))
-            alert_rows.extend((ri, ali, str(al)) for ali, al in enumerate(r.get('alerts') or ()))
+            assert_rows.extend((ri, ai, fk, fv) for ai, (fk, fv) in enumerate(r_asserts))
+            alert_rows.extend((ri, ali, al) for ali, al in enumerate(r_alerts))
             for oi, o in enumerate(r.get('outputs') or ()):
                 if isinstance(o, str):
                     out_rows.append((ri, oi, o, '', '', 'active'))
@@ -2758,8 +3204,20 @@ class RDBMSCore:
                     out_rows.append((ri, oi, str(o['name']), str(o.get('from_bind') or ''), str(o.get('unit') or ''), '' if not exists(raw_v) else json_as_str(raw_v)))
 
             cite, qt = parse_provenance(r)
-            rule_meta.append((ri, rid, str(r.get('name') or rid), int(r.get('salience', 0) or 0), vac, cite, qt))
+            sal, rname = int(r.get('salience', 0) or 0), str(r.get('name') or rid)
+            if is_pat:
+                pat_metas.append(_build_pattern_meta(ri, rid, rname, sal, cite, qt, parsed_all, parsed_any, r_asserts, r_alerts))
+                vac = 0
+            else:
+                vac = int(
+                    all(op in ('not_present', 'ncc') for op, *_ in parsed_all)
+                    and ((not parsed_any) or any(op in ('not_present', 'ncc') for op, *_ in parsed_any))
+                )
+            rule_meta.append((ri, rid, rname, sal, vac, cite, qt))
             sup_raw.append([str(s) for s in (r.get('supersedes') or ())])
+
+        pat_strata = _stratify_pattern_rules(pat_metas)
+        pat_rows = [(pm['rule_idx'], pat_strata[i], json.dumps({**pm, 'stratum': pat_strata[i]})) for i, pm in enumerate(pat_metas)]
 
         # kahn topological sort on supersedes dag for acyclicity & sup_rank
         num_rules = len(raw_rules)
@@ -2811,17 +3269,31 @@ class RDBMSCore:
             self._insert_kb_rows('r_alerts', 'rule_idx, alert_idx, alert', kb_id, alert_rows)
             self._insert_kb_rows('r_outputs', 'rule_idx, out_idx, name, from_bind, unit, static_val', kb_id, out_rows)
             self._insert_kb_rows('r_supersedes', 'higher_rule_idx, lower_rule_idx', kb_id, sup_rows)
-        if self.dialect.name == 'sqlite' and len(rule_meta) >= 100:
-            self.adapter.execute('ANALYZE')
+            self._insert_kb_rows('r_kb_facts', 'pred, a1, a2, a3, fact_key, fact_val, citation, quote', kb_id, kb_fact_rows)
+            self._insert_kb_rows('r_pattern_rules', 'rule_idx, stratum, meta_json', kb_id, pat_rows)
+        if len(rule_meta) >= 100 or len(kb_fact_rows) >= 100:
+            cur = self.adapter.execute('ANALYZE r_rules, r_conditions, r_alpha_fact, r_alpha_meas, r_asserts, r_alerts, r_kb_facts')
+            cur.close()
         return kb_id
 
-    def _get_r_kb_meta(self, kb_id: int) -> tuple[int, int, int, int, bool, bool, bool, bool]:
+    def _get_r_kb_meta(self, kb_id: int) -> tuple[int, int, int, int, bool, bool, bool, bool, bool]:
         meta = self._r_kb_meta.get(kb_id)
         if not exists(meta):
             r = self.adapter.fetchone('SELECT num_rules, num_binds, indexed_fact_keys, indexed_meas_keys, has_ncc, has_supersedes, has_outputs, has_alerts FROM r_kbs WHERE kb_id = ?', (kb_id,))
-            meta = (int(r[0]), int(r[1]), int(r[2]), int(r[3]), bool(r[4]), bool(r[5]), bool(r[6]), bool(r[7]))
+            has_pat = exists(self.adapter.fetchone('SELECT 1 FROM r_pattern_rules WHERE kb_id = ? LIMIT 1', (kb_id,)))
+            meta = (int(r[0]), int(r[1]), int(r[2]), int(r[3]), bool(r[4]), bool(r[5]), bool(r[6]), bool(r[7]), has_pat)
             self._r_kb_meta[kb_id] = meta
         return meta
+
+    def _get_r_pat_data(self, kb_id: int) -> tuple[frozenset[str], list[dict[str, Any]]]:
+        cached = self._r_pat_cache.get(kb_id)
+        if not exists(cached):
+            static_preds = frozenset(r[0] for r in self.adapter.fetchall('SELECT DISTINCT pred FROM r_kb_facts WHERE kb_id = ?', (kb_id,)))
+            pms = [json.loads(mj) for (mj,) in self.adapter.fetchall('SELECT meta_json FROM r_pattern_rules WHERE kb_id = ?', (kb_id,))]
+            pms.sort(key = lambda m: (m['stratum'], -m['salience'], m['rule_idx']))
+            cached = (static_preds, pms)
+            self._r_pat_cache[kb_id] = cached
+        return cached
 
     def _alpha_beta_rules(self, table: str, key_col: str, kb_id: int, handle: int, keys: Sequence[str]) -> list[int]:
         """SQL-native Rete alpha+beta anti-join: prunes inactive rules missing any required positive fact in C."""
@@ -2855,7 +3327,7 @@ class RDBMSCore:
         self._r_sess[hid] = dict(
             kb_id = kb_i, initialized = False, last_eval = 0, last_prop = 0, next_event_seq = 1,
             user_facts = {}, derived_facts = {}, measurements = {}, derived_meas = {},
-            active_rules = set(), just_map = {}, tms_events = [],
+            active_rules = set(), just_map = {}, ground_active = {}, ground_just = {}, tms_events = [],
         )
         return hid
 
@@ -2881,6 +3353,18 @@ class RDBMSCore:
         if derived_facts or active_rules:
             for fk, ri, sal, fv in self.adapter.fetchall('SELECT fact_key, rule_idx, salience, fact_val FROM r_justifications WHERE handle_id = ?', (handle,)):
                 just_map.setdefault(fk, []).append((ri, sal, fv))
+        ground_active, ground_just = {}, {}
+        for gid, ri, rid, sal, aj, alj, cite, qt in self.adapter.fetchall(
+            'SELECT ground_id, rule_idx, rule_id, salience, asserted_json, alerts_json, citation, quote FROM r_ground_active WHERE handle_id = ?',
+            (handle,),
+        ):
+            asserted = json.loads(aj)
+            ground_active[gid] = dict(
+                ground_id = gid, rule_idx = int(ri), rule_id = rid, salience = int(sal),
+                asserted = asserted, alerts = json.loads(alj), citation = cite, quote = qt,
+            )
+            for fk, fv in asserted.items():
+                ground_just.setdefault(fk, []).append((gid, int(sal), str(fv)))
         tms_events = [
             dict(rule_id = rid, event = ev, facts = json.loads(fj))
             for rid, ev, fj in self.adapter.fetchall('SELECT rule_id, event, facts_json FROM r_tms_events WHERE handle_id = ? ORDER BY event_seq ASC', (handle,))
@@ -2889,7 +3373,7 @@ class RDBMSCore:
             kb_id = int(row[0]), initialized = bool(row[1]), last_eval = int(row[2]), last_prop = int(row[3]),
             next_event_seq = int(row[4]), user_facts = user_facts, derived_facts = derived_facts,
             measurements = measurements, derived_meas = derived_meas, active_rules = active_rules,
-            just_map = just_map, tms_events = tms_events,
+            just_map = just_map, ground_active = ground_active, ground_just = ground_just, tms_events = tms_events,
         )
         self._r_sess[handle] = sess
         return sess
@@ -2897,12 +3381,12 @@ class RDBMSCore:
     def reactive_reset(self, handle: int) -> bool:
         sess = self._get_r_sess(handle)
         with self.adapter.transaction():
-            for tbl in ('r_user_facts', 'r_derived_facts', 'r_measurements', 'r_derived_meas', 'r_active_rules', 'r_justifications', 'r_tms_events'):
+            for tbl in ('r_user_facts', 'r_derived_facts', 'r_measurements', 'r_derived_meas', 'r_active_rules', 'r_justifications', 'r_tms_events', 'r_session_atoms', 'r_ground_active'):
                 self.adapter.execute(f'DELETE FROM {tbl} WHERE handle_id = ?', (handle,))
             min_run = self._next_id('es_trace_runs', 'run_id')
             self.adapter.execute('UPDATE r_sessions SET initialized = 0, last_evaluated_rules = 0, last_propagation_steps = 0, next_event_seq = 1, min_trace_run_id = ? WHERE handle_id = ?', (min_run, handle))
         sess.update(initialized = False, last_eval = 0, last_prop = 0, next_event_seq = 1)
-        for k in ('user_facts', 'derived_facts', 'measurements', 'derived_meas', 'active_rules', 'just_map', 'tms_events'):
+        for k in ('user_facts', 'derived_facts', 'measurements', 'derived_meas', 'active_rules', 'just_map', 'ground_active', 'ground_just', 'tms_events'):
             sess[k].clear()
         return True
 
@@ -2920,6 +3404,9 @@ class RDBMSCore:
             if op in ('present', 'eq'):
                 ok, act = _has(key, sval)
                 return ok, dict(op = op, key = key, value = act)
+            if op == 'ne':
+                ok, act = _has(key)
+                return (ok and act != sval), dict(op = op, key = key, value = act)
             if op == 'not_present':
                 ok, _ = _has(key, sval)
                 return (not ok), dict(op = 'not_present', key = key)
@@ -2969,7 +3456,8 @@ class RDBMSCore:
         user_facts, derived_facts = sess['user_facts'], sess['derived_facts']
         measurements, derived_meas = sess['measurements'], sess['derived_meas']
         active_rules, just_map = sess['active_rules'], sess['just_map']
-        num_rules, num_binds, idx_fk, idx_mk, has_ncc, has_sup, has_out, has_al = self._get_r_kb_meta(kb_id)
+        ground_active, ground_just = sess['ground_active'], sess['ground_just']
+        num_rules, num_binds, idx_fk, idx_mk, has_ncc, has_sup, has_out, has_al, _ = self._get_r_kb_meta(kb_id)
 
         all_facts = {k: (user_facts[k] if k in user_facts else derived_facts[k]) for k in sorted(set(user_facts) | set(derived_facts))}
         active_rows = self.adapter.fetchall(
@@ -3015,22 +3503,42 @@ class RDBMSCore:
                             output = oname, winner_rule_id = w['rule_id'], winner_salience = w['salience'], winner_value = w['value'],
                             overridden_rule_id = rid, overridden_salience = sal, overridden_value = cand['value'], same_salience = (w['salience'] == sal),
                         ))
+        for gid, rec in sorted(ground_active.items(), key = lambda kv: (-kv[1]['salience'], kv[0])):
+            active_ids.append(gid)
+            alert_set.update(rec.get('alerts') or ())
+            if rec.get('citation') or rec.get('quote'):
+                active_prov[gid] = {k: rec[k] for k in ('citation', 'quote') if rec.get(k)}
         active_ids.sort()
 
         fact_conflicts = []
-        multi_keys = [fk for fk, sups in just_map.items() if len(sups) > 1]
+        multi_keys = [
+            fk for fk in (set(just_map) | set(ground_just))
+            if len(just_map.get(fk, ())) + len(ground_just.get(fk, ())) > 1
+        ]
         if multi_keys:
-            missing_rids = sorted({s_ri for fk in multi_keys for s_ri, _, _ in just_map[fk] if s_ri not in rule_id_by_idx})
+            missing_rids = sorted({
+                s_ri for fk in multi_keys
+                for s_ri, _, _ in just_map.get(fk, ())
+                if s_ri not in rule_id_by_idx
+            })
             if missing_rids:
-                rule_id_by_idx.update(self._query_in('SELECT rule_idx, rule_id FROM r_rules WHERE kb_id = ? AND rule_idx IN', missing_rids, prefix_params = (kb_id,)))
+                rule_id_by_idx.update(self._query_in(
+                    'SELECT rule_idx, rule_id FROM r_rules WHERE kb_id = ? AND rule_idx IN',
+                    missing_rids, prefix_params = (kb_id,),
+                ))
             for fk in sorted(multi_keys):
-                sups = sorted(just_map[fk], key = lambda s: (-s[1], s[0]))
-                w_ri, w_sal, w_val = sups[0]
-                for s_ri, s_sal, s_val in sups[1:]:
+                sups = sorted(
+                    [((-sal, 0, ri, ''), rule_id_by_idx.get(ri, str(ri)), sal, fv) for ri, sal, fv in just_map.get(fk, ())]
+                    + [((-sal, 1, 0, gid), gid, sal, fv) for gid, sal, fv in ground_just.get(fk, ())],
+                    key = lambda s: s[0],
+                )
+                _, w_rid, w_sal, w_val = sups[0]
+                for _, s_rid, s_sal, s_val in sups[1:]:
                     if s_val != w_val:
                         fact_conflicts.append(dict(
-                            fact = fk, winner_rule_id = rule_id_by_idx.get(w_ri, str(w_ri)), winner_salience = w_sal, winner_value = w_val,
-                            overridden_rule_id = rule_id_by_idx.get(s_ri, str(s_ri)), overridden_salience = s_sal, overridden_value = s_val,
+                            fact = fk,
+                            winner_rule_id = w_rid, winner_salience = w_sal, winner_value = w_val,
+                            overridden_rule_id = s_rid, overridden_salience = s_sal, overridden_value = s_val,
                             same_salience = (w_sal == s_sal),
                         ))
 
@@ -3105,16 +3613,438 @@ class RDBMSCore:
                 dirty_rules.update(self._alpha_beta_rules('r_alpha_meas', 'meas_key', kb_id, handle, sorted(changed)))
         return edges
 
+    def _match_pattern_rule_sql(
+        self, kb_id: int, handle: int, sess: dict[str, Any], meta: dict[str, Any],
+        static_preds: frozenset[str], live_preds: set[str],
+    ) -> list[tuple[dict[str, str], list[str], str, str]]:
+        measurements, derived_meas = sess['measurements'], sess['derived_meas']
+
+        def _meas_ok(cond: dict[str, Any], meas_key: str) -> bool:
+            val = measurements.get(meas_key) if meas_key in measurements else derived_meas.get(meas_key)
+            return exists(val) and num_cmp(cond['op'], val, float(cond['num_val']))
+
+        # short-circuit literal measurement gates before touching SQL
+        if any(not _has_vars(c['key']) and not _meas_ok(c, c['key']) for c in meta['meas_conds']):
+            return []
+
+        # order live predicates first so joins anchor on the small session working memory
+        ordered = []
+        for idx, cond in enumerate(meta['pos_conds']):
+            pred = cond['slots'][0]
+            in_static, in_live = pred in static_preds, pred in live_preds
+            if not (in_static or in_live):
+                return []
+            mode = 'live' if not in_static else ('static' if not in_live else 'hybrid')
+            rank = 0 if mode == 'live' else (1 if mode == 'hybrid' else 2)
+            ordered.append((rank, idx, cond, mode))
+        ordered.sort(key = lambda x: (x[0], x[1]))
+
+        from_parts, from_params, where_parts, where_params = [], [], [], []
+        var_col: dict[str, str] = {}
+        src_order: list[int] = []
+
+        def _bind_col(col: str, tok: str, conds: list[str], params: list[Any], *, allow_bind: bool):
+            if tok == '{_}':
+                return
+            name = _var_slot(tok)
+            if exists(name):
+                if allow_bind and name not in var_col:
+                    var_col[name] = col
+                else:
+                    conds.append(f'{col} = {var_col[name]}')
+            else:
+                conds.append(f'{col} = ?')
+                params.append(tok)
+
+        def _bind_atom(alias: str, cond: dict[str, Any], sql_conds: list[str], sql_params: list[Any], *, allow_bind: bool):
+            for pos in range(3):
+                _bind_col(f'{alias}.a{pos + 1}', cond['slots'][pos + 1], sql_conds, sql_params, allow_bind = allow_bind)
+            str_val = cond['str_val']
+            bind_val = (cond['op'] == 'eq' or bool(str_val)) if allow_bind else (
+                bool(str_val) and (exists(_var_slot(str_val)) or not _has_vars(str_val))
+            )
+            if bind_val:
+                _bind_col(f'{alias}.fact_val', str_val, sql_conds, sql_params, allow_bind = allow_bind)
+
+        # positive join clauses
+        sel_sources: list[str] = []
+        for ti, (_, idx, cond, mode) in enumerate(ordered):
+            alias, pred = f't{ti}', cond['slots'][0]
+            if mode in ('live', 'static'):
+                table, scope_col, scope_val = (
+                    ('r_session_atoms', 'handle_id', handle) if mode == 'live' else ('r_kb_facts', 'kb_id', kb_id)
+                )
+                from_parts.append(f'{table} {alias}')
+                where_parts.append(f'{alias}.{scope_col} = ? AND {alias}.pred = ?')
+                where_params.extend((scope_val, pred))
+            else:
+                from_parts.append(
+                    "(SELECT a1, a2, a3, fact_key, fact_val, '' AS citation, '' AS quote "
+                    'FROM r_session_atoms WHERE handle_id = ? AND pred = ? UNION ALL '
+                    'SELECT a1, a2, a3, fact_key, fact_val, citation, quote FROM r_kb_facts '
+                    'WHERE kb_id = ? AND pred = ? AND NOT EXISTS '
+                    f'(SELECT 1 FROM r_session_atoms s WHERE s.handle_id = ? AND s.fact_key = r_kb_facts.fact_key)) {alias}'
+                )
+                from_params.extend((handle, pred, kb_id, pred, handle))
+            sel_sources.extend(
+                (f'{alias}.fact_key', "''", "''") if mode == 'live'
+                else (f'{alias}.fact_key', f'{alias}.citation', f'{alias}.quote')
+            )
+            _bind_atom(alias, cond, where_parts, where_params, allow_bind = True)
+            src_order.append(idx)
+
+        # stratified negation anti-joins
+        for nj, neg_cond in enumerate(meta['neg_conds']):
+            neg_pred = neg_cond['slots'][0]
+            for table, alias, scope_col, scope_val, active in (
+                ('r_session_atoms', f'nl{nj}', 'handle_id', handle, neg_pred in live_preds),
+                ('r_kb_facts', f'ns{nj}', 'kb_id', kb_id, neg_pred in static_preds),
+            ):
+                if not active:
+                    continue
+                sub_conds, sub_params = [f'{alias}.{scope_col} = ?', f'{alias}.pred = ?'], [scope_val, neg_pred]
+                _bind_atom(alias, neg_cond, sub_conds, sub_params, allow_bind = False)
+                where_parts.append(f"NOT EXISTS (SELECT 1 FROM {table} {alias} WHERE {' AND '.join(sub_conds)})")
+                where_params.extend(sub_params)
+
+        # execute join, then apply inequality & measurement filters
+        var_names = meta['vars']
+        sel = [*(var_col[v] for v in var_names), *sel_sources]
+        sql = f"SELECT DISTINCT {', '.join(sel)} FROM {', '.join(from_parts)} WHERE {' AND '.join(where_parts)}"
+        rows = self.adapter.fetchall(sql, (*from_params, *where_params))
+
+        num_vars = len(var_names)
+        matches: list[tuple[dict[str, str], list[str], str, str]] = []
+        for row in rows:
+            env = {var_names[i]: str(row[i]) for i in range(num_vars)}
+            if any(_render_tpl(c['key'], env) == _render_tpl(c['str_val'], env) for c in meta['ne_conds']):
+                continue
+            meas_keys = [_render_tpl(c['key'], env) for c in meta['meas_conds']]
+            if not all(_meas_ok(c, mk) for c, mk in zip(meta['meas_conds'], meas_keys)):
+                continue
+
+            sources, provs = [], []
+            for i, orig_pos in enumerate(src_order):
+                fact_key, cite, qt = row[num_vars + 3 * i : num_vars + 3 * i + 3]
+                if fact_key:
+                    sources.append(str(fact_key))
+                if cite or qt:
+                    provs.append((orig_pos, str(cite), str(qt)))
+            sources.extend(meas_keys)
+            provs.sort(key = lambda x: x[0])
+            citation = ' | '.join(dict.fromkeys(c for _, c, _ in provs if c))
+            quote = ' | '.join(dict.fromkeys(q for _, _, q in provs if q))
+            matches.append((env, sources, citation, quote))
+        return matches
+
+    def _eval_pattern_fixpoint(
+        self, kb_id: int, handle: int, sess: dict[str, Any],
+        prop_step_base: int, next_seq: int,
+        tms_event_rows: list[tuple[Any, ...]], trace_steps: list[tuple[Any, ...]], trace_edges: list[tuple[Any, ...]],
+    ) -> tuple[set[str], int, int, int]:
+        static_preds, metas = self._get_r_pat_data(kb_id)
+        if not metas:
+            return set(), 0, 0, next_seq
+
+        user_facts, derived_facts = sess['user_facts'], sess['derived_facts']
+        just_map, tms_events = sess['just_map'], sess['tms_events']
+        ground_active, ground_just = sess['ground_active'], sess['ground_just']
+
+        # seed live atoms from propositional justifications + user facts
+        seed_facts = {fk: min(sups, key = lambda s: (-s[1], s[0]))[2] for fk, sups in just_map.items() if sups}
+        seed_facts.update(user_facts)
+        self.adapter.execute('DELETE FROM r_session_atoms WHERE handle_id = ?', (handle,))
+        live_atoms = dict(seed_facts)
+        atom_ord = {fk: 0 for fk in seed_facts}
+        live_preds = {_split_atom(fk)[0] for fk in seed_facts}
+        if seed_facts:
+            self.adapter.executemany(
+                self._sql_up_satom,
+                [(handle, *_split_atom(fk), fk, fv) for fk, fv in seed_facts.items()],
+            )
+
+        # stratified least-fixpoint evaluation
+        new_active: dict[str, dict[str, Any]] = {}
+        new_meta: dict[str, tuple[int, list[str], str]] = {}
+        pat_eval, pat_prop, next_ord = 0, 0, 1
+
+        for stratum in sorted({m['stratum'] for m in metas}):
+            stratum_metas = [m for m in metas if m['stratum'] == stratum]
+            for _ in range(MAX_TMS_STEPS):
+                pat_prop += 1
+                cur_hop, added_any = prop_step_base + pat_prop, False
+                for meta in stratum_metas:
+                    pat_eval += 1
+                    rule_id, salience, rule_ins = meta['rule_id'], meta['salience'], []
+                    for env, sources, citation, quote in self._match_pattern_rule_sql(kb_id, handle, sess, meta, static_preds, live_preds):
+                        bindings = ','.join(f'{v}={env[v]}' for v in meta['vars'])
+                        gid = f'{rule_id}({bindings})' if bindings else rule_id
+                        asserted = {_render_tpl(k, env): _render_tpl(v, env) for k, v in meta['asserts']}
+                        for fk, fv in asserted.items():
+                            if fk not in live_atoms:
+                                live_atoms[fk], atom_ord[fk] = fv, next_ord
+                                next_ord += 1
+                                pred, a1, a2, a3 = _split_atom(fk)
+                                live_preds.add(pred)
+                                rule_ins.append((handle, pred, a1, a2, a3, fk, fv))
+                        if gid not in new_active:
+                            new_active[gid] = dict(
+                                ground_id = gid, rule_idx = meta['rule_idx'], rule_id = rule_id, salience = salience,
+                                asserted = asserted, alerts = [_render_tpl(al, env) for al in meta['alerts']],
+                                citation = _render_tpl(meta['citation'], env) if meta['citation'] else citation,
+                                quote = _render_tpl(meta['quote'], env) if meta['quote'] else quote,
+                            )
+                            new_meta[gid] = (cur_hop, list(dict.fromkeys(sources)), meta['name'])
+                        else:
+                            prev_hop, prev_srcs, rule_name = new_meta[gid]
+                            new_meta[gid] = (prev_hop, list(dict.fromkeys((*prev_srcs, *sources))), rule_name)
+                    if rule_ins:
+                        self.adapter.executemany(self._sql_up_satom, rule_ins)
+                        added_any = True
+                if not added_any:
+                    break
+
+        # cycle-safe tms diff, persistence & lineage
+        added_ids = sorted(set(new_active) - set(ground_active))
+        retracted_ids = sorted(set(ground_active) - set(new_active))
+        affected = (
+            {fk for g in added_ids for fk in new_active[g]['asserted']}
+            | {fk for g in retracted_ids for fk in ground_active[g]['asserted']}
+        )
+        ground_just.clear()
+        for gid, rec in new_active.items():
+            for fk, fv in rec['asserted'].items():
+                ground_just.setdefault(fk, []).append((gid, rec['salience'], fv))
+
+        changed_fkeys, newly_added, newly_retracted = set(), set(), set()
+        df_up, df_del = [], []
+        for fk in sorted(affected):
+            had = derived_facts.get(fk)
+            ok, w_val, w_ri, w_sal = _reconcile_fact_winner(fk, just_map, ground_just)
+            if ok:
+                if had != w_val:
+                    changed_fkeys.add(fk)
+                    if not exists(had):
+                        newly_added.add(fk)
+                derived_facts[fk] = w_val
+                df_up.append((handle, fk, w_val, w_ri, w_sal))
+            elif fk in derived_facts:
+                del derived_facts[fk]
+                df_del.append((handle, fk))
+                changed_fkeys.add(fk)
+                newly_retracted.add(fk)
+
+        for sql, rows in (
+            (self._sql_up_df, df_up),
+            ('DELETE FROM r_derived_facts WHERE handle_id = ? AND fact_key = ?', df_del),
+            ('DELETE FROM r_ground_active WHERE handle_id = ? AND ground_id = ?', [(handle, g) for g in retracted_ids]),
+            (self._sql_up_gact, [_pack_ground_active(handle, new_active[g]) for g in added_ids]),
+        ):
+            if rows:
+                self.adapter.executemany(sql, rows)
+
+        for ev_kind, gids, src_map, filter_keys in (
+            ('activated', added_ids, new_active, newly_added),
+            ('retracted', retracted_ids, ground_active, newly_retracted),
+        ):
+            is_act = ev_kind == 'activated'
+            for gid in gids:
+                rec = src_map[gid]
+                hop, sources, rule_name = new_meta[gid] if is_act else (prop_step_base + pat_prop, [], rec['rule_id'])
+                ev_facts = [fk for fk in rec['asserted'] if fk in filter_keys]
+                ev_matched = [dict(op = 'present', key = s, value = 'true') for s in sources]
+                tms_events.append(dict(rule_id = gid, event = ev_kind, facts = ev_facts))
+                tms_event_rows.append((
+                    handle, next_seq, hop, rec['rule_idx'], gid, ev_kind,
+                    json.dumps(ev_facts), json.dumps(ev_matched),
+                ))
+                next_seq += 1
+                if not self.record_traces:
+                    continue
+                alert_dsts = [f'alert:{a}' for a in rec['alerts']]
+                fact_dsts = list(rec['asserted']) if is_act else ev_facts
+                produced = [*fact_dsts, *alert_dsts]
+                target = (alert_dsts or fact_dsts or [gid])[0]
+                trace_steps.append((
+                    'reactive_tms', hop, gid, rule_name, ev_kind, target,
+                    'active' if is_act else 'retracted', float(is_act), rec['salience'],
+                    json.dumps(ev_matched), json.dumps(produced), rec['citation'], rec['quote'],
+                ))
+                if is_act:
+                    dag_dsts = [*(fk for fk in rec['asserted'] if atom_ord.get(fk, 0) > 0), *alert_dsts]
+                    trace_edges.extend(
+                        (src, dst, gid, hop, 'activated')
+                        for dst in dag_dsts for src in sources
+                        if src != dst and (dst.startswith('alert:') or atom_ord.get(src, 0) < atom_ord[dst])
+                    )
+
+        ground_active.clear()
+        ground_active.update(new_active)
+        return changed_fkeys, pat_eval, pat_prop, next_seq
+
+    def _propagate_reactive(
+        self, kb_id: int, handle: int, sess: dict[str, Any], dirty_rules: set[int],
+        prop_step_base: int, next_seq: int,
+        tms_event_rows: list[tuple[Any, ...]], trace_steps: list[tuple[Any, ...]], trace_edges: list[tuple[Any, ...]],
+    ) -> tuple[int, int, int]:
+        user_facts, derived_facts = sess['user_facts'], sess['derived_facts']
+        measurements, derived_meas = sess['measurements'], sess['derived_meas']
+        active_rules, just_map = sess['active_rules'], sess['just_map']
+        ground_just, tms_events = sess['ground_just'], sess['tms_events']
+        _, _, _, _, has_ncc, has_sup, has_out, has_al, _ = self._get_r_kb_meta(kb_id)
+
+        eval_cnt, prop_cnt = 0, 0
+        for _ in range(MAX_TMS_STEPS):
+            if not dirty_rules:
+                break
+            prop_cnt += 1
+            cur_step = prop_step_base + prop_cnt
+            batch_idxs = sorted(dirty_rules)
+            dirty_rules.clear()
+
+            batch_meta = self._query_in(
+                'SELECT rule_idx, rule_id, name, salience, sup_rank, citation, quote FROM r_rules WHERE kb_id = ? AND rule_idx IN',
+                batch_idxs, prefix_params = (kb_id,),
+            )
+            batch_meta.sort(key = lambda r: (r[4], -r[3], r[0]))
+            ordered_idxs = [r[0] for r in batch_meta]
+
+            conds_map = self._fetch_reactive_conditions_batch(kb_id, ordered_idxs, has_ncc = has_ncc)
+            sup_by, sup_tgt = {}, {}
+            if has_sup:
+                for hi, lo in self._query_in('SELECT higher_rule_idx, lower_rule_idx FROM r_supersedes WHERE kb_id = ? AND lower_rule_idx IN', ordered_idxs, prefix_params = (kb_id,)):
+                    sup_by.setdefault(lo, []).append(hi)
+                for hi, lo in self._query_in('SELECT higher_rule_idx, lower_rule_idx FROM r_supersedes WHERE kb_id = ? AND higher_rule_idx IN', ordered_idxs, prefix_params = (kb_id,)):
+                    sup_tgt.setdefault(hi, []).append(lo)
+            asserts_map: dict[int, list[tuple[str, str]]] = {}
+            for ri, fk, fv in self._query_in('SELECT rule_idx, fact_key, fact_val FROM r_asserts WHERE kb_id = ? AND rule_idx IN', ordered_idxs, 'ORDER BY rule_idx ASC, assert_idx ASC', prefix_params = (kb_id,)):
+                asserts_map.setdefault(ri, []).append((fk, fv))
+            alerts_map, outs_map = {}, {}
+            if self.record_traces:
+                if has_al:
+                    for ri, al in self._query_in('SELECT rule_idx, alert FROM r_alerts WHERE kb_id = ? AND rule_idx IN', ordered_idxs, 'ORDER BY rule_idx ASC, alert_idx ASC', prefix_params = (kb_id,)):
+                        alerts_map.setdefault(ri, []).append(al)
+                if has_out:
+                    for ri, oname in self._query_in('SELECT rule_idx, name FROM r_outputs WHERE kb_id = ? AND rule_idx IN', ordered_idxs, 'ORDER BY rule_idx ASC, out_idx ASC', prefix_params = (kb_id,)):
+                        outs_map.setdefault(ri, []).append(oname)
+
+            changed_fkeys: set[str] = set()
+            act_ins, act_del = [], []
+            j_up, j_del = [], []
+            df_up: dict[str, tuple[Any, ...]] = {}
+            df_del: set[str] = set()
+
+            for ri, rid, rname, sal, _, cite, qt in batch_meta:
+                eval_cnt += 1
+                was_active = ri in active_rules
+                is_sup = bool(sup_by) and any(hi in active_rules for hi in sup_by.get(ri, ()))
+                is_active, matched_ev = (False, []) if is_sup else self._eval_reactive_rule(conds_map[ri], user_facts, derived_facts, measurements, derived_meas)
+
+                if is_active and not was_active:
+                    active_rules.add(ri)
+                    act_ins.append((handle, ri))
+                    added, all_asserted = [], []
+                    for fk, fv in asserts_map.get(ri, ()):
+                        all_asserted.append(fk)
+                        sups = just_map.setdefault(fk, [])
+                        for i, (s_ri, _, _) in enumerate(sups):
+                            if s_ri == ri:
+                                sups[i] = (ri, sal, fv)
+                                break
+                        else:
+                            sups.append((ri, sal, fv))
+                        j_up.append((handle, fk, ri, sal, fv))
+                        _, w_val, w_ri, w_sal = _reconcile_fact_winner(fk, just_map, ground_just)
+                        if derived_facts.get(fk) != w_val:
+                            added.append(fk)
+                            changed_fkeys.add(fk)
+                        derived_facts[fk] = w_val
+                        df_del.discard(fk)
+                        df_up[fk] = (handle, fk, w_val, w_ri, w_sal)
+                    if sup_tgt:
+                        dirty_rules.update(sup_tgt.get(ri, ()))
+                    tms_events.append(dict(rule_id = rid, event = 'activated', facts = added))
+                    tms_event_rows.append((handle, next_seq, cur_step, ri, rid, 'activated', json.dumps(added), json.dumps(matched_ev)))
+                    next_seq += 1
+                    if self.record_traces:
+                        r_al = [f'alert:{a}' for a in alerts_map.get(ri, ())]
+                        r_ou = [f'output:{o}' for o in outs_map.get(ri, ())]
+                        prod = [*all_asserted, *r_al, *r_ou]
+                        tgt = (r_al or r_ou or all_asserted or [rid])[0]
+                        trace_steps.append(('reactive_tms', cur_step, rid, rname, 'activated', tgt, 'active', 1.0, sal, json.dumps(matched_ev), json.dumps(prod), cite, qt))
+                        srcs = [ev['key'] for ev in matched_ev if ev.get('key') and ev.get('op') != 'not_present']
+                        for ev in matched_ev:
+                            if ev.get('op') == 'ncc' and ev.get('missing_keys'):
+                                srcs.append(f"ncc_missing:{','.join(ev['missing_keys'])}")
+                            elif ev.get('op') == 'not_present' and ev.get('key') and not srcs:
+                                srcs.append(f"not_present:{ev['key']}")
+                        trace_edges.extend((src, dst, rid, cur_step, 'activated') for dst in prod for src in srcs)
+
+                elif was_active and not is_active:
+                    active_rules.discard(ri)
+                    act_del.append((handle, ri))
+                    retracted = []
+                    for fk, _ in asserts_map.get(ri, ()):
+                        sups = just_map.get(fk)
+                        if not sups:
+                            continue
+                        kept = [s for s in sups if s[0] != ri]
+                        j_del.append((handle, fk, ri))
+                        if kept:
+                            just_map[fk] = kept
+                        else:
+                            just_map.pop(fk, None)
+                        has_any, w_val, w_ri, w_sal = _reconcile_fact_winner(fk, just_map, ground_just)
+                        if not has_any:
+                            if fk in derived_facts:
+                                del derived_facts[fk]
+                                df_up.pop(fk, None)
+                                df_del.add(fk)
+                                retracted.append(fk)
+                                changed_fkeys.add(fk)
+                        elif derived_facts.get(fk) != w_val:
+                            derived_facts[fk] = w_val
+                            df_del.discard(fk)
+                            df_up[fk] = (handle, fk, w_val, w_ri, w_sal)
+                            changed_fkeys.add(fk)
+                    if sup_tgt:
+                        dirty_rules.update(sup_tgt.get(ri, ()))
+                    tms_events.append(dict(rule_id = rid, event = 'retracted', facts = retracted))
+                    tms_event_rows.append((handle, next_seq, cur_step, ri, rid, 'retracted', json.dumps(retracted), '[]'))
+                    next_seq += 1
+                    if self.record_traces:
+                        r_al = [f'alert:{a}' for a in alerts_map.get(ri, ())]
+                        r_ou = [f'output:{o}' for o in outs_map.get(ri, ())]
+                        ret_items = [*retracted, *r_al, *r_ou]
+                        tgt = (r_al or retracted or [rid])[0]
+                        trace_steps.append(('reactive_tms', cur_step, rid, rname, 'retracted', tgt, 'retracted', 0.0, sal, '[]', json.dumps(ret_items), cite, qt))
+
+            # flush step working-memory mutations in batched C loops before next SQL beta-filter
+            if act_ins:
+                self.adapter.executemany(self._sql_ins_act, act_ins)
+            if act_del:
+                self.adapter.executemany('DELETE FROM r_active_rules WHERE handle_id = ? AND rule_idx = ?', act_del)
+            if j_up:
+                self.adapter.executemany(self._sql_up_just, j_up)
+            if j_del:
+                self.adapter.executemany('DELETE FROM r_justifications WHERE handle_id = ? AND fact_key = ? AND rule_idx = ?', j_del)
+            if df_up:
+                self.adapter.executemany(self._sql_up_df, list(df_up.values()))
+            if df_del:
+                self.adapter.executemany('DELETE FROM r_derived_facts WHERE handle_id = ? AND fact_key = ?', [(handle, fk) for fk in df_del])
+            if changed_fkeys:
+                dirty_rules.update(self._alpha_beta_rules('r_alpha_fact', 'fact_key', kb_id, handle, sorted(changed_fkeys)))
+
+        return eval_cnt, prop_cnt, next_seq
+
     def reactive_update_dict(
         self, handle: int, assert_facts: Any = None, retract_facts: Any = None,
         measurements_in: Any = None, retract_measurements: Any = None,
     ) -> dict[str, Any]:
         sess = self._get_r_sess(handle)
         kb_id, next_seq = sess['kb_id'], sess['next_event_seq']
-        user_facts, derived_facts = sess['user_facts'], sess['derived_facts']
-        measurements, derived_meas = sess['measurements'], sess['derived_meas']
-        active_rules, just_map, tms_events = sess['active_rules'], sess['just_map'], sess['tms_events']
-        _, num_binds, _, _, has_ncc, has_sup, has_out, has_al = self._get_r_kb_meta(kb_id)
+        user_facts, measurements, derived_meas = sess['user_facts'], sess['measurements'], sess['derived_meas']
+        _, num_binds, *_, has_pat = self._get_r_kb_meta(kb_id)
 
         dirty_rules, dirty_meas, dirty_fkeys, dirty_mkeys = set(), set(), set(), set()
 
@@ -3183,141 +4113,28 @@ class RDBMSCore:
             last_eval, last_prop = 0, 0
             tms_event_rows, trace_steps, trace_edges = [], [], list(bind_edges)
 
-            for _ in range(MAX_TMS_STEPS):
+            for _ in range(MAX_TMS_STEPS if has_pat else 1):
+                if dirty_rules:
+                    p_eval, p_prop, next_seq = self._propagate_reactive(
+                        kb_id, handle, sess, dirty_rules, last_prop, next_seq,
+                        tms_event_rows, trace_steps, trace_edges,
+                    )
+                    last_eval += p_eval
+                    last_prop += p_prop
+
+                if not has_pat:
+                    break
+
+                pat_changed, p_eval, p_prop, next_seq = self._eval_pattern_fixpoint(
+                    kb_id, handle, sess, last_prop, next_seq,
+                    tms_event_rows, trace_steps, trace_edges,
+                )
+                last_eval += p_eval
+                last_prop += p_prop
+                if pat_changed:
+                    dirty_rules.update(self._alpha_beta_rules('r_alpha_fact', 'fact_key', kb_id, handle, sorted(pat_changed)))
                 if not dirty_rules:
                     break
-                last_prop += 1
-                batch_idxs = sorted(dirty_rules)
-                dirty_rules.clear()
-
-                batch_meta = self._query_in('SELECT rule_idx, rule_id, name, salience, sup_rank, citation, quote FROM r_rules WHERE kb_id = ? AND rule_idx IN', batch_idxs, prefix_params = (kb_id,))
-                batch_meta.sort(key = lambda r: (r[4], -r[3], r[0]))
-                ordered_idxs = [r[0] for r in batch_meta]
-
-                conds_map = self._fetch_reactive_conditions_batch(kb_id, ordered_idxs, has_ncc = has_ncc)
-                sup_by, sup_tgt = {}, {}
-                if has_sup:
-                    for hi, lo in self._query_in('SELECT higher_rule_idx, lower_rule_idx FROM r_supersedes WHERE kb_id = ? AND lower_rule_idx IN', ordered_idxs, prefix_params = (kb_id,)):
-                        sup_by.setdefault(lo, []).append(hi)
-                    for hi, lo in self._query_in('SELECT higher_rule_idx, lower_rule_idx FROM r_supersedes WHERE kb_id = ? AND higher_rule_idx IN', ordered_idxs, prefix_params = (kb_id,)):
-                        sup_tgt.setdefault(hi, []).append(lo)
-                asserts_map: dict[int, list[tuple[str, str]]] = {}
-                for ri, fk, fv in self._query_in('SELECT rule_idx, fact_key, fact_val FROM r_asserts WHERE kb_id = ? AND rule_idx IN', ordered_idxs, 'ORDER BY rule_idx ASC, assert_idx ASC', prefix_params = (kb_id,)):
-                    asserts_map.setdefault(ri, []).append((fk, fv))
-                alerts_map, outs_map = {}, {}
-                if self.record_traces:
-                    if has_al:
-                        for ri, al in self._query_in('SELECT rule_idx, alert FROM r_alerts WHERE kb_id = ? AND rule_idx IN', ordered_idxs, 'ORDER BY rule_idx ASC, alert_idx ASC', prefix_params = (kb_id,)):
-                            alerts_map.setdefault(ri, []).append(al)
-                    if has_out:
-                        for ri, oname in self._query_in('SELECT rule_idx, name FROM r_outputs WHERE kb_id = ? AND rule_idx IN', ordered_idxs, 'ORDER BY rule_idx ASC, out_idx ASC', prefix_params = (kb_id,)):
-                            outs_map.setdefault(ri, []).append(oname)
-
-                changed_fkeys: set[str] = set()
-                act_ins, act_del = [], []
-                j_up, j_del = [], []
-                df_up: dict[str, tuple[Any, ...]] = {}
-                df_del: set[str] = set()
-
-                for ri, rid, rname, sal, _, cite, qt in batch_meta:
-                    last_eval += 1
-                    was_active = ri in active_rules
-                    is_sup = bool(sup_by) and any(hi in active_rules for hi in sup_by.get(ri, ()))
-                    is_active, matched_ev = (False, []) if is_sup else self._eval_reactive_rule(conds_map[ri], user_facts, derived_facts, measurements, derived_meas)
-
-                    if is_active and not was_active:
-                        active_rules.add(ri)
-                        act_ins.append((handle, ri))
-                        added, all_asserted = [], []
-                        for fk, fv in asserts_map.get(ri, ()):
-                            all_asserted.append(fk)
-                            sups = just_map.setdefault(fk, [])
-                            for i, (s_ri, _, _) in enumerate(sups):
-                                if s_ri == ri:
-                                    sups[i] = (ri, sal, fv)
-                                    break
-                            else:
-                                sups.append((ri, sal, fv))
-                            j_up.append((handle, fk, ri, sal, fv))
-                            w_ri, w_sal, w_val = min(sups, key = lambda s: (-s[1], s[0]))
-                            if derived_facts.get(fk) != w_val:
-                                added.append(fk)
-                                changed_fkeys.add(fk)
-                            derived_facts[fk] = w_val
-                            df_del.discard(fk)
-                            df_up[fk] = (handle, fk, w_val, w_ri, w_sal)
-                        if sup_tgt:
-                            dirty_rules.update(sup_tgt.get(ri, ()))
-                        tms_events.append(dict(rule_id = rid, event = 'activated', facts = added))
-                        tms_event_rows.append((handle, next_seq, last_prop, ri, rid, 'activated', json.dumps(added), json.dumps(matched_ev)))
-                        next_seq += 1
-                        if self.record_traces:
-                            r_al = [f'alert:{a}' for a in alerts_map.get(ri, ())]
-                            r_ou = [f'output:{o}' for o in outs_map.get(ri, ())]
-                            prod = [*all_asserted, *r_al, *r_ou]
-                            tgt = (r_al or r_ou or all_asserted or [rid])[0]
-                            trace_steps.append(('reactive_tms', last_prop, rid, rname, 'activated', tgt, 'active', 1.0, sal, json.dumps(matched_ev), json.dumps(prod), cite, qt))
-                            srcs = [ev['key'] for ev in matched_ev if ev.get('key') and ev.get('op') != 'not_present']
-                            for ev in matched_ev:
-                                if ev.get('op') == 'ncc' and ev.get('missing_keys'):
-                                    srcs.append(f"ncc_missing:{','.join(ev['missing_keys'])}")
-                                elif ev.get('op') == 'not_present' and ev.get('key') and not srcs:
-                                    srcs.append(f"not_present:{ev['key']}")
-                            trace_edges.extend((src, dst, rid, last_prop, 'activated') for dst in prod for src in srcs)
-
-                    elif was_active and not is_active:
-                        active_rules.discard(ri)
-                        act_del.append((handle, ri))
-                        retracted = []
-                        for fk, _ in asserts_map.get(ri, ()):
-                            sups = just_map.get(fk)
-                            if not sups:
-                                continue
-                            kept = [s for s in sups if s[0] != ri]
-                            j_del.append((handle, fk, ri))
-                            if not kept:
-                                just_map.pop(fk, None)
-                                if fk in derived_facts:
-                                    del derived_facts[fk]
-                                    df_up.pop(fk, None)
-                                    df_del.add(fk)
-                                    retracted.append(fk)
-                                    changed_fkeys.add(fk)
-                            else:
-                                just_map[fk] = kept
-                                w_ri, w_sal, w_val = min(kept, key = lambda s: (-s[1], s[0]))
-                                if derived_facts.get(fk) != w_val:
-                                    derived_facts[fk] = w_val
-                                    df_del.discard(fk)
-                                    df_up[fk] = (handle, fk, w_val, w_ri, w_sal)
-                                    changed_fkeys.add(fk)
-                        if sup_tgt:
-                            dirty_rules.update(sup_tgt.get(ri, ()))
-                        tms_events.append(dict(rule_id = rid, event = 'retracted', facts = retracted))
-                        tms_event_rows.append((handle, next_seq, last_prop, ri, rid, 'retracted', json.dumps(retracted), '[]'))
-                        next_seq += 1
-                        if self.record_traces:
-                            r_al = [f'alert:{a}' for a in alerts_map.get(ri, ())]
-                            r_ou = [f'output:{o}' for o in outs_map.get(ri, ())]
-                            ret_items = [*retracted, *r_al, *r_ou]
-                            tgt = (r_al or retracted or [rid])[0]
-                            trace_steps.append(('reactive_tms', last_prop, rid, rname, 'retracted', tgt, 'retracted', 0.0, sal, '[]', json.dumps(ret_items), cite, qt))
-
-                # flush step working-memory mutations in batched C loops before next SQL beta-filter
-                if act_ins:
-                    self.adapter.executemany(self._sql_ins_act, act_ins)
-                if act_del:
-                    self.adapter.executemany('DELETE FROM r_active_rules WHERE handle_id = ? AND rule_idx = ?', act_del)
-                if j_up:
-                    self.adapter.executemany(self._sql_up_just, j_up)
-                if j_del:
-                    self.adapter.executemany('DELETE FROM r_justifications WHERE handle_id = ? AND fact_key = ? AND rule_idx = ?', j_del)
-                if df_up:
-                    self.adapter.executemany(self._sql_up_df, list(df_up.values()))
-                if df_del:
-                    self.adapter.executemany('DELETE FROM r_derived_facts WHERE handle_id = ? AND fact_key = ?', [(handle, fk) for fk in df_del])
-                if changed_fkeys:
-                    dirty_rules.update(self._alpha_beta_rules('r_alpha_fact', 'fact_key', kb_id, handle, sorted(changed_fkeys)))
 
             if tms_event_rows:
                 self.adapter.executemany('INSERT INTO r_tms_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)', tms_event_rows)
@@ -3356,7 +4173,7 @@ class RDBMSCore:
             (kb_id, handle),
         ):
             just_obj.setdefault(fk, []).append(dict(rule_id = rid, salience = sal, value = fv))
-        return json.dumps(dict(
+        snap_obj = dict(
             schema_version = 1, initialized = sess['initialized'],
             last_evaluated_rules = sess['last_eval'], last_propagation_steps = sess['last_prop'],
             user_facts = {k: sess['user_facts'][k] for k in sorted(sess['user_facts'])},
@@ -3364,7 +4181,14 @@ class RDBMSCore:
             measurements = {k: sess['measurements'][k] for k in sorted(sess['measurements'])},
             derived_measurements = {k: sess['derived_meas'][k] for k in sorted(sess['derived_meas'])},
             active_rules = active_ids, justifications = just_obj, tms_events = [dict(e) for e in sess['tms_events']],
-        ))
+        )
+        if sess['ground_active']:
+            ga_fields = ('ground_id', 'rule_id', 'salience', 'asserted', 'alerts', 'citation', 'quote')
+            snap_obj['ground_active'] = [
+                {k: rec[k] for k in ga_fields}
+                for _, rec in sorted(sess['ground_active'].items())
+            ]
+        return json.dumps(snap_obj)
 
     def reactive_restore_json(self, handle: int, state_json: str, recompute: bool = False) -> str:
         kb_id = self.reactive_kb_id(handle)
@@ -3413,6 +4237,18 @@ class RDBMSCore:
             self.adapter.executemany('INSERT INTO r_active_rules VALUES (?, ?)', [(handle, rid_to_meta[str(rid)][0]) for rid in (snap.get('active_rules') or ())])
             self.adapter.executemany('INSERT INTO r_justifications VALUES (?, ?, ?, ?, ?)', restored_just)
             self.adapter.executemany('INSERT INTO r_tms_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ev_rows)
+            ga_snap = snap.get('ground_active') or ()
+            if ga_snap:
+                r_all = dict(self.adapter.fetchall('SELECT rule_id, rule_idx FROM r_rules WHERE kb_id = ?', (kb_id,)))
+                self.adapter.executemany(
+                    self._sql_up_gact,
+                    [_pack_ground_active(handle, rc, r_all.get(str(rc.get('rule_id', '')), -1)) for rc in ga_snap],
+                )
+                all_rest = {**(snap.get('derived_facts') or {}), **(snap.get('user_facts') or {})}
+                self.adapter.executemany(
+                    self._sql_up_satom,
+                    [(handle, *_split_atom(str(k)), str(k), json_as_str(v)) for k, v in all_rest.items()],
+                )
             self.adapter.execute(
                 'UPDATE r_sessions SET initialized = ?, last_evaluated_rules = ?, last_propagation_steps = ?, next_event_seq = ? WHERE handle_id = ?',
                 (int(bool(snap.get('initialized', True))), int(snap.get('last_evaluated_rules', 0) or 0), int(snap.get('last_propagation_steps', 0) or 0), len(ev_rows) + 1, handle),
@@ -3479,7 +4315,9 @@ class RDBMSCore:
             'b_kbs', 'b_rules', 'b_premises', 'b_conclusions',
             'h_kbs', 'h_findings', 'h_finding_relations', 'h_finding_implies_closure', 'h_hypotheses', 'h_profiles', 'h_links', 'h_rules',
             'r_kbs', 'r_rules', 'r_conditions', 'r_alpha_fact', 'r_alpha_meas', 'r_asserts', 'r_alerts', 'r_outputs', 'r_supersedes',
-            'r_sessions', 'r_active_rules', 'r_justifications', 'r_tms_events', 'es_trace_runs', 'es_trace_steps', 'es_trace_edges',
+            'r_kb_facts', 'r_pattern_rules',
+            'r_sessions', 'r_active_rules', 'r_justifications', 'r_tms_events', 'r_session_atoms', 'r_ground_active',
+            'es_trace_runs', 'es_trace_steps', 'es_trace_edges',
         )
         return {t: int(self.adapter.fetchone(f'SELECT COUNT(*) FROM {t}')[0]) for t in tables}
 
@@ -3652,6 +4490,23 @@ def _format_evidence(ev_list: Sequence[dict[str, Any]]) -> str:
             parts.append(f"{e['key']}={e.get('value', 'true')}")
     return ', '.join(parts)
 
+def _format_lineage_lines(lineage: Sequence[dict[str, Any]], *, indent: str = '        ') -> list[str]:
+    grouped: dict[tuple[int, str, str], list[str]] = {}
+    for e in lineage:
+        srcs = grouped.setdefault((e['hop'], e['rule_id'], e['dst_fact']), [])
+        if e['src_fact'] not in srcs:
+            srcs.append(e['src_fact'])
+    ordered = sorted(grouped.items(), key = lambda kv: (kv[0][0], kv[0][2].startswith('alert:'), kv[0][1], kv[0][2]))
+    shown = [*ordered[:12], None, *ordered[-3:]] if len(ordered) > 16 else ordered
+    out: list[str] = []
+    for item in shown:
+        if not exists(item):
+            out.append(f'{indent}... (+{len(ordered) - 15} intermediate steps)')
+        else:
+            (hop, rid, dst), srcs = item
+            out.append(f"{indent}[h{hop}] {' + '.join(srcs)} --({rid})--> {dst}")
+    return out
+
 def format_reasoning_trace(
     trace: dict[str, Any], *, max_alerts: int | None = None, max_tms_steps: int = 40, include_quotes: bool = True,
 ) -> str:
@@ -3724,19 +4579,7 @@ def format_reasoning_trace(
             for ap in proofs:
                 lines.append(f"    * {ap['alert']}  [rule={ap['rule_id']}, hop={ap['hop']}, sal={ap['salience']}]")
                 if ap.get('lineage'):
-                    grouped: dict[tuple[int, str, str], list[str]] = {}
-                    for e in ap['lineage']:
-                        srcs = grouped.setdefault((e['hop'], e['rule_id'], e['dst_fact']), [])
-                        if e['src_fact'] not in srcs:
-                            srcs.append(e['src_fact'])
-                    ordered = sorted(grouped.items(), key = lambda kv: (kv[0][0], kv[0][2].startswith('alert:'), kv[0][1], kv[0][2]))
-                    shown = [*ordered[:12], None, *ordered[-3:]] if len(ordered) > 16 else ordered
-                    for item in shown:
-                        if not exists(item):
-                            lines.append(f'        ... (+{len(ordered) - 15} intermediate steps)')
-                        else:
-                            (hop, rid, dst), srcs = item
-                            lines.append(f"        [h{hop}] {' + '.join(srcs)} --({rid})--> {dst}")
+                    lines.extend(_format_lineage_lines(ap['lineage'], indent = '        '))
                 if ev_s := _format_evidence(ap.get('matched_evidence') or ()):
                     lines.append(f'        matched: {ev_s}')
                 if ap.get('citation'):
@@ -3761,12 +4604,18 @@ def format_reasoning_trace(
             lines.append(f"  Veto #{idx}: {vc['regimen']} (cf={vc['cf']}) blocked by {vc['veto_alerts']}")
             seen_p = set()
             for vd in vc.get('veto_details') or ():
-                cite, qt = vd.get('citation', ''), vd.get('quote', '')
-                if (cite, qt) in seen_p:
-                    continue
-                seen_p.add((cite, qt))
+                al, rid, cite, qt = vd.get('alert', ''), vd.get('rule_id', ''), vd.get('citation', ''), vd.get('quote', '')
+                hdr = f"    [{al}]" + (f" [rule={rid}]" if rid else '')
                 if cite:
-                    lines.append(f"    [{vd.get('alert', '')}] citation: {cite}")
+                    hdr += f' citation: {cite}'
+                key = (al, rid, cite, qt)
+                if key in seen_p:
+                    continue
+                seen_p.add(key)
+                if rid or cite:
+                    lines.append(hdr)
+                if vd.get('lineage'):
+                    lines.extend(_format_lineage_lines(vd['lineage'], indent = '      '))
                 if include_quotes and qt:
                     lines.append(f'    quote: {qt}')
         if sbt.get('injected_constraints'):

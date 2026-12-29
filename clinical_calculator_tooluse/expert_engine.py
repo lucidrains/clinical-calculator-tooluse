@@ -14,9 +14,9 @@ from typing import Any, Callable
 import yaml
 
 from clinical_calculator_tooluse.rdbms_engine import (
+    PostgreSQLAdapter,
     RDBMSAdapter,
     RDBMSCore,
-    SQLiteAdapter,
     build_reasoning_trace,
     format_reasoning_trace,
 )
@@ -48,7 +48,7 @@ HYPOTHESIS_OPS = frozenset({
 })
 REACTIVE_OPS = frozenset({
     'present', 'not_present', 'absent', 'neg', 'ncc',
-    'gt', '>', 'gte', '>=', 'lt', '<', 'lte', '<=', 'eq', '==',
+    'gt', '>', 'gte', '>=', 'lt', '<', 'lte', '<=', 'eq', '==', 'ne', '!=',
 })
 MATH_OPS = frozenset({
     'linear', 'ratio', 'div', '/', 'add', '+', 'sub', '-', 'mul', '*', 'pow', '**', '^',
@@ -247,7 +247,7 @@ def get_nim_core():
     return _NIM_CORE
 
 def register_engine_backend(name: str, factory: Callable[[], Any]):
-    """Register a custom engine backend factory by name (e.g. 'postgres', 'duckdb')."""
+    """Register a custom engine backend factory by name (e.g. 'postgres_prod', 'custom_pg')."""
     key = name.strip().lower()
     if not key:
         raise ValueError('backend name must be non-empty')
@@ -271,11 +271,12 @@ def use_engine_backend(backend: Any):
 def engine_backend_cache_key(backend: Any = None) -> tuple[Any, ...]:
     spec = backend if exists(backend) else get_default_engine_backend()
     if isinstance(spec, str):
-        low = spec.strip().lower()
-        if low in ('sqlite', 'sqlite3', 'rdbms'):
-            return ('sqlite', ':memory:')
-        if low.startswith('sqlite:///'):
-            return ('sqlite', spec.strip()[len('sqlite:///'):])
+        raw = spec.strip()
+        low = raw.lower()
+        if low in ('postgresql', 'postgres', 'pg', 'rdbms'):
+            return ('postgresql', 'ephemeral')
+        if low.startswith(('postgresql://', 'postgres://')):
+            return ('postgresql', raw)
         return (low,)
     if isinstance(spec, RDBMSCore):
         return ('rdbms_core', id(spec))
@@ -287,26 +288,25 @@ def _backend_display_name(core: Any) -> str:
     return core.dialect.name if isinstance(core, RDBMSCore) else getattr(core, 'backend_name', 'nim')
 
 def resolve_engine_core(backend: Any = None) -> tuple[Any, str]:
-    """Resolve a backend specifier ('nim', 'sqlite', 'sqlite:///path', RDBMSAdapter, RDBMSCore, or custom) to (core, name)."""
+    """Resolve a backend specifier ('nim', 'postgresql', 'postgresql://...', RDBMSAdapter, RDBMSCore, or custom) to (core, name)."""
     spec = backend if exists(backend) else get_default_engine_backend()
     if isinstance(spec, str):
         raw = spec.strip()
         low = raw.lower()
         if low == 'nim':
             return get_nim_core(), 'nim'
-        if low in ('sqlite', 'sqlite3', 'rdbms'):
-            core = RDBMSCore(SQLiteAdapter(':memory:'))
+        if low in ('postgresql', 'postgres', 'pg', 'rdbms'):
+            core = RDBMSCore(PostgreSQLAdapter(ephemeral = True))
             return core, core.dialect.name
-        if low.startswith('sqlite:///'):
-            db_target = raw[len('sqlite:///'):]
-            core = RDBMSCore(SQLiteAdapter(db_target or ':memory:'))
+        if low.startswith(('postgresql://', 'postgres://')):
+            core = RDBMSCore(PostgreSQLAdapter(raw))
             return core, core.dialect.name
         if low in _ENGINE_BACKENDS:
             core = _ENGINE_BACKENDS[low]()
             return core, _backend_display_name(core)
         raise ValueError(
-            f"unknown engine backend {spec!r}; expected 'nim', 'sqlite', 'rdbms', "
-            f"'sqlite:///...', registered backend {sorted(_ENGINE_BACKENDS)}, RDBMSAdapter, or RDBMSCore"
+            f"unknown engine backend {spec!r}; expected 'nim', 'postgresql', 'postgres', 'rdbms', "
+            f"'postgresql://...', registered backend {sorted(_ENGINE_BACKENDS)}, RDBMSAdapter, or RDBMSCore"
         )
     if isinstance(spec, RDBMSCore):
         return spec, spec.dialect.name
@@ -1711,7 +1711,7 @@ def validate_reactive_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 if 'value' not in c or not exists(c.get('value')):
                     raise ValueError(f'reactive rule {rid} numeric condition missing "value"')
                 _check_finite(c.get('value'), f'reactive rule {rid} numeric condition')
-            elif op in ('eq', '==') and not exists(c.get('value')):
+            elif op in ('eq', '==', 'ne', '!=') and not exists(c.get('value')):
                 raise ValueError(f'reactive rule {rid} equality condition missing "value"')
 
         for lf in ('outputs', 'alerts', 'assert_facts', 'supersedes'):
@@ -1734,6 +1734,13 @@ def validate_reactive_spec(spec: dict[str, Any]) -> dict[str, Any]:
     cycles = _find_cycles(sup_graph)
     if cycles:
         raise ValueError(f'reactive rules contain a supersedes cycle involving: {cycles[0]}')
+
+    if exists(spec.get('facts')):
+        if not isinstance(spec['facts'], list):
+            raise ValueError('reactive spec "facts" must be a list')
+        for i, item in enumerate(spec['facts']):
+            if not (isinstance(item, str) or (isinstance(item, dict) and 'key' in item)):
+                raise ValueError(f'reactive spec facts[{i}] must be str or dict with "key"')
 
     if 'units' in spec:
         validate_unit_specs(spec['units'])
@@ -2372,7 +2379,12 @@ class ReactiveEngine:
         self.backend = self._core if isinstance(self._core, RDBMSCore) else self.backend_name
         self.spec = resolve_spec(spec, validate_reactive_spec)
         self._spec_json = json.dumps(self.spec)
-        self._handle = int(self._core.create_reactive_engine(self._spec_json))
+        try:
+            self._handle = int(self._core.create_reactive_engine(self._spec_json))
+        except Exception as err:
+            if type(err).__name__ == 'ValueError' and not isinstance(err, ValueError):
+                raise ValueError(str(err)) from err
+            raise
         self._unit_specs = validate_unit_specs(self.spec.get('units'))
         self._missing_index_cache: dict[tuple[Any, ...], Any] = {}
         self._raw_measurements: dict[str, dict[str, Any]] = {}
@@ -2761,11 +2773,12 @@ def _build_reactive_payload(
             if not vals:
                 continue
             facts[f'backward:{gk}'] = str(vals[0]['value'])
-            for item in vals:
+            for idx, item in enumerate(vals):
                 icf = float(item['cf'])
                 if icf > CF_CUTOFF:
                     vs = str(item['value'])
-                    facts[f'{gk}:{vs}'] = 'true'
+                    if gk != 'therapy.regimen' or idx == 0:
+                        facts[f'{gk}:{vs}'] = 'true'
                     rmeas[f'backward_cf_{slugify_label(gk)}_{slugify_label(vs)}'] = icf
 
     return facts, rmeas
@@ -2808,7 +2821,7 @@ def _veto_alerts_for_drugs(
     veto_prefixes = (
         'contraindication:', 'boxed_warning:', 'lab_contraindication:',
         'pgx_avoid:', 'major_ddi:', 'renal_avoid:', 'hepatic_avoid:',
-        'pk_avoid:', 'amr_resistant:',
+        'pk_avoid:', 'amr_resistant:', 'neuro_avoid:',
     )
 
     for alert in reactive_out.get('alerts') or ():
@@ -2818,42 +2831,48 @@ def _veto_alerts_for_drugs(
         if len(parts) < 4:
             continue
         pfx, drug, kind, target = parts
-        hits_regimen = (drug in drug_tokens) or (kind == 'ddi' and target in drug_tokens)
+        hits_regimen = (drug in drug_tokens) or (target in drug_tokens and (kind == 'ddi' or pfx == 'pk_avoid'))
         if not hits_regimen:
             continue
         alerts.append(alert)
+        matched_rid = ''
         matched_prov: dict[str, str] = {}
         for rid in sorted(active):
             if pfx == 'pgx_avoid':
                 if rid.startswith(f'CPIC_AVOID_{drug}__') and all(g in rid for g in kind.split('+')):
-                    matched_prov = prov.get(rid, {})
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
             elif pfx == 'renal_avoid':
                 if rid.startswith(f'ORGAN_RENAL_AVOID_{drug}__'):
-                    matched_prov = prov.get(rid, {})
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
             elif pfx == 'hepatic_avoid':
                 if rid.startswith(f'ORGAN_HEPATIC_AVOID_{drug}__'):
-                    matched_prov = prov.get(rid, {})
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
             elif pfx == 'pk_avoid':
                 if rid.startswith(('PK_DDI_', 'PD_SEROTONIN_MAOI_')) and drug in rid and target in rid:
-                    matched_prov = prov.get(rid, {})
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
             elif pfx == 'amr_resistant':
                 if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid and target in rid:
-                    matched_prov = prov.get(rid, {})
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
+                    break
+            elif pfx == 'neuro_avoid':
+                if rid.startswith('NEURO_SAFETY_') and (drug in rid or f'd={drug}' in rid):
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
             elif drug in rid and (target in rid or kind == 'allergy'):
-                matched_prov = prov.get(rid, {})
+                matched_rid, matched_prov = rid, prov.get(rid, {})
                 break
-        if not matched_prov and pfx == 'amr_resistant':
+        if not matched_rid and pfx == 'amr_resistant':
             for rid in sorted(active):
                 if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid:
-                    matched_prov = prov.get(rid, {})
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
         details.append(dict(
             alert = alert, drug = drug, kind = kind, target = target, severity = pfx,
+            rule_id = matched_rid,
             citation = matched_prov.get('citation', ''), quote = matched_prov.get('quote', ''),
         ))
     return sorted(dict.fromkeys(alerts)), details
@@ -2981,19 +3000,26 @@ def _run_safety_backtrack(
     backward_out: dict[str, Any],
     base_facts: dict[str, str],
     r_meas: dict[str, float],
-    initial_reactive_out: dict[str, Any],
+    initial_reactive_out: dict[str, Any] | None = None,
+    reactive: ReactiveEngine | None = None,
+    restore_on_all_vetoed: bool = True,
     max_backtracks: int = 4,
-) -> dict[str, Any] | None:
-    if not exists(engine.backward) or not exists(engine.reactive) or not exists(backward_out):
-        return None
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    r_eng = reactive if exists(reactive) else engine.reactive
+    if not exists(engine.backward) or not exists(r_eng) or not exists(backward_out):
+        return None, initial_reactive_out
     regimens = backward_out.get('goal_findings', {}).get('therapy.regimen') or []
     if not regimens:
-        return None
+        return None, initial_reactive_out
+
+    if not exists(initial_reactive_out):
+        r_eng.reset()
+        initial_reactive_out = r_eng.update(assert_facts = base_facts, measurements = r_meas)
 
     initial_reg = str(regimens[0]['value'])
     initial_cf = round(float(regimens[0]['cf']), 4)
     pruned = _collect_pruned_regimen_rules(engine.backward.kb, auto_bf, backward_out)
-    initial_tokens = _regimen_drug_tokens(initial_reg, engine.reactive.spec)
+    initial_tokens = _regimen_drug_tokens(initial_reg, r_eng.spec)
     init_alerts, init_details = _veto_alerts_for_drugs(initial_reactive_out, initial_tokens)
 
     if not init_alerts:
@@ -3007,7 +3033,27 @@ def _run_safety_backtrack(
             injected_constraints = {},
             pruned_backward_rules = pruned,
             backtrack_steps = [],
-        )
+        ), initial_reactive_out
+
+    def _enrich_veto_lineage(details: list[dict[str, Any]], r_out: dict[str, Any]):
+        core = r_eng.rdbms
+        if not exists(core):
+            return
+        r_handle = r_eng._handle
+        prov = r_out.get('active_rule_provenance') or {}
+        for item in details:
+            al_key = f"alert:{item['alert']}"
+            lin = core.reactive_session_lineage(r_handle, al_key)
+            if lin:
+                item['lineage'] = lin
+                exact_rid = next((e['rule_id'] for e in reversed(lin) if e['dst_fact'] == al_key), lin[-1]['rule_id'])
+                if exact_rid:
+                    item['rule_id'] = exact_rid
+                    if exact_rid in prov:
+                        item['citation'] = prov[exact_rid].get('citation', item.get('citation', ''))
+                        item['quote'] = prov[exact_rid].get('quote', item.get('quote', ''))
+
+    _enrich_veto_lineage(init_details, initial_reactive_out)
 
     vetoed_set: set[str] = {initial_reg}
     vetoed_candidates: list[dict[str, Any]] = [dict(
@@ -3021,13 +3067,20 @@ def _run_safety_backtrack(
     cur_details = init_details
     cur_derived = initial_reactive_out.get('derived_facts') or {}
 
-    base_without_regimen = {k: v for k, v in base_facts.items() if not k.startswith('therapy.regimen:')}
+    base_without_regimen = {
+        k: v for k, v in base_facts.items()
+        if not k.startswith('therapy.regimen:') and k != 'backward:therapy.regimen'
+    }
 
-    def _screen_candidate(cand_reg: str) -> tuple[dict[str, Any], list[str], list[dict[str, str]]]:
-        engine.reactive.reset()
-        test_facts = {**base_without_regimen, f'therapy.regimen:{cand_reg}': 'true'}
-        r_out = engine.reactive.update(assert_facts = test_facts, measurements = r_meas)
-        toks = _regimen_drug_tokens(cand_reg, engine.reactive.spec)
+    def _screen_candidate(cand_reg: str) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+        r_eng.reset()
+        test_facts = {
+            **base_without_regimen,
+            'backward:therapy.regimen': cand_reg,
+            f'therapy.regimen:{cand_reg}': 'true',
+        }
+        r_out = r_eng.update(assert_facts = test_facts, measurements = r_meas)
+        toks = _regimen_drug_tokens(cand_reg, r_eng.spec)
         v_alerts, v_details = _veto_alerts_for_drugs(r_out, toks)
         return r_out, v_alerts, v_details
 
@@ -3040,6 +3093,7 @@ def _run_safety_backtrack(
     selected_reg: str | None = None
     selected_cf: float | None = None
     selected_alerts: list[str] = []
+    selected_reactive_out: dict[str, Any] | None = None
 
     for hop in range(max_backtracks):
         if not candidate_queue:
@@ -3073,12 +3127,14 @@ def _run_safety_backtrack(
             selected_reg = cand_reg
             selected_cf = cand_cf
             selected_alerts = list(r_out.get('alerts') or ())
+            selected_reactive_out = r_out
             steps.append(dict(
                 hop = hop + 1, action = 'candidate_cleared', source = source,
                 regimen = cand_reg, cf = cand_cf, remaining_alerts = selected_alerts,
             ))
             break
 
+        _enrich_veto_lineage(v_details, r_out)
         vetoed_set.add(cand_reg)
         vetoed_candidates.append(dict(
             regimen = cand_reg, cf = cand_cf,
@@ -3092,9 +3148,15 @@ def _run_safety_backtrack(
         cur_details = v_details
         cur_derived = r_out.get('derived_facts') or {}
 
-    # Restore reactive session to exact Pass-1 state
-    engine.reactive.reset()
-    engine.reactive.update(assert_facts = base_facts, measurements = r_meas)
+    if exists(selected_reactive_out):
+        # Leave reactive working memory cleanly synced to the selected safe regimen (no ghost vetoed drugs)
+        final_reactive_out = selected_reactive_out
+    else:
+        # All candidates vetoed: restore reactive session to clean Pass-1 state (single top regimen only)
+        if restore_on_all_vetoed:
+            r_eng.reset()
+            r_eng.update(assert_facts = base_facts, measurements = r_meas)
+        final_reactive_out = initial_reactive_out
 
     return dict(
         triggered = True,
@@ -3103,11 +3165,12 @@ def _run_safety_backtrack(
         selected_regimen = selected_reg,
         selected_cf = selected_cf,
         selected_regimen_alerts = selected_alerts,
+        initial_reactive_alerts = list(initial_reactive_out.get('alerts') or ()),
         vetoed_candidates = vetoed_candidates,
         injected_constraints = injected_all,
         pruned_backward_rules = pruned,
         backtrack_steps = steps,
-    )
+    ), final_reactive_out
 
 # unified engine
 
@@ -3170,7 +3233,7 @@ class ExpertEngine:
         return self._shared_core if isinstance(self._shared_core, RDBMSCore) else None
 
     def with_backend(self, backend: Any) -> 'ExpertEngine':
-        """Clone this ExpertEngine onto another backend (e.g. 'sqlite', 'nim', SQLiteAdapter, RDBMSCore)."""
+        """Clone this ExpertEngine onto another backend (e.g. 'postgresql', 'nim', PostgreSQLAdapter, RDBMSCore)."""
         return ExpertEngine(
             backward_kb = copy.deepcopy(self.backward.kb) if exists(self.backward) else None,
             hypothesis_kb = copy.deepcopy(self.hypotheses.kb) if exists(self.hypotheses) else None,
@@ -3318,7 +3381,7 @@ class ExpertEngine:
                 absent = absent, meas = meas, hyp_out = hyp_out, backward_out = backward_out,
             )
             reactive_out = self.reactive.update(assert_facts = f_assert, measurements = r_meas)
-            safety_backtrack = _run_safety_backtrack(
+            safety_backtrack, reactive_out = _run_safety_backtrack(
                 self, auto_bf = auto_bf, backward_goals = backward_goals,
                 backward_out = backward_out, base_facts = f_assert, r_meas = r_meas,
                 initial_reactive_out = reactive_out,
@@ -3746,6 +3809,7 @@ class ExpertSession:
             engine.reactive.clone_session()
             if exists(engine.reactive) else None
         )
+        self._bt_probe: ReactiveEngine | None = None
 
         self.present: list[str] = []
         self.absent: list[str] = []
@@ -4175,6 +4239,7 @@ class ExpertSession:
             )
 
         reactive_out = None
+        safety_backtrack = None
         miss_rm: list[dict[str, Any]] = []
         miss_rf: list[dict[str, Any]] = []
         if exists(self._reactive):
@@ -4184,8 +4249,42 @@ class ExpertSession:
                 absent = self.absent, meas = meas, hyp_out = hyp_out, backward_out = backward_out,
                 active_diagnoses = set(self.active_diagnoses),
             )
-            ret_f = [k for k in self._last_bridged_facts if k not in nf]
-            ass_f = {k: v for k, v in nf.items() if self._last_bridged_facts.get(k) != v}
+            committed_nf = nf
+            has_regimens = bool(
+                exists(self.engine.backward)
+                and exists(backward_out)
+                and (backward_out.get('goal_findings') or {}).get('therapy.regimen')
+            )
+            if has_regimens:
+                if not exists(self._bt_probe):
+                    self._bt_probe = self._reactive.clone_session()
+                safety_backtrack, _ = _run_safety_backtrack(
+                    self.engine,
+                    reactive = self._bt_probe,
+                    auto_bf = auto_bf,
+                    backward_goals = self.backward_goals or None,
+                    backward_out = backward_out,
+                    base_facts = nf,
+                    r_meas = rm,
+                    initial_reactive_out = None,
+                    restore_on_all_vetoed = False,
+                )
+                self._bt_probe.reset()
+                if (
+                    isinstance(safety_backtrack, dict)
+                    and safety_backtrack.get('triggered')
+                    and exists(safety_backtrack.get('selected_regimen'))
+                ):
+                    sel_reg = str(safety_backtrack['selected_regimen'])
+                    committed_nf = {
+                        k: v for k, v in nf.items()
+                        if not k.startswith('therapy.regimen:') and k != 'backward:therapy.regimen'
+                    }
+                    committed_nf['backward:therapy.regimen'] = sel_reg
+                    committed_nf[f'therapy.regimen:{sel_reg}'] = 'true'
+
+            ret_f = [k for k in self._last_bridged_facts if k not in committed_nf]
+            ass_f = {k: v for k, v in committed_nf.items() if self._last_bridged_facts.get(k) != v}
             ret_m = [k for k in self._last_reactive_meas if k not in rm]
             del_m = {k: v for k, v in rm.items() if self._last_reactive_meas.get(k) != v}
             if ass_f or ret_f or del_m or ret_m or self.step_count == 1:
@@ -4195,7 +4294,7 @@ class ExpertSession:
                 )
             else:
                 reactive_out = self._reactive.state()
-            self._last_bridged_facts = nf
+            self._last_bridged_facts = committed_nf
             self._last_reactive_meas = rm
             t_key = id(self.engine.temporal)
             m_idx = self._reactive._missing_index_cache.get(t_key)
@@ -4217,7 +4316,7 @@ class ExpertSession:
             profile_metrics = p_meas, interventions = copy.deepcopy(self.interventions),
             invalid_measurements = list(self.invalid_measurements), calculators = calc_out,
             backward = backward_out, hypotheses = hyp_out, reactive = reactive_out,
-            unit_conversions = conv_log, temporal = t_sum,
+            safety_backtrack = safety_backtrack, unit_conversions = conv_log, temporal = t_sum,
         )
         self.last_result = result
         hist_outputs = (

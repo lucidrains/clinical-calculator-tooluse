@@ -455,7 +455,9 @@ def test_compose_with_existing_clinical_kbs():
         backward_goals = ('organism.identity', 'therapy.regimen'),
         patient_profile = dict(age_years = 29, sex = 'female', pregnant = True),
     )
-    assert 'contraindication:metronidazole:ci_with:pregnancy' in out_preg['reactive']['alerts']
+    assert out_preg['safety_backtrack']['selected_regimen'] == 'meropenem'
+    assert 'contraindication:metronidazole:ci_with:pregnancy' in out_preg['safety_backtrack']['vetoed_candidates'][0]['veto_alerts']
+    assert 'contraindication:metronidazole:ci_with:pregnancy' not in out_preg['reactive']['alerts']
 
     # 2. ICU multiorgan KB: backward therapy.regimen:linezolid_iv catches BOTH MED-RT MAOI AND DDInter Major SSRI!
     icu_ci = attach_contraindications(

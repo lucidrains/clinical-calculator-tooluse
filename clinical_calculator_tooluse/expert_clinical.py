@@ -126,6 +126,22 @@ from clinical_calculator_tooluse.rare_dx_kb import (
     parse_loinc2hpo_tsv,
     parse_orphadata_product4_xml,
 )
+from clinical_calculator_tooluse.neuro_kb import (
+    DEFAULT_NEURO_KB_PATH,
+    SEMIO2BRAIN_CITATION,
+    SEMIO2BRAIN_DICT_URL,
+    SEMIO2BRAIN_XLSX_URL,
+    Semio2BrainData,
+    attach_neuro,
+    build_and_save_neuro_kb,
+    build_neuro_engine,
+    compile_semio2brain_kb,
+    compose_with_neuro,
+    load_neuro_kb,
+    localize_seizure,
+    parse_semio2brain,
+    resolve_semiology_id,
+)
 
 # constants & declarative contraindication mappings (loaded from kbs/contraindications_mappings.yml)
 
@@ -1521,7 +1537,10 @@ def compose_with_contraindications(
         seen_ids.add(rule['id'])
         base_rules.append(rule)
 
-    bundle['reactive'] = dict(binds = list(base_reactive.get('binds', ())), rules = base_rules)
+    merged_reactive: dict[str, Any] = dict(binds = list(base_reactive.get('binds', ())), rules = base_rules)
+    if base_reactive.get('facts'):
+        merged_reactive['facts'] = list(base_reactive['facts'])
+    bundle['reactive'] = merged_reactive
     return bundle
 
 def attach_contraindications(
@@ -1721,6 +1740,33 @@ def build_icu_multiorgan_engine(*, backend: Any = None) -> ExpertEngine:
 def build_contraindications_kb() -> dict[str, Any]:
     return load_kb(KB_DIR / BUNDLE_FILES['contraindications'])
 
+_HOME_MED_RECONCILE_RULES: tuple[dict[str, Any], ...] = (
+    dict(
+        id = 'RECONCILE_HOME_MED_TO_ACTIVE',
+        salience = 98,
+        conditions = [dict(key = 'home_med:{d}', op = 'present')],
+        assert_facts = ['active_intervention:{d}'],
+        citation = 'Unified Admission Medication Reconciliation Policy',
+        quote = 'Promote home medication to active exposure so MED-RT, PK-DDI, CPIC, OnSIDES, Organ Dosing, AMR, and Neuro safety evaluate it uniformly.',
+    ),
+    dict(
+        id = 'RECONCILE_COMED_TO_ACTIVE',
+        salience = 98,
+        conditions = [dict(key = 'co_med:{d}', op = 'present')],
+        assert_facts = ['active_intervention:{d}'],
+        citation = 'Unified Admission Medication Reconciliation Policy',
+        quote = 'Promote brand-resolved co-medication to active exposure for cross-specialty contraindication and home-x-home DDI screening.',
+    ),
+    dict(
+        id = 'RECONCILE_DRUG_TO_ACTIVE',
+        salience = 98,
+        conditions = [dict(key = 'drug:{d}', op = 'present')],
+        assert_facts = ['active_intervention:{d}'],
+        citation = 'Unified Admission Medication Reconciliation Policy',
+        quote = 'Promote ordered drug fact to active exposure so OnSIDES ADE and cross-specialty safety rules evaluate it uniformly.',
+    ),
+)
+
 def compose_with_clinical_safety(
     base_kb: dict[str, Any] | str | Path | ExpertEngine,
     *,
@@ -1730,6 +1776,7 @@ def compose_with_clinical_safety(
     organ_kb = None,
     pk_kb = None,
     amr_kb = None,
+    neuro_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -1737,6 +1784,7 @@ def compose_with_clinical_safety(
     include_organ_dosing: bool = True,
     include_pk_ddi: bool = True,
     include_amr: bool = True,
+    include_neuro: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -1744,8 +1792,11 @@ def compose_with_clinical_safety(
     include_dilirank: bool = True,
     include_phenoconversion: bool = True,
     include_pd_burden: bool = True,
+    reconcile_home_meds: bool = False,
 ) -> dict[str, Any]:
     merged = _resolve_base_bundle(base_kb)
+    if include_neuro:
+        merged = compose_with_neuro(merged, neuro_kb = neuro_kb)
     if include_contraindications:
         merged = compose_with_contraindications(
             merged, contraindications_kb = contraindications_kb, drug_filter = drug_filter,
@@ -1777,6 +1828,15 @@ def compose_with_clinical_safety(
         merged = compose_with_amr(
             merged, amr_kb = amr_kb, drug_filter = drug_filter,
         )
+    if reconcile_home_meds:
+        base_reac = copy.deepcopy(merged.get('reactive') or dict(binds = [], rules = []))
+        base_rules = list(base_reac.get('rules', ()))
+        seen_ids = {r['id'] for r in base_rules}
+        for rule in _HOME_MED_RECONCILE_RULES:
+            if rule['id'] not in seen_ids:
+                base_rules.append(copy.deepcopy(rule))
+        base_reac['rules'] = base_rules
+        merged['reactive'] = base_reac
     return merged
 
 def attach_clinical_safety(
@@ -1788,6 +1848,7 @@ def attach_clinical_safety(
     organ_kb = None,
     pk_kb = None,
     amr_kb = None,
+    neuro_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -1795,6 +1856,7 @@ def attach_clinical_safety(
     include_organ_dosing: bool = True,
     include_pk_ddi: bool = True,
     include_amr: bool = True,
+    include_neuro: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -1802,6 +1864,7 @@ def attach_clinical_safety(
     include_dilirank: bool = True,
     include_phenoconversion: bool = True,
     include_pd_burden: bool = True,
+    reconcile_home_meds: bool = False,
     calculators = None,
     label_attrs: tuple[str, ...] = (),
     backend: Any = None,
@@ -1814,6 +1877,7 @@ def attach_clinical_safety(
         organ_kb = organ_kb,
         pk_kb = pk_kb,
         amr_kb = amr_kb,
+        neuro_kb = neuro_kb,
         drug_filter = drug_filter,
         include_contraindications = include_contraindications,
         include_ades = include_ades,
@@ -1821,6 +1885,7 @@ def attach_clinical_safety(
         include_organ_dosing = include_organ_dosing,
         include_pk_ddi = include_pk_ddi,
         include_amr = include_amr,
+        include_neuro = include_neuro,
         include_ddinter_major = include_ddinter_major,
         include_lab_contraindications = include_lab_contraindications,
         include_wp = include_wp,
@@ -1828,6 +1893,7 @@ def attach_clinical_safety(
         include_dilirank = include_dilirank,
         include_phenoconversion = include_phenoconversion,
         include_pd_burden = include_pd_burden,
+        reconcile_home_meds = reconcile_home_meds,
     )
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
@@ -1939,6 +2005,7 @@ def screen_clinical_medications(
     include_dilirank: bool = True,
     include_pk_ddi: bool = True,
     include_amr: bool = True,
+    reconcile_home_meds: bool = False,
     ci_engine: ExpertEngine | None = None,
     ade_engine: ExpertEngine | None = None,
     pgx_engine: ExpertEngine | None = None,
@@ -1955,6 +2022,7 @@ def screen_clinical_medications(
     # Causal exposure split:
     # - forward contraindications, PGx, PK/PD, AMR, and organ dosing screen candidate + active/home medications
     # - reverse iatrogenic ADE attribution ONLY blames exposed (home/active) medications, never unstarted candidates
+    # - when reconcile_home_meds=True, MED-RT CI_with and PK-DDI also screen all existing home_medications & home x home pairs
     exposed_meds = list(dict.fromkeys([*home_list, *active_list, *profile_meds]))
     all_meds = list(dict.fromkeys([*cand_list, *exposed_meds]))
 
@@ -1964,20 +2032,24 @@ def screen_clinical_medications(
     if exists(crcl):
         meas_all['cockcroft_gault_crcl'] = float(crcl)
 
+    ci_drugs = all_meds if reconcile_home_meds else cand_list
+    ci_home = () if reconcile_home_meds else list(dict.fromkeys([*home_list, *active_list]))
     ci_res = check_contraindications(
-        cand_list,
+        ci_drugs,
         conditions = conditions,
         allergies = allergies,
-        home_medications = list(dict.fromkeys([*home_list, *active_list])),
+        home_medications = ci_home,
         patient_profile = patient_profile,
         measurements = meas_all or None,
         include_major_ddi = include_major_ddi,
         engine = ci_engine,
-    ) if cand_list else dict(contraindicated = False, contraindicated_drugs = [], contraindications = [], alerts = [])
+    ) if ci_drugs else dict(contraindicated = False, contraindicated_drugs = [], contraindications = [], alerts = [])
 
+    pk_drugs = all_meds if (reconcile_home_meds or not cand_list) else cand_list
+    pk_home = () if (reconcile_home_meds or not cand_list) else list(dict.fromkeys([*home_list, *active_list]))
     pk_res = check_pk_ddi(
-        cand_list or all_meds,
-        home_medications = list(dict.fromkeys([*home_list, *active_list])) if cand_list else (),
+        pk_drugs,
+        home_medications = pk_home,
         conditions = conditions,
         patient_profile = patient_profile,
         measurements = meas_all or None,

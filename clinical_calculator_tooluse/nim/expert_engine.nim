@@ -2821,12 +2821,28 @@ proc hypothesis_backward_chain_impl*(kb: HypothesisKB, goal_id, case_json: strin
 
 type
   ReactiveCondKind = enum
-    rc_present, rc_not_present, rc_ncc, rc_gt, rc_gte, rc_lt, rc_lte, rc_eq
+    rc_present, rc_not_present, rc_ncc, rc_gt, rc_gte, rc_lt, rc_lte, rc_eq, rc_ne
   ReactiveCond = object
     kind: ReactiveCondKind
     key, str_val: string
     num_val: float64
     ncc_keys: seq[string]
+  AtomEntry = object
+    key, val, citation, quote: string
+    slots: array[4, string]
+  PatternCond = object
+    cond: ReactiveCond
+    slots: array[4, string]
+  PatternRuleMeta = object
+    rule_idx, stratum: int
+    pos_conds, neg_conds, ne_conds, meas_conds: seq[PatternCond]
+    vars: seq[string]
+  GroundAct = object
+    ground_id, rule_id, citation, quote: string
+    rule_idx, salience: int
+    asserted: seq[tuple[key, val: string]]
+    alerts: seq[string]
+  GroundSupport = tuple[ground_id: string, salience: int, val: string]
   ReactiveBind = object
     name: string
     expr: MathExpr
@@ -2841,6 +2857,7 @@ type
     alerts, supersedes: seq[string]
     outputs: seq[ReactiveOutput]
     supersedes_idxs: seq[int]
+    is_pattern: bool
   TmsEvent = object
     rule_id, event: string
     facts: seq[string]
@@ -2849,18 +2866,195 @@ type
     val: string
   ReactiveSession* = ref object
     rules: seq[ReactiveRule]
-    vacuously_eligible: seq[int]
+    vacuously_eligible, sup_rank: seq[int]
     superseded_by: seq[seq[int]]
-    sup_rank: seq[int]
     binds: seq[ReactiveBind]
     fact_alpha, meas_alpha, bind_alpha: Table[string, seq[int]]
+    static_facts: seq[AtomEntry]
+    static_by_key: Table[string, int]
+    static_by_pred, static_by_p1, static_by_p2: Table[string, seq[int]]
+    pattern_rules: seq[PatternRuleMeta]
     user_facts, derived_facts: Table[string, string]
     measurements, derived_meas: Table[string, float64]
     justifications: Table[string, seq[TmsSupport]]
+    ground_active: Table[string, GroundAct]
+    ground_just: Table[string, seq[GroundSupport]]
     active_rules: HashSet[int]
     events: seq[TmsEvent]
     initialized: bool
     last_evaluated_rules, last_propagation_steps: int
+
+const
+  ident_head = {'A'..'Z', 'a'..'z', '_'}
+  ident_body = ident_head + {'0'..'9'}
+
+func slot_idx_key(pred, arg: string): string {.inline.} =
+  pred & "\0" & arg
+
+func cmp_meas(kind: ReactiveCondKind, actual, target: float64): bool {.inline.} =
+  case kind
+  of rc_gt: actual > target
+  of rc_gte: actual >= target
+  of rc_lt: actual < target
+  else: actual <= target
+
+func split_atom(key: string): array[4, string] =
+  var start, slot = 0
+  for i, ch in key:
+    if ch == ':' and slot < 3:
+      result[slot] = key[start ..< i]
+      inc slot
+      start = i + 1
+  result[slot] = key[start .. ^1]
+
+func is_ident(s: string): bool {.inline.} =
+  s.len > 0 and s[0] in ident_head and s.allIt(it in ident_body)
+
+func var_slot(s: string): string {.inline.} =
+  if s.len >= 3 and s[0] == '{' and s[^1] == '}' and is_ident(s[1 .. ^2]):
+    s[1 .. ^2]
+  else:
+    ""
+
+iterator tpl_var_spans(s: string): tuple[lo, hi: int, name: string] =
+  var i = 0
+  while i < s.len:
+    if s[i] == '{':
+      let j = s.find('}', i + 1)
+      if j > i + 1 and is_ident(s[i + 1 ..< j]):
+        yield (i, j, s[i + 1 ..< j])
+        i = j + 1
+        continue
+    inc i
+
+func tpl_vars(s: string): seq[string] =
+  if '{' in s:
+    for _, _, name in tpl_var_spans(s):
+      result.add(name)
+
+func has_vars(s: string): bool {.inline.} =
+  tpl_vars(s).len > 0
+
+func render_tpl(s: string, env: Table[string, string]): string =
+  if '{' notin s:
+    return s
+  var cursor = 0
+  for lo, hi, name in tpl_var_spans(s):
+    if name in env:
+      result.add(s[cursor ..< lo])
+      result.add(env[name])
+      cursor = hi + 1
+  result.add(s[cursor .. ^1])
+
+func build_pattern_meta(
+  rule_idx: int, rule_id: string, conds, any_conds: seq[ReactiveCond],
+  asserts: seq[tuple[key, val: string]], alerts: seq[string],
+): PatternRuleMeta =
+  if any_conds.len > 0 or conds.anyIt(it.kind == rc_ncc):
+    fail("pattern rule '" & rule_id & "' does not support any_conditions or ncc")
+
+  result = PatternRuleMeta(rule_idx: rule_idx)
+  var bound = initHashSet[string]()
+
+  for cond in conds:
+    let slots = split_atom(cond.key)
+    let pat_cond = PatternCond(cond: cond, slots: slots)
+    if cond.kind in {rc_present, rc_eq, rc_not_present} and has_vars(slots[0]):
+      fail("pattern rule '" & rule_id & "' predicate cannot contain variables: " & cond.key)
+
+    case cond.kind
+    of rc_present, rc_eq:
+      for seg in slots[1 .. 3]:
+        let name = var_slot(seg)
+        if name.len > 0:
+          if name != "_":
+            bound.incl(name)
+        elif has_vars(seg):
+          fail("pattern rule '" & rule_id & "' variable must occupy a full ':' segment: " & cond.key)
+      let val_var = var_slot(cond.str_val)
+      if val_var.len > 0 and val_var != "_":
+        bound.incl(val_var)
+      result.pos_conds.add(pat_cond)
+    of rc_not_present: result.neg_conds.add(pat_cond)
+    of rc_ne: result.ne_conds.add(pat_cond)
+    of rc_gt, rc_gte, rc_lt, rc_lte: result.meas_conds.add(pat_cond)
+    else: discard
+
+  if result.pos_conds.len == 0:
+    fail("pattern rule '" & rule_id & "' requires at least one positive condition")
+
+  template check_bound(s: string, allow_wild: bool = false) =
+    for name in tpl_vars(s):
+      if name == "_":
+        if not allow_wild:
+          fail("pattern rule '" & rule_id & "' wildcard '{_}' not allowed in: " & s)
+      elif name notin bound:
+        fail("unsafe pattern variable '" & name & "' in rule '" & rule_id & "'")
+
+  for pat_cond in result.neg_conds:
+    check_bound(pat_cond.cond.key, allow_wild = true)
+    check_bound(pat_cond.cond.str_val)
+  for pat_cond in result.ne_conds & result.meas_conds:
+    check_bound(pat_cond.cond.key)
+    check_bound(pat_cond.cond.str_val)
+  for fact in asserts:
+    check_bound(fact.key)
+    check_bound(fact.val)
+  for alert in alerts:
+    check_bound(alert)
+  result.vars = toSeq(bound).sorted()
+
+proc stratify_patterns(rules: seq[ReactiveRule], pms: var seq[PatternRuleMeta]) =
+  if pms.len == 0:
+    return
+  var preds = initHashSet[string]()
+  var edges: seq[tuple[src, dst: string, w: int, rid: string]] = @[]
+  var rule_heads = newSeq[seq[string]](pms.len)
+
+  template add_dep_edges(conds: seq[PatternCond], heads: seq[string], weight: int, rid: string) =
+    for c in conds:
+      preds.incl(c.slots[0])
+      for h in heads:
+        edges.add((c.slots[0], h, weight, rid))
+
+  for pi, pm in pms:
+    let r = rules[pm.rule_idx]
+    var heads: seq[string] = @[]
+    for af in r.assert_facts:
+      heads.append_unique(split_atom(af.key)[0])
+    if heads.len == 0:
+      heads.add("__rule_" & $pm.rule_idx)
+    rule_heads[pi] = heads
+    for h in heads:
+      preds.incl(h)
+    for h in heads[1 .. ^1]:
+      edges.add((heads[0], h, 0, r.id))
+      edges.add((h, heads[0], 0, r.id))
+    add_dep_edges(pm.pos_conds, heads, 0, r.id)
+    add_dep_edges(pm.neg_conds, heads, 1, r.id)
+
+  # bellman-ford longest-path stratification (weight 1 on negated edges)
+  var stratum = initTable[string, int]()
+  for p in preds:
+    stratum[p] = 0
+  for _ in 0 ..< max(1, preds.len):
+    var changed = false
+    for e in edges:
+      if stratum[e.src] + e.w > stratum[e.dst]:
+        stratum[e.dst] = stratum[e.src] + e.w
+        changed = true
+    if not changed:
+      break
+  for e in edges:
+    if stratum[e.src] + e.w > stratum[e.dst]:
+      fail("unstratifiable negation cycle involving rule '" & e.rid & "'")
+  for pi in 0 ..< pms.len:
+    pms[pi].stratum = rule_heads[pi].mapIt(stratum[it]).max
+  pms.sort(proc(a, b: PatternRuleMeta): int =
+    cmp(
+      (a.stratum, -rules[a.rule_idx].salience, a.rule_idx),
+      (b.stratum, -rules[b.rule_idx].salience, b.rule_idx),
+    ))
 
 func parse_reactive_cond(node: JsonNode): ReactiveCond =
   let op = node.getOrDefault("op").getStr("present").toLowerAscii()
@@ -2876,6 +3070,7 @@ func parse_reactive_cond(node: JsonNode): ReactiveCond =
     of "lt", "<": rc_lt
     of "lte", "<=": rc_lte
     of "eq", "==": rc_eq
+    of "ne", "!=": rc_ne
     else:
       fail("unknown reactive condition op: " & op)
 
@@ -2883,23 +3078,51 @@ func parse_reactive_cond(node: JsonNode): ReactiveCond =
   case kind
   of rc_present, rc_not_present:
     ReactiveCond(kind: kind, key: key, str_val: node.getOrDefault("value").getStr(""))
-  of rc_eq:
+  of rc_eq, rc_ne:
     ReactiveCond(kind: kind, key: key, str_val: node["value"].getStr())
   of rc_gt, rc_gte, rc_lt, rc_lte:
-    let lbl = ["", "", "", "reactive.gt", "reactive.gte", "reactive.lt", "reactive.lte", ""][ord(kind)]
+    let lbl = ["", "", "", "reactive.gt", "reactive.gte", "reactive.lt", "reactive.lte", "", ""][ord(kind)]
     ReactiveCond(kind: kind, key: key, num_val: get_finite_float(node["value"], lbl))
   else:
     ReactiveCond(kind: rc_ncc)
 
 proc index_reactive_cond(sess: ReactiveSession, rule_idx: int, c: ReactiveCond) =
   case c.kind
-  of rc_present, rc_not_present, rc_eq:
+  of rc_present, rc_not_present, rc_eq, rc_ne:
     sess.fact_alpha.add_unique_key(c.key, rule_idx)
   of rc_ncc:
     for k in c.ncc_keys:
       sess.fact_alpha.add_unique_key(k, rule_idx)
   of rc_gt, rc_gte, rc_lt, rc_lte:
     sess.meas_alpha.add_unique_key(c.key, rule_idx)
+
+proc add_static_fact(sess: ReactiveSession, item: JsonNode) =
+  let (fact_key, fact_val, citation, quote) =
+    if item.kind == JString:
+      (item.getStr(), "true", "", "")
+    elif item.kind == JObject:
+      let prov = parse_provenance(item)
+      let val = if item.hasKey("value") and item["value"].kind != JNull: json_as_str(item["value"]) else: "true"
+      (item["key"].getStr(), val, prov.citation, prov.quote)
+    else:
+      fail("reactive static fact entry must be a string or object")
+
+  if fact_key in sess.static_by_key:
+    template entry: untyped = sess.static_facts[sess.static_by_key[fact_key]]
+    entry.val = fact_val
+    if citation.len > 0:
+      entry.citation = citation
+    if quote.len > 0:
+      entry.quote = quote
+    return
+
+  let idx = sess.static_facts.len
+  let slots = split_atom(fact_key)
+  sess.static_facts.add(AtomEntry(key: fact_key, val: fact_val, citation: citation, quote: quote, slots: slots))
+  sess.static_by_key[fact_key] = idx
+  sess.static_by_pred.mgetOrPut(slots[0], @[]).add(idx)
+  sess.static_by_p1.mgetOrPut(slot_idx_key(slots[0], slots[1]), @[]).add(idx)
+  sess.static_by_p2.mgetOrPut(slot_idx_key(slots[0], slots[2]), @[]).add(idx)
 
 proc compile_reactive_session*(spec_json: string): ReactiveSession =
   let root = parseJson(spec_json)
@@ -2908,11 +3131,20 @@ proc compile_reactive_session*(spec_json: string): ReactiveSession =
 
   result = ReactiveSession(
     fact_alpha: initTable[string, seq[int]](), meas_alpha: initTable[string, seq[int]](),
-    bind_alpha: initTable[string, seq[int]](), user_facts: initTable[string, string](),
-    derived_facts: initTable[string, string](), measurements: initTable[string, float64](),
-    derived_meas: initTable[string, float64](),
-    justifications: initTable[string, seq[TmsSupport]](), active_rules: initHashSet[int](),
+    bind_alpha: initTable[string, seq[int]](),
+    static_by_key: initTable[string, int](), static_by_pred: initTable[string, seq[int]](),
+    static_by_p1: initTable[string, seq[int]](), static_by_p2: initTable[string, seq[int]](),
+    user_facts: initTable[string, string](), derived_facts: initTable[string, string](),
+    measurements: initTable[string, float64](), derived_meas: initTable[string, float64](),
+    justifications: initTable[string, seq[TmsSupport]](),
+    ground_active: initTable[string, GroundAct](),
+    ground_just: initTable[string, seq[GroundSupport]](),
+    active_rules: initHashSet[int](),
   )
+
+  if root.hasKey("facts"):
+    for item in root["facts"].items:
+      result.add_static_fact(item)
 
   var seen_binds = initHashSet[string]()
   if root.hasKey("binds"):
@@ -2940,14 +3172,10 @@ proc compile_reactive_session*(spec_json: string): ReactiveSession =
       var conds, any_conds: seq[ReactiveCond] = @[]
       if r.hasKey("conditions"):
         for c in r["conditions"].items:
-          let rc = parse_reactive_cond(c)
-          conds.add(rc)
-          result.index_reactive_cond(rule_idx, rc)
+          conds.add(parse_reactive_cond(c))
       if r.hasKey("any_conditions"):
         for c in r["any_conditions"].items:
-          let rc = parse_reactive_cond(c)
-          any_conds.add(rc)
-          result.index_reactive_cond(rule_idx, rc)
+          any_conds.add(parse_reactive_cond(c))
       if conds.len == 0 and any_conds.len == 0:
         fail("reactive rule '" & rule_id & "' must define at least one condition or any_condition")
 
@@ -2975,18 +3203,35 @@ proc compile_reactive_session*(spec_json: string): ReactiveSession =
               unit: o.getOrDefault("unit").getStr(""), static_val: static_val,
             ))
 
+      let alerts = opt_str_seq(r, "alerts")
       let prov = parse_provenance(r)
-      let all_neg = conds.allIt(it.kind in {rc_not_present, rc_ncc})
-      let any_vac = any_conds.len == 0 or any_conds.anyIt(it.kind in {rc_not_present, rc_ncc})
-      if all_neg and any_vac:
-        result.vacuously_eligible.add(rule_idx)
+      let is_pat =
+        conds.anyIt(has_vars(it.key) or has_vars(it.str_val)) or
+        any_conds.anyIt(has_vars(it.key) or has_vars(it.str_val)) or
+        asserts.anyIt(has_vars(it.key) or has_vars(it.val)) or
+        alerts.anyIt(has_vars(it))
+
+      if is_pat:
+        result.pattern_rules.add(build_pattern_meta(rule_idx, rule_id, conds, any_conds, asserts, alerts))
+      else:
+        for rc in conds:
+          result.index_reactive_cond(rule_idx, rc)
+        for rc in any_conds:
+          result.index_reactive_cond(rule_idx, rc)
+        if conds.allIt(it.kind in {rc_not_present, rc_ncc}) and
+            (any_conds.len == 0 or any_conds.anyIt(it.kind in {rc_not_present, rc_ncc})):
+          result.vacuously_eligible.add(rule_idx)
+
       result.rules.add(ReactiveRule(
         id: rule_id, name: r.getOrDefault("name").getStr(rule_id),
         salience: r.getOrDefault("salience").getInt(0),
         conditions: conds, any_conditions: any_conds, assert_facts: asserts,
-        alerts: opt_str_seq(r, "alerts"), outputs: outputs,
+        alerts: alerts, outputs: outputs,
         supersedes: opt_str_seq(r, "supersedes"), citation: prov.citation, quote: prov.quote,
+        is_pattern: is_pat,
       ))
+
+  stratify_patterns(result.rules, result.pattern_rules)
 
   # supersedes dag + kahn topological sort for acyclicity and sup_rank
 
@@ -3047,20 +3292,15 @@ func eval_reactive_cond(sess: ReactiveSession, c: ReactiveCond): bool =
   case c.kind
   of rc_present, rc_eq:
     sess.has_fact(c.key, c.str_val)
+  of rc_ne:
+    sess.has_fact(c.key) and not sess.has_fact(c.key, c.str_val)
   of rc_not_present:
     not sess.has_fact(c.key, c.str_val)
   of rc_ncc:
     not c.ncc_keys.allIt(sess.has_fact(it))
   of rc_gt, rc_gte, rc_lt, rc_lte:
     let m = sess.get_meas(c.key)
-    if not m.ok:
-      return false
-    case c.kind
-    of rc_gt: m.val > c.num_val
-    of rc_gte: m.val >= c.num_val
-    of rc_lt: m.val < c.num_val
-    else:
-      m.val <= c.num_val
+    m.ok and cmp_meas(c.kind, m.val, c.num_val)
 
 func eval_reactive_conditions(sess: ReactiveSession, r: ReactiveRule): bool =
   r.conditions.allIt(sess.eval_reactive_cond(it)) and
@@ -3110,6 +3350,31 @@ func pick_winning_support(supports: seq[TmsSupport]): TmsSupport =
         (s.salience == result.salience and s.rule_idx < result.rule_idx):
       result = s
 
+proc reconcile_derived_fact(sess: ReactiveSession, key: string): bool =
+  var found = false
+  var best = (high(int), 2, high(int), "")
+  var best_val = ""
+
+  template consider(cand: tuple[ns, k, ri: int, g: string], v: string) =
+    if not found or cand < best:
+      found = true
+      best = cand
+      best_val = v
+
+  for s in sess.justifications.getOrDefault(key, @[]):
+    consider((-s.salience, 0, s.rule_idx, ""), s.val)
+  for gs in sess.ground_just.getOrDefault(key, @[]):
+    consider((-gs.salience, 1, 0, gs.ground_id), gs.val)
+
+  if not found:
+    if key in sess.derived_facts:
+      sess.derived_facts.del(key)
+      return true
+    return false
+
+  result = (key notin sess.derived_facts) or (sess.derived_facts[key] != best_val)
+  sess.derived_facts[key] = best_val
+
 proc add_tms_support(sess: ReactiveSession, key: string, rule_idx, salience: int, val: string): bool =
   discard sess.justifications.hasKeyOrPut(key, @[])
   var found = false
@@ -3120,10 +3385,7 @@ proc add_tms_support(sess: ReactiveSession, key: string, rule_idx, salience: int
       break
   if not found:
     sess.justifications[key].add(TmsSupport(rule_idx: rule_idx, salience: salience, val: val))
-
-  let winner = pick_winning_support(sess.justifications[key])
-  result = (key notin sess.derived_facts) or (sess.derived_facts[key] != winner.val)
-  sess.derived_facts[key] = winner.val
+  sess.reconcile_derived_fact(key)
 
 proc remove_tms_support(sess: ReactiveSession, key: string, rule_idx: int): bool =
   if key notin sess.justifications:
@@ -3131,17 +3393,233 @@ proc remove_tms_support(sess: ReactiveSession, key: string, rule_idx: int): bool
   let kept = sess.justifications[key].filterIt(it.rule_idx != rule_idx)
   if kept.len == 0:
     sess.justifications.del(key)
-    if key in sess.derived_facts:
-      sess.derived_facts.del(key)
-      return true
-    return false
+  else:
+    sess.justifications[key] = kept
+  sess.reconcile_derived_fact(key)
 
-  sess.justifications[key] = kept
-  let winner = pick_winning_support(kept)
-  if key notin sess.derived_facts or sess.derived_facts[key] != winner.val:
-    sess.derived_facts[key] = winner.val
-    return true
-  false
+func resolve_slot(tok: string, env: Table[string, string]): tuple[ok: bool, val: string] {.inline.} =
+  let name = var_slot(tok)
+  if name == "_":
+    (false, "")
+  elif name.len > 0:
+    if name in env: (true, env[name]) else: (false, "")
+  else:
+    (true, tok)
+
+proc static_cands(sess: ReactiveSession, pat_cond: PatternCond, env: Table[string, string]): seq[int] =
+  let pred = pat_cond.slots[0]
+  if pred notin sess.static_by_pred:
+    return @[]
+  let s1 = resolve_slot(pat_cond.slots[1], env)
+  let s2 = resolve_slot(pat_cond.slots[2], env)
+  let s3 = resolve_slot(pat_cond.slots[3], env)
+  if s1.ok and s2.ok and s3.ok:
+    let ground_key = render_tpl(pat_cond.cond.key, env)
+    return if ground_key in sess.static_by_key: @[sess.static_by_key[ground_key]] else: @[]
+  if s1.ok:
+    return sess.static_by_p1.getOrDefault(slot_idx_key(pred, s1.val), @[])
+  if s2.ok:
+    return sess.static_by_p2.getOrDefault(slot_idx_key(pred, s2.val), @[])
+  sess.static_by_pred[pred]
+
+proc match_pattern_rule(
+  sess: ReactiveSession, meta: PatternRuleMeta,
+  live_facts: Table[string, string], live_by_pred: Table[string, seq[AtomEntry]],
+): seq[tuple[env: Table[string, string], citation, quote: string]] =
+  var ordered: seq[tuple[rank, pos: int]] = @[]
+  for i, pat_cond in meta.pos_conds:
+    let in_live = pat_cond.slots[0] in live_by_pred
+    let in_static = pat_cond.slots[0] in sess.static_by_pred
+    if not (in_live or in_static):
+      return @[]
+    let rank = if not in_static: 0 elif in_live: 1 else: 2
+    ordered.add((rank, i))
+  ordered.sort()
+
+  var matches: seq[tuple[env: Table[string, string], citation, quote: string]] = @[]
+  var provs = newSeq[tuple[citation, quote: string]](meta.pos_conds.len)
+
+  proc unify(tok, actual: string, env: var Table[string, string], bound_here: var seq[string]): bool {.inline.} =
+    let name = var_slot(tok)
+    if name == "_":
+      return true
+    if name.len == 0:
+      return tok == actual
+    if name in env:
+      return env[name] == actual
+    env[name] = actual
+    bound_here.add(name)
+    true
+
+  proc atom_matches(pat_cond: PatternCond, atom: AtomEntry, env: var Table[string, string], bound_here: var seq[string]): bool =
+    for slot_idx in 1 .. 3:
+      if not unify(pat_cond.slots[slot_idx], atom.slots[slot_idx], env, bound_here):
+        return false
+    if pat_cond.cond.kind == rc_eq or pat_cond.cond.str_val.len > 0:
+      return unify(pat_cond.cond.str_val, atom.val, env, bound_here)
+    true
+
+  proc neg_hit(neg_cond: PatternCond, env: Table[string, string]): bool =
+    let expected = render_tpl(neg_cond.cond.str_val, env)
+    if "{_}" notin neg_cond.cond.key:
+      let ground_key = render_tpl(neg_cond.cond.key, env)
+      if ground_key in live_facts and (expected.len == 0 or live_facts[ground_key] == expected):
+        return true
+      if ground_key in sess.static_by_key:
+        let static_val = sess.static_facts[sess.static_by_key[ground_key]].val
+        return expected.len == 0 or static_val == expected
+      return false
+
+    let want = [
+      neg_cond.slots[0], render_tpl(neg_cond.slots[1], env),
+      render_tpl(neg_cond.slots[2], env), render_tpl(neg_cond.slots[3], env),
+    ]
+    template entry_matches(atom: AtomEntry): bool =
+      (expected.len == 0 or atom.val == expected) and
+        (1 .. 3).allIt(neg_cond.slots[it] == "{_}" or atom.slots[it] == want[it])
+    if live_by_pred.getOrDefault(want[0], @[]).anyIt(entry_matches(it)):
+      return true
+    sess.static_cands(neg_cond, env).anyIt(entry_matches(sess.static_facts[it]))
+
+  proc dfs(depth: int, env: var Table[string, string]) =
+    if depth == ordered.len:
+      if meta.ne_conds.anyIt(render_tpl(it.cond.key, env) == render_tpl(it.cond.str_val, env)):
+        return
+      for meas_cond in meta.meas_conds:
+        let m = sess.get_meas(render_tpl(meas_cond.cond.key, env))
+        if not m.ok or not cmp_meas(meas_cond.cond.kind, m.val, meas_cond.cond.num_val):
+          return
+      if meta.neg_conds.anyIt(neg_hit(it, env)):
+        return
+      var cites, quotes: seq[string] = @[]
+      for prov in provs:
+        if prov.citation.len > 0:
+          cites.append_unique(prov.citation)
+        if prov.quote.len > 0:
+          quotes.append_unique(prov.quote)
+      matches.add((env, cites.join(" | "), quotes.join(" | ")))
+      return
+
+    let pos_idx = ordered[depth].pos
+    let pat_cond = meta.pos_conds[pos_idx]
+    var seen_live = initHashSet[string]()
+
+    template visit(atom: AtomEntry, is_static: bool) =
+      var bound_here: seq[string] = @[]
+      if atom_matches(pat_cond, atom, env, bound_here):
+        if not is_static:
+          seen_live.incl(atom.key)
+        provs[pos_idx] = if is_static: (atom.citation, atom.quote) else: ("", "")
+        dfs(depth + 1, env)
+      for name in bound_here:
+        env.del(name)
+
+    for live_atom in live_by_pred.getOrDefault(pat_cond.slots[0], @[]):
+      visit(live_atom, false)
+    for static_idx in sess.static_cands(pat_cond, env):
+      if sess.static_facts[static_idx].key notin seen_live:
+        visit(sess.static_facts[static_idx], true)
+
+  var env = initTable[string, string]()
+  dfs(0, env)
+  matches
+
+proc eval_pattern_fixpoint(sess: ReactiveSession): HashSet[string] =
+  result = initHashSet[string]()
+  if sess.pattern_rules.len == 0:
+    return
+
+  # seed live atoms from propositional justifications + user facts
+  var live_facts = initTable[string, string]()
+  for fact_key, supports in sess.justifications.pairs:
+    if supports.len > 0:
+      live_facts[fact_key] = pick_winning_support(supports).val
+  for fact_key, fact_val in sess.user_facts.pairs:
+    live_facts[fact_key] = fact_val
+
+  var live_by_pred = initTable[string, seq[AtomEntry]]()
+  template index_live(fact_key, fact_val: string) =
+    let slots = split_atom(fact_key)
+    live_by_pred.mgetOrPut(slots[0], @[]).add(AtomEntry(key: fact_key, val: fact_val, slots: slots))
+  for fact_key, fact_val in live_facts.pairs:
+    index_live(fact_key, fact_val)
+
+  # stratified least-fixpoint evaluation
+  var new_active = initTable[string, GroundAct]()
+  var start_idx = 0
+  while start_idx < sess.pattern_rules.len:
+    let stratum = sess.pattern_rules[start_idx].stratum
+    var end_idx = start_idx
+    while end_idx < sess.pattern_rules.len and sess.pattern_rules[end_idx].stratum == stratum:
+      inc end_idx
+
+    for _ in 0 ..< max_tms_steps:
+      inc sess.last_propagation_steps
+      var added_any = false
+      for k in start_idx ..< end_idx:
+        let meta = sess.pattern_rules[k]
+        template rule: untyped = sess.rules[meta.rule_idx]
+        inc sess.last_evaluated_rules
+
+        for match in sess.match_pattern_rule(meta, live_facts, live_by_pred):
+          let bindings = meta.vars.mapIt(it & "=" & match.env[it]).join(",")
+          let ground_id = if bindings.len > 0: rule.id & "(" & bindings & ")" else: rule.id
+          let asserted = rule.assert_facts.mapIt(
+            (key: render_tpl(it.key, match.env), val: render_tpl(it.val, match.env))
+          )
+          for fact in asserted:
+            if fact.key notin live_facts:
+              live_facts[fact.key] = fact.val
+              index_live(fact.key, fact.val)
+              added_any = true
+          if ground_id notin new_active:
+            new_active[ground_id] = GroundAct(
+              ground_id: ground_id, rule_id: rule.id, rule_idx: meta.rule_idx, salience: rule.salience,
+              asserted: asserted, alerts: rule.alerts.mapIt(render_tpl(it, match.env)),
+              citation: if rule.citation.len > 0: render_tpl(rule.citation, match.env) else: match.citation,
+              quote: if rule.quote.len > 0: render_tpl(rule.quote, match.env) else: match.quote,
+            )
+      if not added_any:
+        break
+    start_idx = end_idx
+
+  # cycle-safe tms diff & salience reconciliation
+  let added_ids = toSeq(new_active.keys).filterIt(it notin sess.ground_active).sorted()
+  let retracted_ids = toSeq(sess.ground_active.keys).filterIt(it notin new_active).sorted()
+  var affected = initHashSet[string]()
+  for gid in added_ids:
+    for fact in new_active[gid].asserted:
+      affected.incl(fact.key)
+  for gid in retracted_ids:
+    for fact in sess.ground_active[gid].asserted:
+      affected.incl(fact.key)
+
+  sess.ground_just.clear()
+  for gid, act in new_active.pairs:
+    for fact in act.asserted:
+      sess.ground_just.mgetOrPut(fact.key, @[]).add((gid, act.salience, fact.val))
+
+  var newly_added, newly_retracted = initHashSet[string]()
+  for fact_key in toSeq(affected).sorted():
+    let had = fact_key in sess.derived_facts
+    if sess.reconcile_derived_fact(fact_key):
+      result.incl(fact_key)
+      if not had and fact_key in sess.derived_facts:
+        newly_added.incl(fact_key)
+      elif had and fact_key notin sess.derived_facts:
+        newly_retracted.incl(fact_key)
+
+  template emit_events(ids: seq[string], source: Table[string, GroundAct], kind: string, filter_keys: HashSet[string]) =
+    for gid in ids:
+      var facts: seq[string] = @[]
+      for fact in source[gid].asserted:
+        if fact.key in filter_keys:
+          facts.append_unique(fact.key)
+      sess.events.add(TmsEvent(rule_id: gid, event: kind, facts: facts))
+
+  emit_events(added_ids, new_active, "activated", newly_added)
+  emit_events(retracted_ids, sess.ground_active, "retracted", newly_retracted)
+  sess.ground_active = new_active
 
 func has_all_positive_facts(sess: ReactiveSession, r: ReactiveRule): bool {.inline.} =
   for c in r.conditions:
@@ -3205,6 +3683,8 @@ proc reset_reactive_session*(sess: ReactiveSession) =
   sess.measurements.clear()
   sess.derived_meas.clear()
   sess.justifications.clear()
+  sess.ground_active.clear()
+  sess.ground_just.clear()
   sess.active_rules.clear()
   sess.events.setLen(0)
   sess.initialized = false
@@ -3236,18 +3716,21 @@ proc reactive_state_json_impl*(sess: ReactiveSession): JsonNode =
   var output_conflicts = newJArray()
   var active_prov = newJObject()
 
+  template record_prov(key, cite, quote: string) =
+    if cite.len > 0 or quote.len > 0:
+      var node = newJObject()
+      if cite.len > 0:
+        node["citation"] = %cite
+      if quote.len > 0:
+        node["quote"] = %quote
+      active_prov[key] = node
+
   for ri in ordered:
     template r: untyped = sess.rules[ri]
     active_ids.add(r.id)
     for al in r.alerts:
       alert_set.incl(al)
-    if r.citation.len > 0 or r.quote.len > 0:
-      var prov_node = newJObject()
-      if r.citation.len > 0:
-        prov_node["citation"] = %r.citation
-      if r.quote.len > 0:
-        prov_node["quote"] = %r.quote
-      active_prov[r.id] = prov_node
+    record_prov(r.id, r.citation, r.quote)
 
     for oi in r.outputs:
       var cand_node: JsonNode = nil
@@ -3274,21 +3757,35 @@ proc reactive_state_json_impl*(sess: ReactiveSession): JsonNode =
             "overridden_value": cand_node["value"],
             "same_salience": winner["salience"].getInt() == r.salience,
           })
+  for gid in sorted_keys(sess.ground_active):
+    let ga = sess.ground_active[gid]
+    active_ids.add(gid)
+    for al in ga.alerts:
+      alert_set.incl(al)
+    record_prov(gid, ga.citation, ga.quote)
   active_ids.sort()
 
   var fact_conflicts = newJArray()
-  for k in sorted_keys(sess.justifications):
-    let supports = sess.justifications[k]
-    if supports.len > 1:
-      let winner = pick_winning_support(supports)
-      for s in supports:
-        if s.rule_idx != winner.rule_idx and s.val != winner.val:
+  var all_jkeys = initHashSet[string]()
+  for k in sess.justifications.keys:
+    all_jkeys.incl(k)
+  for k in sess.ground_just.keys:
+    all_jkeys.incl(k)
+  for k in toSeq(all_jkeys).sorted():
+    var entries: seq[tuple[neg_sal, kind, ridx: int, rid, val: string, sal: int]] = @[]
+    for s in sess.justifications.getOrDefault(k, @[]):
+      entries.add((-s.salience, 0, s.rule_idx, sess.rules[s.rule_idx].id, s.val, s.salience))
+    for gs in sess.ground_just.getOrDefault(k, @[]):
+      entries.add((-gs.salience, 1, 0, gs.ground_id, gs.val, gs.salience))
+    if entries.len > 1:
+      entries.sort()
+      let w = entries[0]
+      for s in entries[1 .. ^1]:
+        if s.val != w.val:
           fact_conflicts.add(%*{
-            "fact": k, "winner_rule_id": sess.rules[winner.rule_idx].id,
-            "winner_salience": winner.salience, "winner_value": winner.val,
-            "overridden_rule_id": sess.rules[s.rule_idx].id,
-            "overridden_salience": s.salience, "overridden_value": s.val,
-            "same_salience": winner.salience == s.salience,
+            "fact": k, "winner_rule_id": w.rid, "winner_salience": w.sal, "winner_value": w.val,
+            "overridden_rule_id": s.rid, "overridden_salience": s.sal, "overridden_value": s.val,
+            "same_salience": w.sal == s.sal,
           })
 
   var out_obj = newJObject()
@@ -3379,7 +3876,20 @@ proc reactive_update_impl*(
 
   if dirty_meas.len > 0:
     sess.recompute_binds(dirty_meas, dirty_rules)
-  sess.propagate_reactive(dirty_rules)
+  if sess.pattern_rules.len == 0:
+    sess.propagate_reactive(dirty_rules)
+  else:
+    for _ in 0 ..< max_tms_steps:
+      if dirty_rules.len > 0:
+        sess.propagate_reactive(dirty_rules)
+        dirty_rules.clear()
+      let pat_changed = sess.eval_pattern_fixpoint()
+      for fk in pat_changed:
+        for ri in sess.fact_alpha.getOrDefault(fk, @[]):
+          if ri in sess.active_rules or sess.has_all_positive_facts(sess.rules[ri]):
+            dirty_rules.incl(ri)
+      if dirty_rules.len == 0:
+        break
   reactive_state_json_impl(sess)
 
 proc reactive_snapshot_impl*(sess: ReactiveSession): JsonNode =
@@ -3390,7 +3900,7 @@ proc reactive_snapshot_impl*(sess: ReactiveSession): JsonNode =
       sup_arr.add(%*{"rule_id": sess.rules[s.rule_idx].id, "salience": s.salience, "value": s.val})
     just_obj[k] = sup_arr
 
-  %*{
+  result = %*{
     "schema_version": 1, "initialized": sess.initialized,
     "last_evaluated_rules": sess.last_evaluated_rules,
     "last_propagation_steps": sess.last_propagation_steps,
@@ -3400,6 +3910,18 @@ proc reactive_snapshot_impl*(sess: ReactiveSession): JsonNode =
     "active_rules": toSeq(sess.active_rules).mapIt(sess.rules[it].id).sorted(),
     "justifications": just_obj, "tms_events": tms_events_json(sess.events),
   }
+  if sess.ground_active.len > 0:
+    var ga_arr = newJArray()
+    for gid in sorted_keys(sess.ground_active):
+      let ga = sess.ground_active[gid]
+      var a_obj = newJObject()
+      for af in ga.asserted:
+        a_obj[af.key] = %af.val
+      ga_arr.add(%*{
+        "ground_id": ga.ground_id, "rule_id": ga.rule_id, "salience": ga.salience,
+        "asserted": a_obj, "alerts": ga.alerts, "citation": ga.citation, "quote": ga.quote,
+      })
+    result["ground_active"] = ga_arr
 
 proc reactive_restore_impl*(sess: ReactiveSession, snap_json: string, recompute: bool = false): JsonNode =
   let snap = parseJson(snap_json)
@@ -3469,6 +3991,22 @@ proc reactive_restore_impl*(sess: ReactiveSession, snap_json: string, recompute:
 
   sess.active_rules = restored_active
   sess.justifications = restored_just
+  if snap.hasKey("ground_active") and snap["ground_active"].kind == JArray:
+    for item in snap["ground_active"].items:
+      let gid = item["ground_id"].getStr()
+      let rid = item.getOrDefault("rule_id").getStr("")
+      let sal = item.getOrDefault("salience").getInt(0)
+      var ga_asserted: seq[tuple[key, val: string]] = @[]
+      if item.hasKey("asserted") and item["asserted"].kind == JObject:
+        for fk, fv in item["asserted"].pairs:
+          let vs = json_as_str(fv)
+          ga_asserted.add((fk, vs))
+          sess.ground_just.mgetOrPut(fk, @[]).add((gid, sal, vs))
+      sess.ground_active[gid] = GroundAct(
+        ground_id: gid, rule_id: rid, rule_idx: id_to_idx.getOrDefault(rid, -1), salience: sal,
+        asserted: ga_asserted, alerts: opt_str_seq(item, "alerts"),
+        citation: item.getOrDefault("citation").getStr(""), quote: item.getOrDefault("quote").getStr(""),
+      )
   if snap.hasKey("tms_events") and snap["tms_events"].kind == JArray:
     for item in snap["tms_events"].items:
       sess.events.add(TmsEvent(
