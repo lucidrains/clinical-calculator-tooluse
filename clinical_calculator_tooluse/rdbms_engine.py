@@ -1168,7 +1168,7 @@ def _schema_ddl(dialect: SQLDialect = POSTGRES_DIALECT) -> list[str]:
             "JOIN r_conditions c ON c.kb_id = am.kb_id AND c.rule_idx = am.rule_idx "
             "  AND c.cond_group IN ('all', 'any') AND c.fact_key = am.meas_key AND c.op IN ('lt', 'lte', 'gt', 'gte') "
             "JOIN r_rules r ON r.kb_id = c.kb_id AND r.rule_idx = c.rule_idx "
-            "WHERE am.meas_key NOT IN ('age_years', 'age_days', 'age_months', 'sex_female', 'height_cm', 'ibw_kg', 'age_adjusted_ddimer_uln') "
+            "WHERE am.meas_key NOT IN ('age_years', 'age_days', 'age_months', 'birth_gestational_age_weeks', 'postmenstrual_age_weeks', 'sex_female', 'height_cm', 'ibw_kg', 'age_adjusted_ddimer_uln') "
             "  AND NOT EXISTS (SELECT 1 FROM r_active_rules ar WHERE ar.handle_id = s.handle_id AND ar.rule_idx = c.rule_idx) "
             "  AND ((c.op = 'lt' AND m.val >= c.num_val) OR (c.op = 'lte' AND m.val > c.num_val) "
             "    OR (c.op = 'gt' AND m.val <= c.num_val) OR (c.op = 'gte' AND m.val < c.num_val)) "

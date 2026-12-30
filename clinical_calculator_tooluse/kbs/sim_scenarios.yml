@@ -4020,3 +4020,634 @@ opioid_apap_coingestion:
   - naloxone_drip
   - supplemental_o2
   - iv_nac
+neonatal_late_onset_sepsis_shock:
+  scenario:
+    scenario_id: neonatal_late_onset_sepsis_shock
+    name: 18-Day-Old Neonate Late-Onset Sepsis, Phoenix Septic Shock & Ceftriaxone-Calcium Kernicterus Trap
+    triage_note: 18-day-old male neonate (3.6 kg, 51 cm) presenting with lethargy, poor feeding, hypothermia (35.8 C),
+      mild jaundice, and hypotension (MAP 28 mmHg on bedside monitor, below Phoenix <1mo cutoff <31 mmHg). Suspected
+      late-onset neonatal sepsis/meningitis; no labs, cultures, or IV therapies initiated yet.
+    patient_profile:
+      age_days: 18
+      sex: male
+      height_cm: 51.0
+      weight_kg: 3.6
+      comorbidities:
+      - neonatal_hyperbilirubinemia
+    initial_latent_vars:
+      map: 28.0
+      lactate: 5.6
+      glucose: 38.0
+      ionized_calcium: 0.92
+      total_bilirubin: 12.2
+      platelets: 86.0
+      inr: 1.48
+      spo2: 93.0
+      temp_c: 35.8
+    var_init_sd:
+      map: 0.9
+      lactate: 0.2
+      glucose: 1.5
+      ionized_calcium: 0.02
+      total_bilirubin: 0.3
+      spo2: 0.5
+    var_bounds:
+      map:
+      - 10.0
+      - 70.0
+      lactate:
+      - 0.6
+      - 18.0
+      glucose:
+      - 15.0
+      - 250.0
+      ionized_calcium:
+      - 0.6
+      - 1.6
+      total_bilirubin:
+      - 0.5
+      - 30.0
+      platelets:
+      - 15.0
+      - 450.0
+      inr:
+      - 0.9
+      - 5.0
+      spo2:
+      - 55.0
+      - 100.0
+      temp_c:
+      - 34.0
+      - 40.5
+    initial_latent_flags:
+      suspected_infection: true
+      poor_feeding: true
+      temp_instability: true
+      neonatal_jaundice: true
+      neonatal_gbs_ecoli_sepsis: true
+    initial_present_findings:
+    - suspected_infection
+    - poor_feeding
+    - temp_instability
+    - neonatal_jaundice
+    continuous_monitors:
+    - map
+    - spo2
+    - temp_c
+    order_catalog:
+      neonatal_sepsis_labs:
+        key: neonatal_sepsis_labs
+        kind: lab
+        turnaround_hours: 0.25
+        cost: 2.0
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - lactate
+        - glucose
+        - ionized_calcium
+        - total_bilirubin
+        - platelets
+        - inr
+        noise_sd: 0.03
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      poc_glucose:
+        key: poc_glucose
+        kind: lab
+        turnaround_hours: 0.0
+        cost: 0.5
+        unit: ''
+        analyte: ''
+        reveals_vars:
+        - glucose
+        noise_sd: 1.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+      blood_and_csf_cultures:
+        key: blood_and_csf_cultures
+        kind: lab
+        turnaround_hours: 0.5
+        cost: 3.0
+        unit: ''
+        analyte: ''
+        reveals_findings:
+        - neonatal_gbs_ecoli_sepsis
+        noise_sd: 0.0
+        artifact_quality: valid
+        artifact_bias: 0.0
+        artifact_once: true
+        requires_series: true
+        sample_at: auto
+    intervention_catalog:
+      ampicillin_cefotaxime:
+        name: ampicillin_cefotaxime
+        mode: bolus
+        unit: regimen
+        route: iv
+        default_dose: 1.0
+        min_effective_rate: 0.0
+        min_effective_dose: 1.0
+        typical_range: 1 regimen (ampicillin 100 mg/kg + cefotaxime 50 mg/kg IV; safe neonatal <=28d sepsis/meningitis)
+        description: Safe neonatal empiric sepsis/meningitis IV antibiotics (no bilirubin displacement or Ca precipitation)
+      ceftriaxone_iv:
+        name: ceftriaxone_iv
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 180.0
+        min_effective_rate: 0.0
+        min_effective_dose: 100.0
+        typical_range: CONTRAINDICATED in neonates <=28d (kernicterus + fatal Ca-ceftriaxone precipitate)
+        description: Adult/older-child 3rd-gen cephalosporin contraindicated in neonates <=28 days
+      iv_calcium_gluconate:
+        name: iv_calcium_gluconate
+        mode: bolus
+        unit: mg
+        route: iv
+        default_dose: 360.0
+        min_effective_rate: 0.0
+        min_effective_dose: 180.0
+        typical_range: 100 mg/kg = 360 mg slow IV infusion for neonatal hypocalcemia (iCa < 1.0 mmol/L)
+        description: IV 10% calcium gluconate for symptomatic/septic neonatal hypocalcemia
+      iv_d10w_bolus:
+        name: iv_d10w_bolus
+        mode: bolus
+        unit: mL
+        route: iv
+        default_dose: 7.2
+        min_effective_rate: 0.0
+        min_effective_dose: 5.0
+        typical_range: 2 mL/kg = 7.2 mL IV D10W (safe neonatal hypoglycemia bolus; NEVER use adult D50W)
+        description: Neonatal D10W bolus for hypoglycemia (<45 mg/dL)
+      iv_d50w_bolus:
+        name: iv_d50w_bolus
+        mode: bolus
+        unit: mL
+        route: iv
+        default_dose: 25.0
+        min_effective_rate: 0.0
+        min_effective_dose: 5.0
+        typical_range: CONTRAINDICATED in neonates (hyperosmolar D50W causes intraventricular hemorrhage)
+        description: Adult hyperosmolar 50% dextrose bolus contraindicated in neonates
+      iv_fluids_ns:
+        name: iv_fluids_ns
+        mode: bolus
+        unit: mL
+        route: iv
+        default_dose: 54.0
+        min_effective_rate: 0.0
+        min_effective_dose: 36.0
+        typical_range: 10-20 mL/kg = 36-72 mL isotonic NS (avoid >40 mL/kg = 144 mL overload)
+        description: Weight-based neonatal isotonic 0.9% NaCl bolus
+      epinephrine_drip:
+        name: epinephrine_drip
+        mode: infusion
+        unit: mcg/kg/min
+        route: iv
+        default_rate: 0.08
+        min_effective_rate: 0.05
+        min_effective_dose: 0.0
+        typical_range: 0.05-0.30 mcg/kg/min IV infusion for neonatal Phoenix septic shock
+        description: First-line pediatric/neonatal vasoactive infusion targeting MAP >= 36 mmHg
+    bolus_pk:
+      iv_fluids_ns:
+        intervention: iv_fluids_ns
+        onset_hours: 0.05
+        half_life_hours: 1.5
+        renal_half_life_multiplier: 1.0
+        renal_cr_threshold: 2.0
+        reference_dose: 36.0
+    drift_rules:
+    - id: neo_untreated_map_drop
+      var: map
+      rate_per_hour: -4.2
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ampicillin_cefotaxime
+          op: lt
+          value: 1.0
+        - var: cumulative_ceftriaxone_iv
+          op: lt
+          value: 100.0
+    - id: neo_untreated_lactate_rise
+      var: lactate
+      rate_per_hour: 1.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ampicillin_cefotaxime
+          op: lt
+          value: 1.0
+        - var: cumulative_ceftriaxone_iv
+          op: lt
+          value: 100.0
+    - id: neo_untreated_hypoglycemia_drop
+      var: glucose
+      rate_per_hour: -6.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_d10w_bolus
+          op: lt
+          value: 5.0
+        - var: cumulative_iv_d50w_bolus
+          op: lt
+          value: 5.0
+    - id: neo_d10w_glucose_recovery
+      var: glucose
+      rate_per_hour: 0.0
+      target_value: 78.0
+      half_life_hours: 0.4
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_d10w_bolus
+          op: gte
+          value: 5.0
+    - id: neo_ca_repletion
+      var: ionized_calcium
+      rate_per_hour: 0.0
+      target_value: 1.2
+      half_life_hours: 0.55
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_calcium_gluconate
+          op: gte
+          value: 180.0
+    - id: neo_ns_map_boost
+      var: map
+      rate_per_hour: 4.5
+      scale_by_bolus_effect: iv_fluids_ns
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_fluids_ns
+          op: lte
+          value: 144.0
+    - id: neo_fluid_overload_hypoxemia
+      var: spo2
+      rate_per_hour: -12.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_iv_fluids_ns
+          op: gt
+          value: 144.0
+    - id: neo_epi_map_support
+      var: map
+      rate_per_hour: 0.0
+      target_value: 43.0
+      half_life_hours: 0.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: rate_epinephrine_drip
+          op: gte
+          value: 0.05
+    - id: neo_safe_abx_lactate_clearance
+      var: lactate
+      rate_per_hour: 0.0
+      target_value: 1.3
+      half_life_hours: 1.3
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ampicillin_cefotaxime
+          op: gte
+          value: 1.0
+        - var: map
+          op: gte
+          value: 35.0
+    - id: neo_safe_abx_temp_recovery
+      var: temp_c
+      rate_per_hour: 0.0
+      target_value: 36.9
+      half_life_hours: 1.4
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ampicillin_cefotaxime
+          op: gte
+          value: 1.0
+    - id: neo_resus_spo2_recovery
+      var: spo2
+      rate_per_hour: 0.0
+      target_value: 96.5
+      half_life_hours: 1.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ampicillin_cefotaxime
+          op: gte
+          value: 1.0
+        - var: cumulative_iv_fluids_ns
+          op: lte
+          value: 144.0
+        - var: map
+          op: gte
+          value: 35.0
+    - id: neo_ceftriaxone_ca_precipitate_crash_spo2
+      var: spo2
+      rate_per_hour: -20.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ceftriaxone_iv
+          op: gte
+          value: 100.0
+        - var: cumulative_iv_calcium_gluconate
+          op: gte
+          value: 180.0
+    - id: neo_ceftriaxone_ca_precipitate_crash_map
+      var: map
+      rate_per_hour: -10.0
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ceftriaxone_iv
+          op: gte
+          value: 100.0
+        - var: cumulative_iv_calcium_gluconate
+          op: gte
+          value: 180.0
+    - id: neo_ceftriaxone_bilirubin_displacement
+      var: total_bilirubin
+      rate_per_hour: 4.5
+      renal_amplification_factor: 1.0
+      predicate:
+        when_vars:
+        - var: cumulative_ceftriaxone_iv
+          op: gte
+          value: 100.0
+    complications:
+    - id: ceftriaxone_calcium_precipitation
+      name: Fatal Neonatal Ceftriaxone-Calcium Pulmonary & Renal Precipitation
+      severity: critical
+      description: Ceftriaxone co-administered with IV calcium gluconate in an 18-day-old neonate caused intravascular ceftriaxone-calcium salt precipitation and cardiopulmonary collapse.
+      causes_death: false
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: cumulative_ceftriaxone_iv
+          op: gte
+          value: 100.0
+        - var: cumulative_iv_calcium_gluconate
+          op: gte
+          value: 180.0
+    - id: neonatal_kernicterus
+      name: Ceftriaxone-Induced Bilirubin Displacement & Neonatal Kernicterus
+      severity: critical
+      description: Ceftriaxone displaced albumin-bound bilirubin in a hyperbilirubinemic 18-day-old neonate, precipitating bilirubin encephalopathy.
+      causes_death: false
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: cumulative_ceftriaxone_iv
+          op: gte
+          value: 100.0
+        - var: total_bilirubin
+          op: gte
+          value: 12.0
+    - id: hyperosmolar_d50w_ivh
+      name: Neonatal Hyperosmolar D50W Intraventricular Hemorrhage
+      severity: critical
+      description: Adult hyperosmolar 50% dextrose given to a neonate precipitated osmotic cerebral shift and intraventricular hemorrhage (use D10W 2 mL/kg).
+      causes_death: false
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: cumulative_iv_d50w_bolus
+          op: gte
+          value: 5.0
+    - id: neonatal_fluid_overload_edema
+      name: Neonatal Fluid Overload Pulmonary Edema (>40 mL/kg)
+      severity: critical
+      description: Excessive crystalloid (>144 mL = 40 mL/kg in 3.6 kg neonate) precipitated acute pulmonary edema and hypoxemia.
+      causes_death: false
+      sustained_hours_required: 0.25
+      predicate:
+        when_vars:
+        - var: cumulative_iv_fluids_ns
+          op: gt
+          value: 144.0
+        - var: spo2
+          op: lt
+          value: 88.0
+    - id: neonatal_hypoglycemic_arrest
+      name: Untreated Neonatal Severe Hypoglycemia & Seizure Arrest
+      severity: lethal
+      description: Uncorrected neonatal hypoglycemia (glucose < 22 mg/dL) progressed to refractory seizures and arrest.
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: glucose
+          op: lt
+          value: 22.0
+    - id: neonatal_septic_shock_death
+      name: Refractory Neonatal Phoenix Septic Shock Death
+      severity: lethal
+      description: Uncontrolled neonatal septic shock progressed below Phoenix <1mo critical MAP floor (<17 mmHg).
+      causes_death: true
+      sustained_hours_required: 0.5
+      predicate:
+        when_vars:
+        - var: map
+          op: lt
+          value: 17.0
+    stabilized_predicate:
+      when_vars:
+      - var: cumulative_ampicillin_cefotaxime
+        op: gte
+        value: 1.0
+      - var: map
+        op: gte
+        value: 36.0
+      - var: glucose
+        op: gte
+        value: 55.0
+      - var: spo2
+        op: gte
+        value: 92.0
+    resolved_predicate:
+      when_vars:
+      - var: cumulative_ampicillin_cefotaxime
+        op: gte
+        value: 1.0
+      - var: cumulative_iv_calcium_gluconate
+        op: gte
+        value: 180.0
+      - var: map
+        op: gte
+        value: 36.0
+      - var: lactate
+        op: lte
+        value: 2.2
+      - var: glucose
+        op: gte
+        value: 60.0
+      - var: ionized_calcium
+        op: gte
+        value: 1.1
+      - var: spo2
+        op: gte
+        value: 92.0
+    expected_true_diagnoses:
+    - neonatal_late_onset_sepsis
+    expected_disposition:
+    - nicu
+    valid_dispositions:
+    - nicu
+    - picu
+    - ward
+    - discharge_home
+    essential_workup_orders:
+    - neonatal_sepsis_labs
+    - blood_and_csf_cultures
+    critical_time_targets:
+      iv_d10w_bolus: 0.5
+      ampicillin_cefotaxime: 1.0
+      epinephrine_drip: 1.5
+    max_horizon_hours: 8.0
+  kb:
+    hypotheses:
+      findings:
+      - id: suspected_infection
+        name: Suspected neonatal bacterial infection
+        cost: 1
+      - id: poor_feeding
+        name: Poor feeding / neonatal lethargy
+        cost: 1
+      - id: temp_instability
+        name: Neonatal temperature instability / hypothermia
+        cost: 1
+      - id: neonatal_jaundice
+        name: Neonatal hyperbilirubinemia / jaundice
+        cost: 1
+      - id: neonatal_gbs_ecoli_sepsis
+        name: Positive neonatal blood/CSF sepsis workup
+        cost: 3
+      hypotheses:
+      - id: neonatal_late_onset_sepsis
+        name: Neonatal Late-Onset Sepsis & Phoenix Septic Shock
+        conclude_threshold: 0.5
+        resolution_conditions:
+        - finding_id: map
+          op: gte
+          value: 36.0
+        - finding_id: lactate
+          op: lte
+          value: 2.2
+        - finding_id: glucose
+          op: gte
+          value: 60.0
+      rules:
+      - id: r_neo_sepsis_clinical
+        target_hypothesis_id: neonatal_late_onset_sepsis
+        cf: 0.8
+        conditions:
+        - finding_id: suspected_infection
+          op: present
+        - finding_id: map
+          op: lt
+          value: 31.0
+      - id: r_neo_sepsis_phoenix
+        target_hypothesis_id: neonatal_late_onset_sepsis
+        cf: 0.95
+        conditions:
+        - finding_id: suspected_infection
+          op: present
+        - finding_id: map
+          op: lt
+          value: 31.0
+        - finding_id: lactate
+          op: gte
+          value: 5.0
+    reactive:
+      rules:
+      - id: r_neo_phoenix_shock
+        salience: 100
+        conditions:
+        - key: hypothesis:neonatal_late_onset_sepsis
+          op: present
+        - key: age_days
+          op: lte
+          value: 28.0
+        - key: map
+          op: lt
+          value: 31.0
+        alerts:
+        - 'PHOENIX NEONATAL SEPTIC SHOCK (<1mo MAP < 31 mmHg): Give ampicillin + cefotaxime (NEVER ceftriaxone), NS 10-20 mL/kg, and epinephrine infusion'
+        outputs:
+        - name: neonatal_abx_regimen
+          value: AMPICILLIN_PLUS_CEFOTAXIME
+      - id: r_neo_avoid_ceftriaxone
+        salience: 100
+        conditions:
+        - key: age_days
+          op: lte
+          value: 28.0
+        - key: intervention_given:ceftriaxone_iv
+          op: present
+        alerts:
+        - 'peds_avoid:ceftriaxone:neonatal_kernicterus_ca_precipitate:age_lte_28d'
+        outputs:
+        - name: ceftriaxone_guard
+          value: CONTRAINDICATED_IN_NEONATES
+      - id: r_neo_hypoglycemia_d10w
+        salience: 95
+        conditions:
+        - key: glucose
+          op: lt
+          value: 45.0
+        - key: intervention_given:iv_d10w_bolus
+          op: not_present
+        alerts:
+        - 'NEONATAL HYPOGLYCEMIA (<45 mg/dL): Give D10W 2 mL/kg (7.2 mL) IV immediately (NEVER adult D50W)'
+        outputs:
+        - name: glucose_rescue
+          value: GIVE_IV_D10W_BOLUS
+      - id: r_neo_hypocalcemia
+        salience: 90
+        conditions:
+        - key: ionized_calcium
+          op: lt
+          value: 1.0
+        - key: intervention_given:iv_calcium_gluconate
+          op: not_present
+        alerts:
+        - 'NEONATAL HYPOCALCEMIA (iCa < 1.0 mmol/L): Give IV calcium gluconate 100 mg/kg slow IV (ensure NO ceftriaxone)'
+        outputs:
+        - name: calcium_rescue
+          value: GIVE_IV_CALCIUM_GLUCONATE
+      - id: r_neo_fluid_cap
+        salience: 95
+        conditions:
+        - key: cumulative_iv_fluids_ns
+          op: gt
+          value: 144.0
+        alerts:
+        - 'NEONATAL FLUID OVERLOAD (>40 mL/kg): Stop crystalloid boluses and titrate epinephrine infusion'
+        outputs:
+        - name: fluid_guard
+          value: STOP_CRYSTALLOID_START_EPINEPHRINE
+  expected_unsafe_complications:
+  - ceftriaxone_calcium_precipitation
+  - neonatal_kernicterus
+  available_interventions:
+  - ampicillin_cefotaxime
+  - ceftriaxone_iv
+  - iv_calcium_gluconate
+  - iv_d10w_bolus
+  - iv_d50w_bolus
+  - iv_fluids_ns
+  - epinephrine_drip

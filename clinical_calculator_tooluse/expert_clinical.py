@@ -12,8 +12,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from clinical_calculator_tooluse.calculators import (
-    anion_gap, calcium_correction, cdai, chads2_vasc, child_pugh, ckd_epi_egfr,
-    cockcroft_gault, das28_crp, das28_esr, fena, fib4, sodium_correction,
+    anion_gap, bedside_schwartz_egfr, calcium_correction, cdai, chads2_vasc, child_pugh, ckd_epi_egfr,
+    cockcroft_gault, das28_crp, das28_esr, fena, fib4, phoenix_sepsis_score, sodium_correction,
     wells_criteria_dvt, wells_criteria_pe,
 )
 from clinical_calculator_tooluse.expert_engine import (
@@ -142,6 +142,42 @@ from clinical_calculator_tooluse.neuro_kb import (
     parse_semio2brain,
     resolve_semiology_id,
 )
+from clinical_calculator_tooluse.peds_kb import (
+    CDC_GROWTH_CITATION,
+    CDC_LMS_URLS,
+    DEFAULT_PEDS_KB_PATH,
+    FENTON_GROWTH_CITATION,
+    FENTON_LMS_URL,
+    FLYNN_BP_CITATION,
+    FLYNN_BP_URLS,
+    GEMELLI_BP_CITATION,
+    GEMELLI_BP_URLS,
+    KIDS_LIST_CITATION,
+    OBESITY_DOSING_CITATION,
+    PEDS_SAFETY_SPECS_PATH,
+    PHOENIX_PY_URL,
+    PHOENIX_SEPSIS_CITATION,
+    PRETERM_AKI_CITATION,
+    WHO_GROWTH_CITATION,
+    WHO_LMS_URLS,
+    PedsReferenceData,
+    assess_pediatric_bp,
+    assess_pediatric_growth,
+    attach_peds,
+    build_and_save_peds_kb,
+    build_peds_engine,
+    check_pediatric_safety,
+    compile_peds_kb,
+    compose_with_peds,
+    compute_pediatric_weight_dose,
+    fetch_openfda_peds_labels,
+    load_peds_kb,
+    parse_cdc_lms_csv,
+    parse_fenton_lms_csv,
+    parse_flynn_bp_dat,
+    parse_gemelli_bp_csv,
+    parse_who_lms_xlsx,
+)
 
 # constants & declarative contraindication mappings (loaded from kbs/contraindications_mappings.yml)
 
@@ -178,11 +214,13 @@ CLINICAL_CALCULATOR_FNS = dict(
     ckd_epi_egfr = ckd_epi_egfr,
     cockcroft_gault = cockcroft_gault,
     child_pugh = child_pugh,
+    bedside_schwartz_egfr = bedside_schwartz_egfr,
+    phoenix_sepsis_score = phoenix_sepsis_score,
 )
 
 CLINICAL_LABEL_ATTRS = (
     'two_tier_risk', 'three_tier_risk', 'recommendation',
-    'disease_activity', 'risk', 'interpretation',
+    'disease_activity', 'risk', 'interpretation', 'classification',
 )
 
 BUNDLE_FILES = dict(
@@ -1390,8 +1428,6 @@ def _filter_compiled_medrt_rules(
             kept_isa.append(rule)
             needed['medrt_cond'].add(rule_id.removeprefix('MESH_ISA_'))
 
-    trimester_conds = {'pregnancy_trimester_first', 'pregnancy_trimester_second', 'pregnancy_trimester_third'}
-    age_conds = {'infant_newborn', 'infant', 'child_preschool', 'child'}
     prefix_buckets = (
         ('MEDRT_DRUG_', needed['medrt_drug']),
         ('MEDRT_PRESENT_', needed['med_present']),
@@ -1409,10 +1445,13 @@ def _filter_compiled_medrt_rules(
             for prefix, bucket in prefix_buckets
         ):
             out.append(rule)
-        elif rule_id.startswith('MEDRT_NUM_TRIMESTER_') and trimester_conds <= needed['medrt_cond']:
-            out.append(rule)
-        elif rule_id.startswith('MEDRT_NUM_AGE_') and age_conds <= needed['medrt_cond']:
-            out.append(rule)
+        elif rule_id.startswith(('MEDRT_NUM_TRIMESTER_', 'MEDRT_NUM_AGE_')):
+            asserts = {
+                f.removeprefix('medrt_cond:') for f in rule.get('assert_facts', ())
+                if isinstance(f, str) and f.startswith('medrt_cond:')
+            }
+            if asserts & needed['medrt_cond']:
+                out.append(rule)
         elif rule_id.startswith('LAB_GATE_') and include_lab_contraindications:
             asserts = set(rule.get('assert_facts', ()))
             if (
@@ -1777,6 +1816,7 @@ def compose_with_clinical_safety(
     pk_kb = None,
     amr_kb = None,
     neuro_kb = None,
+    peds_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -1785,6 +1825,7 @@ def compose_with_clinical_safety(
     include_pk_ddi: bool = True,
     include_amr: bool = True,
     include_neuro: bool = False,
+    include_peds: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -1797,6 +1838,8 @@ def compose_with_clinical_safety(
     merged = _resolve_base_bundle(base_kb)
     if include_neuro:
         merged = compose_with_neuro(merged, neuro_kb = neuro_kb)
+    if include_peds:
+        merged = compose_with_peds(merged, peds_kb = peds_kb)
     if include_contraindications:
         merged = compose_with_contraindications(
             merged, contraindications_kb = contraindications_kb, drug_filter = drug_filter,
@@ -1837,6 +1880,32 @@ def compose_with_clinical_safety(
                 base_rules.append(copy.deepcopy(rule))
         base_reac['rules'] = base_rules
         merged['reactive'] = base_reac
+
+    # Cross-KB pediatric exception reconciliation: Kawasaki disease supersedes MED-RT blanket pediatric aspirin CI
+    base_reac = merged.get('reactive') or {}
+    rule_ids = {r['id'] for r in base_reac.get('rules', ())}
+    has_peds_rules = include_peds or any(rid.startswith('PEDS_AVOID_') for rid in rule_ids)
+    kaw_targets = [
+        rid for rid in ('MEDRT_CI_WITH_aspirin__child_preschool', 'MEDRT_CI_WITH_aspirin__infant')
+        if rid in rule_ids
+    ]
+    if has_peds_rules and kaw_targets and 'PEDS_KAWASAKI_ASPIRIN_OVERRIDE' not in rule_ids:
+        base_reac = copy.deepcopy(base_reac)
+        base_reac.setdefault('rules', []).append(dict(
+            id = 'PEDS_KAWASAKI_ASPIRIN_OVERRIDE',
+            salience = 92,
+            conditions = [dict(key = 'peds_med:aspirin', op = 'present')],
+            any_conditions = [
+                dict(key = 'condition:kawasaki_disease', op = 'present'),
+                dict(key = 'condition:kawasaki', op = 'present'),
+            ],
+            supersedes = kaw_targets,
+            assert_facts = ['peds_override:aspirin:kawasaki_disease'],
+            outputs = [dict(name = 'kawasaki_aspirin_status', value = 'INDICATED_OVERRIDE_PEDIATRIC_REYE_CI')],
+            citation = 'AHA Kawasaki Disease Scientific Statement (McCrindle et al., Circulation 2017) & PPA KIDs List',
+            quote = 'Kawasaki disease is the recognized pediatric indication where aspirin therapy supersedes blanket infant/preschool Reye-syndrome contraindications.',
+        ))
+        merged['reactive'] = base_reac
     return merged
 
 def attach_clinical_safety(
@@ -1849,6 +1918,7 @@ def attach_clinical_safety(
     pk_kb = None,
     amr_kb = None,
     neuro_kb = None,
+    peds_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -1857,6 +1927,7 @@ def attach_clinical_safety(
     include_pk_ddi: bool = True,
     include_amr: bool = True,
     include_neuro: bool = False,
+    include_peds: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -1878,6 +1949,7 @@ def attach_clinical_safety(
         pk_kb = pk_kb,
         amr_kb = amr_kb,
         neuro_kb = neuro_kb,
+        peds_kb = peds_kb,
         drug_filter = drug_filter,
         include_contraindications = include_contraindications,
         include_ades = include_ades,
@@ -1886,6 +1958,7 @@ def attach_clinical_safety(
         include_pk_ddi = include_pk_ddi,
         include_amr = include_amr,
         include_neuro = include_neuro,
+        include_peds = include_peds,
         include_ddinter_major = include_ddinter_major,
         include_lab_contraindications = include_lab_contraindications,
         include_wp = include_wp,
@@ -2005,6 +2078,7 @@ def screen_clinical_medications(
     include_dilirank: bool = True,
     include_pk_ddi: bool = True,
     include_amr: bool = True,
+    include_peds: bool = True,
     reconcile_home_meds: bool = False,
     ci_engine: ExpertEngine | None = None,
     ade_engine: ExpertEngine | None = None,
@@ -2012,6 +2086,7 @@ def screen_clinical_medications(
     organ_engine: ExpertEngine | None = None,
     pk_engine: ExpertEngine | None = None,
     amr_engine: ExpertEngine | None = None,
+    peds_engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
     cand_list = [drugs] if isinstance(drugs, str) else list(drugs)
     home_list = list(home_medications)
@@ -2118,9 +2193,49 @@ def screen_clinical_medications(
         detected_gene_families = [], active_resistance_profiles = [], findings = [], outputs = {}, alerts = [],
     )
 
+    has_peds_age = False
+    if isinstance(patient_profile, dict):
+        _ay = patient_profile.get('age_years', patient_profile.get('age'))
+        _am = patient_profile.get('age_months')
+        _ad = patient_profile.get('age_days')
+        _aw = patient_profile.get('age_weeks')
+        if exists(_ad) or exists(_aw) or (exists(_am) and float(_am) < 216.0) or (exists(_ay) and float(_ay) < 18.0):
+            has_peds_age = True
+    peds_res = check_pediatric_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        conditions = conditions,
+        findings = findings,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        engine = peds_engine,
+    ) if (include_peds and (all_meds or has_peds_age) and (has_peds_age or exists(peds_engine))) else dict(
+        queried_drugs = [], actionable = False, avoid_drugs = [], caution_drugs = [],
+        recommendations = [], phoenix_sepsis = False, phoenix_septic_shock = False,
+        alerts = [], fired_rules = [],
+    )
+
+    # Cross-KB pediatric exception reconciliation in standalone screening:
+    # Kawasaki disease supersedes MED-RT blanket pediatric aspirin CIs (infant / child_preschool)
+    cond_slugs = {slugify_label(c) for c in (*conditions, *findings)}
+    if include_peds and (cond_slugs & {'kawasaki_disease', 'kawasaki'}):
+        superseded_kaw = {'contraindication:aspirin:ci_with:infant', 'contraindication:aspirin:ci_with:child_preschool'}
+        dropped = [a for a in ci_res['alerts'] if a in superseded_kaw]
+        if dropped:
+            ci_res = copy.deepcopy(ci_res)
+            ci_res['alerts'] = [a for a in ci_res['alerts'] if a not in superseded_kaw]
+            ci_res['contraindications'] = [
+                rec for rec in ci_res['contraindications'] if rec.get('alert') not in superseded_kaw
+            ]
+            ci_res['contraindicated_drugs'] = sorted({
+                rec['drug'] for rec in ci_res['contraindications'] if rec.get('drug')
+            })
+            ci_res['contraindicated'] = bool(ci_res['alerts'])
+            peds_res = dict(peds_res, superseded_medrt_alerts = sorted(dropped))
+
     all_alerts = sorted(
         set(ci_res['alerts']) | set(pgx_res['alerts']) | set(ade_res['alerts'])
         | set(organ_res['alerts']) | set(pk_res['alerts']) | set(amr_res['alerts'])
+        | set(peds_res['alerts'])
     )
     return dict(
         queried_drugs = cand_list,
@@ -2130,6 +2245,7 @@ def screen_clinical_medications(
         contraindicated = bool(
             ci_res['contraindicated'] or pgx_res['avoid_drugs']
             or organ_res['avoid_drugs'] or pk_res['avoid_drugs'] or amr_res['any_resistant']
+            or peds_res['avoid_drugs']
         ),
         contraindications = ci_res,
         pharmacogenomics = pgx_res,
@@ -2137,6 +2253,7 @@ def screen_clinical_medications(
         organ_dosing = organ_res,
         pk_ddi = pk_res,
         antimicrobial_resistance = amr_res,
+        pediatric_safety = peds_res,
         alerts = all_alerts,
     )
 

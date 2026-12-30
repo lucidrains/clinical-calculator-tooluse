@@ -13,6 +13,7 @@ from clinical_calculator_tooluse.calculators import (
     DVT_WEIGHTS,
     PE_WEIGHTS,
     anion_gap,
+    bedside_schwartz_egfr,
     calcium_correction,
     cdai,
     chads2_vasc,
@@ -23,6 +24,7 @@ from clinical_calculator_tooluse.calculators import (
     das28_esr,
     fena,
     fib4,
+    phoenix_sepsis_score,
     sodium_correction,
     to_10e9_platelets,
     to_g_dl_albumin,
@@ -65,7 +67,8 @@ RESULT_LABEL_KEYS = (
     'recommendation',
     'disease_activity',
     'risk',
-    'interpretation'
+    'interpretation',
+    'classification',
 )
 
 SYSTEM_PROMPT = (
@@ -335,6 +338,20 @@ TOOL_SPECS = (
             albumin_unit = ('g/dL', 'g/L'),
         ),
         hidden = ('bilirubin_unit', 'albumin_unit'),
+    ),
+    ToolSpec.from_fn(
+        bedside_schwartz_egfr,
+        'Pediatric Bedside Schwartz eGFR (ages 1-17y)',
+        unit = 'mL/min/1.73m^2',
+        enums = dict(
+            height_unit = ('cm', 'in', 'm'),
+            serum_creatinine_unit = ('mg/dL', 'umol/L'),
+        ),
+    ),
+    ToolSpec.from_fn(
+        phoenix_sepsis_score,
+        'Phoenix Pediatric Sepsis & Septic Shock Score (JAMA 2024)',
+        hidden = ('glucose', 'anc', 'alc', 'serum_creatinine', 'bilirubin', 'alt'),
     ),
 )
 

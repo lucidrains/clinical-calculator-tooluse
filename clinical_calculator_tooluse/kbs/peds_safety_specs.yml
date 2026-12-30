@@ -1,0 +1,779 @@
+source: PPA KIDs List (Meyers et al., JPPT 2020;25(3):175-191; McPherson et al., JPPT 2025;30(4):422-439) + FDA DailyMed SPL Pediatric Use / Boxed Warnings (openFDA) + AAP Red Book
+version: '2026.12'
+
+# Age-gated pediatric medication & excipient safety rules.
+# Each rule specifies exact continuous age bounds (age_days / age_months / age_years),
+# optional required clinical context (any_context / require_context) and clinical exceptions
+# (exclude_conditions) so rules never trigger false positives on valid pediatric exceptions
+# (e.g. aspirin in Kawasaki disease, azithromycin in neonatal pertussis, fluoroquinolones in CF).
+# Severity:
+#   avoid   -> emits `peds_avoid:{drug}:{hazard}:{gate}` (hard MYCIN safety-backtrack veto)
+#   caution -> emits `peds_caution:{drug}:{hazard}:{gate}` (advisory/monitoring alert)
+
+drugs:
+  ceftriaxone:
+    openfda_queries:
+      - ceftriaxone sodium
+      - ceftriaxone
+    brands: [rocephin]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: neonatal_ca_precipitate
+        hazard: neonatal_ca_precipitate
+        gate: iv_calcium
+        severity: avoid
+        max_age_days: 28.0
+        any_context:
+          - peds_med:iv_calcium
+          - peds_med:calcium_gluconate
+          - peds_med:calcium_chloride
+          - peds_med:iv_calcium_gluconate
+          - peds_med:lactated_ringers
+          - peds_med:tpn
+          - patient_state:iv_calcium_infusion
+          - condition:hypocalcemia_iv_calcium
+        citation: FDA Ceftriaxone SPL (Sec 4 Contraindications, 5.2, 8.4) & PPA KIDs List
+        quote: Contraindicated in neonates (<=28 days) requiring or expected to require IV calcium-containing solutions (including TPN/LR/calcium gluconate) due to fatal pulmonary and renal ceftriaxone-calcium precipitates.
+      - id_suffix: neonatal_kernicterus
+        hazard: neonatal_kernicterus
+        gate: age_lte_28d
+        severity: avoid
+        max_age_days: 28.0
+        citation: FDA Ceftriaxone SPL (Sec 4 Contraindications, 8.4) & PPA KIDs List (Meyers 2020 / McPherson 2025)
+        quote: Avoid ceftriaxone in neonates (<=28 days), especially hyperbilirubinemic or premature neonates; ceftriaxone displaces bilirubin from serum albumin risking bilirubin encephalopathy/kernicterus. Use cefotaxime, ceftazidime, or gentamicin instead.
+
+  codeine:
+    openfda_queries:
+      - codeine sulfate
+      - codeine phosphate
+      - codeine
+    brands: [tylenol_3, tylenol_with_codeine]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: age_lt_12y
+        hazard: resp_depression
+        gate: age_lt_12y
+        severity: avoid
+        max_age_years_lt: 12.0
+        citation: FDA Codeine SPL (Boxed Warning, Sec 4 Contraindications, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in all children <12 years of age due to risk of life-threatening or fatal respiratory depression from ultra-rapid CYP2D6 bioactivation to morphine.
+      - id_suffix: post_ta_or_osa_lt_18y
+        hazard: resp_depression
+        gate: post_tonsillectomy_lt_18y
+        severity: avoid
+        min_age_years_gte: 12.0
+        max_age_years_lt: 18.0
+        any_context:
+          - condition:post_tonsillectomy
+          - condition:post_adenoidectomy
+          - condition:obstructive_sleep_apnea
+          - condition:osa
+          - condition:pediatric_obesity
+          - patient_state:post_tonsillectomy
+          - patient_state:post_adenoidectomy
+          - chronic:obstructive_sleep_apnea
+          - chronic:osa
+          - chronic:obesity
+        citation: FDA Codeine SPL (Boxed Warning, Sec 4 Contraindications, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in adolescents <18 years after tonsillectomy/adenoidectomy and avoided in adolescents 12-17y with obesity or OSA due to fatal respiratory depression.
+      - id_suffix: adolescent_caution
+        hazard: resp_depression
+        gate: age_12_17y
+        severity: caution
+        min_age_years_gte: 12.0
+        max_age_years_lt: 18.0
+        citation: FDA Codeine SPL (Sec 8.4 Pediatric Use) & PPA KIDs List
+        quote: Avoid routine codeine use in adolescents 12-17 years because of unpredictable CYP2D6 metabolism and respiratory depression risk; prefer non-opioid analgesia.
+
+  tramadol:
+    openfda_queries:
+      - tramadol hydrochloride
+      - tramadol
+    brands: [ultram]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: age_lt_12y
+        hazard: resp_depression
+        gate: age_lt_12y
+        severity: avoid
+        max_age_years_lt: 12.0
+        citation: FDA Tramadol SPL (Boxed Warning, Sec 4 Contraindications, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in all children <12 years of age due to life-threatening or fatal respiratory depression from CYP2D6 bioactivation to O-desmethyltramadol.
+      - id_suffix: post_ta_or_osa_lt_18y
+        hazard: resp_depression
+        gate: post_tonsillectomy_lt_18y
+        severity: avoid
+        min_age_years_gte: 12.0
+        max_age_years_lt: 18.0
+        any_context:
+          - condition:post_tonsillectomy
+          - condition:post_adenoidectomy
+          - condition:obstructive_sleep_apnea
+          - condition:osa
+          - condition:pediatric_obesity
+          - patient_state:post_tonsillectomy
+          - patient_state:post_adenoidectomy
+          - chronic:obstructive_sleep_apnea
+          - chronic:osa
+          - chronic:obesity
+        citation: FDA Tramadol SPL (Boxed Warning, Sec 4 Contraindications, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in patients <18 years after tonsillectomy/adenoidectomy and avoided in adolescents 12-17y with obesity or OSA due to fatal respiratory depression.
+
+  promethazine:
+    openfda_queries:
+      - promethazine hydrochloride
+      - promethazine
+    brands: [phenergan]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: age_lt_2y
+        hazard: fatal_resp_depression
+        gate: age_lt_2y
+        severity: avoid
+        max_age_years_lt: 2.0
+        citation: FDA Promethazine SPL (Boxed Warning, Sec 4, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in pediatric patients <2 years of age because of potential for fatal respiratory depression.
+      - id_suffix: age_2_17y_caution
+        hazard: resp_depression_sedation
+        gate: age_2_17y
+        severity: caution
+        min_age_years_gte: 2.0
+        max_age_years_lt: 18.0
+        citation: FDA Promethazine SPL (Boxed Warning, Sec 8.4) & PPA KIDs List
+        quote: Use with extreme caution (lowest effective dose; avoid concomitant respiratory depressants) in children >=2 years due to respiratory depression and tissue injury; prefer ondansetron.
+
+  valproic_acid:
+    openfda_queries:
+      - valproic acid
+      - divalproex sodium
+    brands: [depakote, depakene, depacon]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: age_lt_2y_hepatotoxicity
+        hazard: fatal_hepatotoxicity
+        gate: age_lt_2y
+        severity: avoid
+        max_age_years_lt: 2.0
+        citation: FDA Valproic Acid SPL (Boxed Warning Hepatotoxicity, Sec 8.4) & PPA KIDs List
+        quote: Children <2 years of age are at considerably increased risk of developing fatal hepatotoxicity from valproic acid (especially with polytherapy, metabolic disorders, or suspected POLG mutation); avoid unless refractory with no alternative.
+      - id_suffix: polg_mitochondrial
+        hazard: polg_liver_failure
+        gate: mitochondrial_disorder
+        severity: avoid
+        max_age_years_lt: 18.0
+        any_context:
+          - condition:mitochondrial_disorder
+          - condition:polg_mutation
+          - chronic:mitochondrial_disorder
+          - chronic:polg_mutation
+          - pgx:polg:pathogenic
+        citation: FDA Valproic Acid SPL (Boxed Warning, Sec 4 Contraindications)
+        quote: CONTRAINDICATED in patients known to have mitochondrial disorders caused by POLG mutations and children <2 years clinically suspected of having a POLG-related disorder due to acute liver failure.
+
+  aspirin:
+    openfda_queries:
+      - aspirin
+    brands: [bayer, ecotrin, bufferin]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: reye_syndrome
+        hazard: reye_syndrome
+        gate: viral_lt_18y
+        severity: avoid
+        max_age_years_lt: 18.0
+        any_context:
+          - condition:viral_illness
+          - condition:influenza
+          - condition:varicella
+          - condition:febrile_illness
+          - condition:fever
+          - condition:upper_respiratory_infection
+          - condition:viral_prodrome
+          - patient_state:viral_illness
+          - patient_state:febrile_illness
+        exclude_conditions:
+          - kawasaki_disease
+          - kawasaki
+        citation: FDA Salicylate Reye Warning (21 CFR 201.314) & PPA KIDs List
+        quote: Avoid aspirin/salicylates in children and adolescents (<18 years) with viral or febrile illness (influenza, varicella) due to Reye syndrome (acute encephalopathy & hepatic steatosis); Kawasaki disease is the recognized pediatric exception.
+
+  sulfamethoxazole:
+    openfda_queries:
+      - sulfamethoxazole and trimethoprim
+      - sulfamethoxazole
+    brands: [bactrim, septra]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: kernicterus_lt_2mo
+        hazard: kernicterus
+        gate: age_lt_60d
+        severity: avoid
+        max_age_days_lt: 60.0
+        citation: FDA TMP-SMX SPL (Sec 4 Contraindications, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in pediatric patients <2 months (<60 days) of age because sulfonamides displace bilirubin from albumin and cause kernicterus.
+
+  trimethoprim_sulfamethoxazole:
+    openfda_queries:
+      - sulfamethoxazole and trimethoprim
+    brands: [bactrim, septra, tmp_smx]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: kernicterus_lt_2mo
+        hazard: kernicterus
+        gate: age_lt_60d
+        severity: avoid
+        max_age_days_lt: 60.0
+        citation: FDA TMP-SMX SPL (Sec 4 Contraindications, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in pediatric patients <2 months (<60 days) of age because sulfonamides displace bilirubin from albumin and cause kernicterus.
+
+  chloramphenicol:
+    openfda_queries:
+      - chloramphenicol sodium succinate
+      - chloramphenicol
+    brands: []
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: gray_baby_syndrome
+        hazard: gray_baby_syndrome
+        gate: age_lte_28d
+        severity: avoid
+        max_age_days: 28.0
+        citation: FDA Chloramphenicol SPL (Boxed Warning, Sec 8.4) & PPA KIDs List
+        quote: Avoid systemic chloramphenicol in neonates (<=28 days) due to immature UGT2B7 glucuronidation causing toxic accumulation and fatal Gray Baby Syndrome (cyanosis, hypotension, cardiovascular collapse).
+
+  tetracycline:
+    openfda_queries:
+      - tetracycline hydrochloride
+      - tetracycline
+    brands: []
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: tooth_staining_lt_8y
+        hazard: tooth_discoloration_enamel
+        gate: age_lt_8y
+        severity: avoid
+        max_age_years_lt: 8.0
+        citation: FDA Tetracycline SPL (Warnings, Pediatric Use) & PPA KIDs List
+        quote: Avoid tetracycline in children <8 years of age during tooth development due to permanent tooth discoloration (yellow-gray-brown) and enamel hypoplasia.
+
+  minocycline:
+    openfda_queries:
+      - minocycline hydrochloride
+      - minocycline
+    brands: [minocin, solodyn]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: tooth_staining_lt_8y
+        hazard: tooth_discoloration_enamel
+        gate: age_lt_8y
+        severity: avoid
+        max_age_years_lt: 8.0
+        citation: FDA Minocycline SPL (Sec 5.1 Tooth Development, 8.4) & PPA KIDs List
+        quote: Avoid minocycline in children <8 years of age during tooth development due to permanent tooth discoloration and enamel hypoplasia.
+
+  doxycycline:
+    openfda_queries:
+      - doxycycline hyclate
+      - doxycycline
+    brands: [vibramycin, doryx]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: short_course_caution_lt_8y
+        hazard: tooth_staining_prolonged
+        gate: age_lt_8y
+        severity: caution
+        max_age_years_lt: 8.0
+        citation: AAP Red Book (2018/2024) & FDA Doxycycline SPL (Sec 8.4)
+        quote: Short-course doxycycline (<=21 days) is acceptable in children <8 years for life-threatening rickettsial/tick-borne infections (RMSF) without appreciable tooth staining; avoid prolonged courses (>21 days).
+
+  ciprofloxacin:
+    openfda_queries:
+      - ciprofloxacin hydrochloride
+      - ciprofloxacin
+    brands: [cipro]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: arthropathy_lt_18y
+        hazard: pediatric_arthropathy
+        gate: age_lt_18y
+        severity: avoid
+        max_age_years_lt: 18.0
+        exclude_conditions:
+          - cystic_fibrosis
+          - complicated_uti
+          - pyelonephritis
+          - inhalational_anthrax
+          - plague
+        citation: FDA Ciprofloxacin SPL (Boxed Warning, Sec 8.4 Pediatric Use) & AAP Policy
+        quote: Avoid routine systemic ciprofloxacin in children <18 years due to increased incidence of musculoskeletal/joint arthropathy and tendinopathy; reserve for approved pediatric indications (complicated UTI/pyelonephritis, CF Pseudomonas, anthrax/plague) when safer alternatives are unavailable.
+
+  levofloxacin:
+    openfda_queries:
+      - levofloxacin
+    brands: [levaquin]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: arthropathy_lt_18y
+        hazard: pediatric_arthropathy
+        gate: age_lt_18y
+        severity: avoid
+        max_age_years_lt: 18.0
+        exclude_conditions:
+          - cystic_fibrosis
+          - inhalational_anthrax
+          - plague
+          - multidrug_resistant_tb
+        citation: FDA Levofloxacin SPL (Boxed Warning, Sec 8.4 Pediatric Use) & AAP Policy
+        quote: Avoid routine systemic levofloxacin in children <18 years due to pediatric arthropathy/cartilage toxicity; reserve only when no safe non-fluoroquinolone alternative exists.
+
+  metoclopramide:
+    openfda_queries:
+      - metoclopramide hydrochloride
+      - metoclopramide
+    brands: [reglan]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: eps_methem_lt_1y
+        hazard: eps_methemoglobinemia
+        gate: age_lt_1y
+        severity: avoid
+        max_age_years_lt: 1.0
+        citation: FDA Metoclopramide SPL (Boxed Warning, Sec 8.4) & PPA KIDs List
+        quote: Avoid metoclopramide in infants <1 year due to high risk of acute dystonic extrapyramidal reactions and neonatal methemoglobinemia (reduced NADH-cytochrome b5 reductase).
+      - id_suffix: eps_caution_1_17y
+        hazard: extrapyramidal_dystonia
+        gate: age_1_17y
+        severity: caution
+        min_age_years_gte: 1.0
+        max_age_years_lt: 18.0
+        citation: FDA Metoclopramide SPL (Sec 8.4 Pediatric Use) & PPA KIDs List
+        quote: Use metoclopramide cautiously in children 1-17 years due to increased incidence of acute dystonic reactions and tardive dyskinesia; prefer ondansetron for emesis.
+
+  loperamide:
+    openfda_queries:
+      - loperamide hydrochloride
+      - loperamide
+    brands: [imodium]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: ileus_cns_lt_2y
+        hazard: paralytic_ileus_resp_depression
+        gate: age_lt_2y
+        severity: avoid
+        max_age_years_lt: 2.0
+        citation: FDA Loperamide SPL (Sec 4 Contraindications, 8.4) & PPA KIDs List
+        quote: CONTRAINDICATED in pediatric patients <2 years of age due to risks of respiratory depression, CNS depression, and paralytic ileus/toxic megacolon.
+
+  propofol:
+    openfda_queries:
+      - propofol
+    brands: [diprivan]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: pris_icu_sedation_lt_16y
+        hazard: propofol_infusion_syndrome
+        gate: icu_sedation_lt_16y
+        severity: avoid
+        max_age_years_lt: 16.0
+        any_context:
+          - condition:icu_sedation
+          - condition:continuous_infusion
+          - patient_state:icu_sedation
+          - patient_state:continuous_infusion
+        citation: FDA Propofol SPL (Sec 5.4 Pediatric ICU Sedation / PRIS, 8.4) & PPA KIDs List
+        quote: "Avoid continuous ICU sedation with propofol in pediatric patients <16 years due to fatal Propofol Infusion Syndrome (PRIS: metabolic acidosis, rhabdomyolysis, hyperkalemia, refractory cardiac failure)."
+      - id_suffix: pris_caution_lt_16y
+        hazard: propofol_infusion_syndrome
+        gate: age_lt_16y
+        severity: caution
+        max_age_years_lt: 16.0
+        citation: FDA Propofol SPL (Sec 8.4 Pediatric Use) & PPA KIDs List
+        quote: Propofol is NOT approved for pediatric ICU sedation (<16y); limit to short procedural anesthesia and monitor for metabolic acidosis/hypertriglyceridemia if infused.
+
+  ibuprofen:
+    openfda_queries:
+      - ibuprofen
+    brands: [advil, motrin]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: infant_lt_6mo
+        hazard: neonatal_infant_aki_gi_bleed
+        gate: age_lt_6mo
+        severity: avoid
+        max_age_months_lt: 6.0
+        exclude_conditions:
+          - patent_ductus_arteriosus
+          - pda_closure
+        citation: FDA Ibuprofen SPL (Sec 8.4 Pediatric Use) & AAP Antipyretic Guidance
+        quote: Avoid ibuprofen for fever/analgesia in infants <6 months of age due to immature renal autoregulation, AKI, and GI bleeding risk (IV ibuprofen lysine for neonatal PDA closure is the specialized NICU exception).
+
+  ketorolac:
+    openfda_queries:
+      - ketorolac tromethamine
+      - ketorolac
+    brands: [toradol]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: infant_lt_6mo
+        hazard: bleeding_nephrotoxicity
+        gate: age_lt_6mo
+        severity: avoid
+        max_age_months_lt: 6.0
+        citation: FDA Ketorolac SPL (Sec 8.4) & PPA KIDs List
+        quote: Avoid ketorolac in neonates and infants <6 months due to heightened risk of severe GI/intraventricular bleeding and acute kidney injury.
+
+  erythromycin:
+    openfda_queries:
+      - erythromycin
+      - erythromycin ethylsuccinate
+    brands: []
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: neonatal_ihps
+        hazard: pyloric_stenosis_ihps
+        gate: age_lte_28d
+        severity: avoid
+        max_age_days: 28.0
+        citation: FDA Erythromycin SPL (Sec 8.4 Pediatric Use) & PPA KIDs List
+        quote: Avoid systemic erythromycin in neonates (<=28 days) due to strong association (~8-10x risk) with Infantile Hypertrophic Pyloric Stenosis (IHPS); if pertussis requires macrolide, use azithromycin with IHPS monitoring.
+
+  azithromycin:
+    openfda_queries:
+      - azithromycin
+    brands: [zithromax, z_pak]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: neonatal_ihps_caution
+        hazard: pyloric_stenosis_ihps
+        gate: age_lte_28d
+        severity: caution
+        max_age_days: 28.0
+        exclude_conditions:
+          - pertussis
+          - bordetella_pertussis
+        citation: FDA Azithromycin SPL (Sec 5.4 IHPS, 8.4) & PPA KIDs List
+        quote: Systemic azithromycin in neonates (<=28 days) carries elevated risk of Infantile Hypertrophic Pyloric Stenosis (IHPS); monitor for projectile vomiting/irritability (remains drug of choice for neonatal pertussis).
+
+  benzocaine:
+    openfda_queries:
+      - benzocaine
+    brands: [orajel, anbesol]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: methemoglobinemia_lt_2y
+        hazard: methemoglobinemia
+        gate: age_lt_2y
+        severity: avoid
+        max_age_years_lt: 2.0
+        citation: FDA Drug Safety Communication (2018 Benzocaine) & PPA KIDs List
+        quote: CONTRAINDICATED/avoid topical oral benzocaine in infants and children <2 years due to risk of life-threatening acquired methemoglobinemia.
+
+  diphenhydramine:
+    openfda_queries:
+      - diphenhydramine hydrochloride
+      - diphenhydramine
+    brands: [benadryl]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: otc_resp_agitation_lt_2y
+        hazard: apnea_paradoxical_excitation
+        gate: age_lt_2y
+        severity: avoid
+        max_age_years_lt: 2.0
+        citation: FDA Pediatric OTC Cold Medicine Advisory & PPA KIDs List
+        quote: Avoid diphenhydramine in children <2 years (especially for sedation/URI) due to apnea, anticholinergic toxicity, paradoxical CNS excitation, and fatal overdose.
+
+  verapamil:
+    openfda_queries:
+      - verapamil hydrochloride
+      - verapamil
+    brands: [calan, isoptin]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: infant_svt_collapse
+        hazard: cardiovascular_collapse
+        gate: age_lt_1y
+        severity: avoid
+        max_age_years_lt: 1.0
+        citation: FDA Verapamil SPL (Sec 5 Warnings, 8.4) & PALS / PPA KIDs List
+        quote: CONTRAINDICATED/avoid IV verapamil in infants <1 year (e.g., for SVT) due to immature myocardial calcium handling causing refractory hypotension, severe bradycardia, and fatal cardiac arrest; use adenosine instead.
+
+  meperidine:
+    openfda_queries:
+      - meperidine hydrochloride
+      - meperidine
+    brands: [demerol]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: normeperidine_neurotox
+        hazard: normeperidine_seizures
+        gate: age_lt_18y
+        severity: avoid
+        max_age_years_lt: 18.0
+        citation: AAP / ISMP High-Alert & PPA KIDs List
+        quote: Avoid meperidine in pediatric patients (<18 years) due to accumulation of neurotoxic metabolite normeperidine causing CNS excitation, tremors, and seizures.
+
+  lindane:
+    openfda_queries:
+      - lindane
+    brands: []
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: neurotoxicity_lt_50kg
+        hazard: cns_neurotoxicity_seizures
+        gate: ped_lt_18y
+        severity: avoid
+        max_age_years_lt: 18.0
+        citation: FDA Lindane SPL (Boxed Warning) & PPA KIDs List
+        quote: CONTRAINDICATED in premature infants and avoided in children/patients <50 kg due to high percutaneous absorption causing fatal CNS neurotoxicity and seizures; use permethrin instead.
+
+  haloperidol:
+    openfda_queries:
+      - haloperidol
+    brands: [haldol]
+    kids_list_2020_2025: true
+    rules:
+      - id_suffix: eps_lt_3y
+        hazard: severe_eps_nms
+        gate: age_lt_3y
+        severity: avoid
+        max_age_years_lt: 3.0
+        citation: FDA Haloperidol SPL (Sec 8.4 Pediatric Use) & PPA KIDs List
+        quote: Avoid haloperidol in children <3 years of age due to severe extrapyramidal symptoms, dystonia, and neuroleptic malignant syndrome.
+
+  benzyl_alcohol:
+    openfda_queries: []
+    brands: [bacteriostatic_saline, bacteriostatic_water]
+    kids_list_2020_2025: true
+    excipient: true
+    rules:
+      - id_suffix: neonatal_gasping_syndrome
+        hazard: gasping_syndrome
+        gate: age_lte_28d
+        severity: avoid
+        max_age_days: 28.0
+        citation: FDA Neonatal Excipient Warning & PPA KIDs List (Excipients Table)
+        quote: "CONTRAINDICATED in neonates (<=28 days): benzyl alcohol preservative (>99 mg/kg/day) causes fatal Gasping Syndrome (severe metabolic acidosis, gasping respirations, intraventricular hemorrhage, CNS depression). Use preservative-free formulations."
+
+  propylene_glycol:
+    openfda_queries: []
+    brands: []
+    kids_list_2020_2025: true
+    excipient: true
+    rules:
+      - id_suffix: neonatal_lactic_acidosis
+        hazard: hyperosmolar_lactic_acidosis
+        gate: age_lte_28d
+        severity: avoid
+        max_age_days: 28.0
+        citation: FDA / EMA Pediatric Excipient Guidance & PPA KIDs List (Excipients Table)
+        quote: Avoid high-dose propylene glycol excipients in neonates (<=28 days; e.g., IV lorazepam, phenobarbital, digoxin) due to immature alcohol dehydrogenase causing hyperosmolality, severe lactic acidosis, seizures, and AKI.
+
+# Pediatric weight-based dosing reference with adult maximum caps and pediatric obesity weight scalars
+# Sources: AAP Red Book / Harriet Lane / FDA Pediatric SPL / PPAG Obesity Dosing Consensus (Matson JPPT 2017; Kendrick JPPT 2015)
+# obesity_weight_scalar (applied when child >=2y is obese [BMI >=95th pct or TBW >1.2x IBW]):
+#   tbw    -> Total Body Weight (capped at adult max)
+#   ibw    -> Ideal Body Weight via CDC 50th-percentile BMI * height_m^2
+#   adj_bw -> Adjusted Body Weight: IBW + 0.4 * (TBW - IBW) (hydrophilic narrow-TI agents)
+weight_dosing:
+  acetaminophen:
+    mg_per_kg_per_dose: [10.0, 15.0]
+    interval_hours: 4.0
+    max_single_dose_mg: 1000.0
+    max_daily_mg_per_kg: 75.0
+    max_daily_dose_mg: 4000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: ibw
+    route: po_or_iv
+    citation: AAP / FDA Pediatric Acetaminophen Dosing & PPAG Obesity Consensus (10-15 mg/kg/dose IBW in obesity, max 75 mg/kg/day up to 4000 mg/day; neonates <=28d max 60 mg/kg/day)
+    neonatal_max_daily_mg_per_kg: 60.0
+  ibuprofen:
+    mg_per_kg_per_dose: [5.0, 10.0]
+    interval_hours: 6.0
+    max_single_dose_mg: 600.0
+    max_daily_mg_per_kg: 40.0
+    max_daily_dose_mg: 2400.0
+    min_age_days: 182.6
+    obesity_weight_scalar: tbw
+    route: po
+    citation: AAP / FDA Pediatric Ibuprofen Dosing (>=6 months only; 10 mg/kg/dose q6-8h, max 40 mg/kg/day up to 2400 mg/day)
+  ampicillin:
+    mg_per_kg_per_dose: [50.0, 100.0]
+    interval_hours: 8.0
+    max_single_dose_mg: 2000.0
+    max_daily_mg_per_kg: 300.0
+    max_daily_dose_mg: 12000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: adj_bw
+    route: iv
+    citation: AAP Red Book Neonatal/Pediatric Sepsis & Meningitis Dosing (50-100 mg/kg/dose IV; AdjBW in obesity, max 300 mg/kg/day up to 12 g/day)
+  cefotaxime:
+    mg_per_kg_per_dose: [50.0, 50.0]
+    interval_hours: 8.0
+    max_single_dose_mg: 2000.0
+    max_daily_mg_per_kg: 200.0
+    max_daily_dose_mg: 12000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: adj_bw
+    route: iv
+    citation: AAP Red Book Neonatal Sepsis/Meningitis Dosing (50 mg/kg/dose IV q8-12h in neonates; safe alternative to ceftriaxone <=28d)
+  ceftazidime:
+    mg_per_kg_per_dose: [50.0, 50.0]
+    interval_hours: 8.0
+    max_single_dose_mg: 2000.0
+    max_daily_mg_per_kg: 150.0
+    max_daily_dose_mg: 6000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: adj_bw
+    route: iv
+    citation: AAP Red Book / FDA Ceftazidime SPL (50 mg/kg/dose IV q8-12h; AdjBW in obesity, max 6 g/day)
+  cefepime:
+    mg_per_kg_per_dose: [50.0, 50.0]
+    interval_hours: 8.0
+    max_single_dose_mg: 2000.0
+    max_daily_mg_per_kg: 150.0
+    max_daily_dose_mg: 6000.0
+    min_age_days: 60.0
+    obesity_weight_scalar: adj_bw
+    route: iv
+    citation: AAP Red Book / FDA Cefepime Pediatric SPL (50 mg/kg/dose q8-12h >=2m; AdjBW in obesity; adjust for Bedside Schwartz eGFR <60)
+  ceftriaxone:
+    mg_per_kg_per_dose: [50.0, 75.0]
+    interval_hours: 24.0
+    max_single_dose_mg: 2000.0
+    max_daily_mg_per_kg: 100.0
+    max_daily_dose_mg: 4000.0
+    min_age_days: 29.0
+    obesity_weight_scalar: tbw
+    route: iv
+    citation: AAP Red Book / FDA Ceftriaxone SPL (>28 days only; 50-75 mg/kg/day IV, up to 100 mg/kg/day for meningitis, max 4 g/day; CONTRAINDICATED <=28d)
+  gentamicin:
+    mg_per_kg_per_dose: [4.0, 5.0]
+    interval_hours: 24.0
+    max_single_dose_mg: 500.0
+    max_daily_mg_per_kg: 7.5
+    max_daily_dose_mg: 500.0
+    min_age_days: 0.0
+    obesity_weight_scalar: adj_bw
+    route: iv
+    citation: "AAP Red Book & PPAG Obesity Consensus (hydrophilic aminoglycoside: use AdjBW = IBW + 0.4*(TBW-IBW) in pediatric obesity; q36-48h in preterm <34w; TDM trough <1 mcg/mL)"
+  tobramycin:
+    mg_per_kg_per_dose: [5.0, 7.5]
+    interval_hours: 24.0
+    max_single_dose_mg: 600.0
+    max_daily_mg_per_kg: 10.0
+    max_daily_dose_mg: 600.0
+    min_age_days: 0.0
+    obesity_weight_scalar: adj_bw
+    route: iv
+    citation: "AAP Red Book & PPAG Obesity Consensus (hydrophilic aminoglycoside: use AdjBW in pediatric obesity; TDM guided)"
+  meropenem:
+    mg_per_kg_per_dose: [20.0, 40.0]
+    interval_hours: 8.0
+    max_single_dose_mg: 2000.0
+    max_daily_mg_per_kg: 120.0
+    max_daily_dose_mg: 6000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: tbw
+    route: iv
+    citation: FDA Meropenem Pediatric SPL (20 mg/kg q8h sepsis, 40 mg/kg q8h meningitis; max 2 g/dose, 6 g/day)
+  vancomycin:
+    mg_per_kg_per_dose: [15.0, 15.0]
+    interval_hours: 6.0
+    max_single_dose_mg: 1500.0
+    max_daily_mg_per_kg: 60.0
+    max_daily_dose_mg: 4000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: tbw
+    route: iv
+    citation: IDSA / ASHP / PIDS Vancomycin Pediatric Guideline (TBW initial 15 mg/kg/dose q6-8h up to adult cap; transition quickly to AUC/MIC 400-600 TDM in obesity)
+  clindamycin:
+    mg_per_kg_per_dose: [10.0, 13.0]
+    interval_hours: 8.0
+    max_single_dose_mg: 900.0
+    max_daily_mg_per_kg: 40.0
+    max_daily_dose_mg: 2700.0
+    min_age_days: 0.0
+    obesity_weight_scalar: tbw
+    route: iv_or_po
+    citation: AAP Red Book / PPAG Obesity Consensus (TBW 10-13 mg/kg/dose q8h up to 900 mg/dose, max 2700 mg/day)
+  acyclovir:
+    mg_per_kg_per_dose: [10.0, 20.0]
+    interval_hours: 8.0
+    max_single_dose_mg: 1000.0
+    max_daily_mg_per_kg: 60.0
+    max_daily_dose_mg: 3000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: ibw
+    route: iv
+    citation: AAP Red Book / PPAG Obesity Consensus (use IBW in pediatric obesity to prevent crystal nephropathy & neurotoxicity; 20 mg/kg q8h neonatal HSV)
+  ondansetron:
+    mg_per_kg_per_dose: [0.15, 0.15]
+    interval_hours: 8.0
+    max_single_dose_mg: 4.0
+    max_daily_mg_per_kg: 0.45
+    max_daily_dose_mg: 12.0
+    min_age_days: 182.6
+    obesity_weight_scalar: tbw
+    route: iv_or_po
+    citation: FDA Ondansetron Pediatric SPL (0.15 mg/kg/dose, max 4 mg/dose in gastroenteritis/general pediatric antiemesis; monitor QTc)
+  levetiracetam:
+    mg_per_kg_per_dose: [20.0, 60.0]
+    interval_hours: 12.0
+    max_single_dose_mg: 4500.0
+    max_daily_mg_per_kg: 60.0
+    max_daily_dose_mg: 3000.0
+    min_age_days: 30.0
+    obesity_weight_scalar: tbw
+    route: iv_or_po
+    citation: AES / FDA Levetiracetam Pediatric SPL (status load 40-60 mg/kg IV max 4500 mg; maintenance 10-30 mg/kg BID max 3000 mg/day; adjust for Bedside Schwartz eGFR)
+  amoxicillin:
+    mg_per_kg_per_dose: [40.0, 45.0]
+    interval_hours: 12.0
+    max_single_dose_mg: 1500.0
+    max_daily_mg_per_kg: 90.0
+    max_daily_dose_mg: 4000.0
+    min_age_days: 0.0
+    obesity_weight_scalar: ibw
+    route: po
+    citation: AAP Acute Otitis Media / CAP Guideline (high-dose 80-90 mg/kg/day divided BID, IBW/capped in obesity, max 4000 mg/day)
+  dexamethasone:
+    mg_per_kg_per_dose: [0.15, 0.6]
+    interval_hours: 24.0
+    max_single_dose_mg: 16.0
+    max_daily_mg_per_kg: 0.6
+    max_daily_dose_mg: 16.0
+    min_age_days: 0.0
+    obesity_weight_scalar: ibw
+    route: po_or_iv
+    citation: AAP Croup / Pediatric Asthma / Meningitis Guideline (0.15-0.6 mg/kg IBW in obesity, max 16 mg/dose)
+  methylprednisolone:
+    mg_per_kg_per_dose: [1.0, 2.0]
+    interval_hours: 12.0
+    max_single_dose_mg: 60.0
+    max_daily_mg_per_kg: 2.0
+    max_daily_dose_mg: 60.0
+    min_age_days: 0.0
+    obesity_weight_scalar: ibw
+    route: iv
+    citation: NAEPP Pediatric Status Asthmaticus / PPAG Obesity Consensus (use IBW in obesity to avoid steroid overexposure; max 60 mg/day for asthma)
+  morphine:
+    mg_per_kg_per_dose: [0.05, 0.1]
+    interval_hours: 4.0
+    max_single_dose_mg: 4.0
+    max_daily_mg_per_kg: 0.6
+    max_daily_dose_mg: 24.0
+    min_age_days: 0.0
+    obesity_weight_scalar: ibw
+    route: iv
+    citation: "PPAG Pediatric Obesity Dosing Consensus (Matson JPPT 2017: dose IV morphine on IBW in obese children to prevent respiratory depression; titrate carefully)"
+  midazolam:
+    mg_per_kg_per_dose: [0.05, 0.2]
+    interval_hours: 4.0
+    max_single_dose_mg: 10.0
+    max_daily_mg_per_kg: 0.6
+    max_daily_dose_mg: 20.0
+    min_age_days: 0.0
+    obesity_weight_scalar: tbw
+    route: iv_or_in
+    citation: AES Status Epilepticus / PPAG Obesity Consensus (single-dose/load on TBW capped at 10 mg due to lipophilic Vd; continuous infusion on IBW; avoid benzyl alcohol in neonates)

@@ -29,6 +29,7 @@ from clinical_calculator_tooluse import (
     build_dka_hypokalemia_bundle,
     build_hyperkalemia_esrd_digoxin_bundle,
     build_hyponatremia_ods_guardrail_bundle,
+    build_neonatal_late_onset_sepsis_shock_bundle,
     build_opioid_apap_coingestion_bundle,
     build_pe_obese_ckd_hit_bundle,
     build_preeclampsia_hellp_mg_toxicity_bundle,
@@ -645,7 +646,7 @@ def test_new_safety_complications_hyperk_and_lactic_acidosis():
 
 def test_all_ten_clinical_scenarios_pass_validation_and_cohorts():
     bundles = build_all_sim_bundles()
-    assert len(bundles) == 10
+    assert len(bundles) == 11
     for sid, b in bundles.items():
         w = b.build_sim(with_expert = True, seed = 7, enable_noise = True)
         rep = validate_clinical_sim(

@@ -70,7 +70,7 @@ _BRIDGE_FACT_PREFIXES = (
     'hypothesis:', 'active_hypothesis:', 'critical_differential:', 'finding:', 'absent_finding:',
     'hyp_alert:', 'calc:', 'backward:', 'specimen_invalid:', 'specimen_', 'active_intervention:',
     'intervention_given:', 'chronic:', 'patient_sex:', 'patient_state:', 'allergy:',
-    'home_med:', 'profile:', 'pgx:', 'hepatic:',
+    'home_med:', 'profile:', 'pgx:', 'hepatic:', 'peds_stage:', 'peds_preterm:',
 )
 _DERIVED_MEAS_PREFIXES = (
     'hyp_score_', 'hyp_cf_', 'metric_', 'backward_cf_', 'calc_',
@@ -79,7 +79,9 @@ _DERIVED_MEAS_PREFIXES = (
 _DERIVED_MEAS_SUFFIXES = ('_baseline', '_delta_from_baseline', '_ratio_to_baseline')
 _PROFILE_MEAS_KEYS = frozenset({
     'sex_female', 'bmi', 'ibw_kg', 'adj_bw_kg', 'bsa_m2', 'age_adjusted_ddimer_uln',
-    'cockcroft_gault_crcl', 'ckd_epi_egfr', 'child_pugh_score', 'gestational_age_weeks', 'trimester',
+    'cockcroft_gault_crcl', 'ckd_epi_egfr', 'bedside_schwartz_egfr',
+    'child_pugh_score', 'gestational_age_weeks', 'trimester',
+    'birth_gestational_age_weeks', 'postmenstrual_age_weeks',
     'age_years', 'age_days', 'age_months',
 })
 _TEMPORAL_SOURCE_KEYS = ('series', 'event', 'from_event', 'to_event', 'ref_event')
@@ -849,19 +851,30 @@ def derive_patient_profile_metrics(
         return v if exists(v) and math.isfinite(v) and v > 0. else None
 
     age_f = _safe_float(profile.get('age_years', profile.get('age', current_meas.get('age_years'))))
-    age_mo = _safe_float(profile.get('age_months'))
+    age_mo = _safe_float(profile.get('age_months', current_meas.get('age_months')))
     age_wk = _safe_float(profile.get('age_weeks'))
-    age_d = _safe_float(profile.get('age_days'))
+    age_d = _safe_float(profile.get('age_days', current_meas.get('age_days')))
 
-    if not exists(age_f):
-        if exists(age_mo) and age_mo >= 0.:
-            age_f = age_mo / 12.
-        elif exists(age_wk) and age_wk >= 0.:
-            age_f = age_wk / 52.1775
-        elif exists(age_d) and age_d >= 0.:
+    if exists(age_d) and age_d >= 0.:
+        if not exists(age_f):
             age_f = age_d / 365.25
+        if not exists(age_mo):
+            age_mo = age_d / 30.4375
+    elif exists(age_wk) and age_wk >= 0.:
+        age_d = age_wk * 7.0
+        if not exists(age_mo):
+            age_mo = age_d / 30.4375
+        if not exists(age_f):
+            age_f = age_d / 365.25
+    elif exists(age_mo) and age_mo >= 0.:
+        if not exists(age_f):
+            age_f = age_mo / 12.0
+        age_d = age_mo * 30.4375
+    elif exists(age_f) and age_f >= 0.:
+        age_mo = age_f * 12.0
+        age_d = age_f * 365.25
     if exists(age_f) and age_f < 0.:
-        age_f = None
+        age_f = age_mo = age_d = None
 
     is_ped = exists(age_f) and age_f < 18.
     if exists(age_f):
@@ -870,7 +883,21 @@ def derive_patient_profile_metrics(
             d_meas['age_days'] = round(age_d, DEFAULT_SCORE_DIGITS)
         if exists(age_mo) and age_mo >= 0.:
             d_meas['age_months'] = round(age_mo, DEFAULT_SCORE_DIGITS)
-        if not is_ped:
+        if is_ped:
+            d_facts['patient_state:pediatric'] = 'true'
+            if exists(age_d) and age_d <= 28.0:
+                d_facts['peds_stage:neonate'] = 'true'
+            elif exists(age_mo) and age_mo < 12.0:
+                d_facts['peds_stage:infant'] = 'true'
+            elif exists(age_mo) and age_mo < 24.0:
+                d_facts['peds_stage:toddler'] = 'true'
+            elif age_f < 6.0:
+                d_facts['peds_stage:early_childhood'] = 'true'
+            elif age_f < 12.0:
+                d_facts['peds_stage:middle_childhood'] = 'true'
+            else:
+                d_facts['peds_stage:adolescent'] = 'true'
+        else:
             d_meas['age_adjusted_ddimer_uln'] = max(500., age_f * 10.) if age_f > 50. else 500.
 
     sex_norm = None
@@ -922,6 +949,13 @@ def derive_patient_profile_metrics(
         if 'egfr' not in current_meas:
             d_meas['egfr'] = egfr_round
 
+    # Bedside Schwartz (2009) pediatric eGFR (validated ages 1-17y; NOT applied <1y immature neonatal kidneys)
+    if is_ped and exists(age_f) and age_f >= 1.0 and exists(height_cm) and exists(scr) and scr > CF_EPS:
+        schwartz_round = round(max(0., 0.413 * height_cm / scr), DEFAULT_SCORE_DIGITS)
+        d_meas['bedside_schwartz_egfr'] = schwartz_round
+        if 'egfr' not in current_meas:
+            d_meas['egfr'] = schwartz_round
+
     raw_rrt = profile.get('dialysis', profile.get('renal_replacement', profile.get('rrt')))
     if isinstance(raw_rrt, bool) and raw_rrt:
         d_facts['patient_state:hemodialysis'] = 'true'
@@ -945,13 +979,33 @@ def derive_patient_profile_metrics(
     else:
         is_preg = str(raw_preg).strip().lower() in ('true', '1', 'yes', 'y', 'on')
 
-    ga = _safe_float(profile.get('gestational_age_weeks'))
-    if exists(ga) and ga > 0.:
+    # Disambiguate neonatal/infant birth gestational age vs maternal pregnancy gestational age
+    birth_ga = _safe_float(profile.get('birth_gestational_age_weeks', profile.get('preterm_ga_weeks')))
+    raw_ga = _safe_float(profile.get('gestational_age_weeks'))
+    is_infant_ga = exists(age_f) and age_f < 2.0 and not (has_preg and is_preg)
+    if not exists(birth_ga) and exists(raw_ga) and raw_ga > 0. and is_infant_ga:
+        birth_ga = raw_ga
+        raw_ga = None
+
+    if exists(birth_ga) and 20.0 <= birth_ga <= 44.0:
+        d_meas['birth_gestational_age_weeks'] = round(birth_ga, DEFAULT_SCORE_DIGITS)
+        if exists(age_d) and age_d >= 0.:
+            d_meas['postmenstrual_age_weeks'] = round(birth_ga + age_d / 7.0, DEFAULT_SCORE_DIGITS)
+        if birth_ga < 37.0:
+            d_facts['peds_stage:preterm'] = 'true'
+            if birth_ga < 28.0:
+                d_facts['peds_preterm:extremely_preterm'] = 'true'
+            elif birth_ga < 32.0:
+                d_facts['peds_preterm:very_preterm'] = 'true'
+            else:
+                d_facts['peds_preterm:moderate_late_preterm'] = 'true'
+
+    if exists(raw_ga) and raw_ga > 0.:
         if not has_preg:
             is_preg = True
         if is_preg:
-            d_meas['gestational_age_weeks'] = round(ga, DEFAULT_SCORE_DIGITS)
-            d_meas['trimester'] = 1. if ga < 14. else (2. if ga < 28. else 3.)
+            d_meas['gestational_age_weeks'] = round(raw_ga, DEFAULT_SCORE_DIGITS)
+            d_meas['trimester'] = 1. if raw_ga < 14. else (2. if raw_ga < 28. else 3.)
     if is_preg:
         d_facts['patient_state:pregnant'] = 'true'
 
@@ -2807,7 +2861,7 @@ def _regimen_drug_tokens(regimen: str, reactive_spec: dict[str, Any]) -> set[str
             for af in rule.get('assert_facts', ()):
                 if isinstance(af, str) and ':' in af:
                     pfx, val = af.split(':', 1)
-                    if pfx in ('medrt_drug', 'cpic_drug', 'organ_drug', 'pk_drug', 'amr_drug', 'drug'):
+                    if pfx in ('medrt_drug', 'cpic_drug', 'organ_drug', 'pk_drug', 'amr_drug', 'peds_drug', 'peds_med', 'drug'):
                         tokens.add(val)
     return tokens
 
@@ -2821,7 +2875,7 @@ def _veto_alerts_for_drugs(
     veto_prefixes = (
         'contraindication:', 'boxed_warning:', 'lab_contraindication:',
         'pgx_avoid:', 'major_ddi:', 'renal_avoid:', 'hepatic_avoid:',
-        'pk_avoid:', 'amr_resistant:', 'neuro_avoid:',
+        'pk_avoid:', 'amr_resistant:', 'neuro_avoid:', 'peds_avoid:',
     )
 
     for alert in reactive_out.get('alerts') or ():
@@ -2860,6 +2914,10 @@ def _veto_alerts_for_drugs(
                     break
             elif pfx == 'neuro_avoid':
                 if rid.startswith('NEURO_SAFETY_') and (drug in rid or f'd={drug}' in rid):
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
+                    break
+            elif pfx == 'peds_avoid':
+                if rid.startswith('PEDS_AVOID_') and drug in rid:
                     matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
             elif drug in rid and (target in rid or kind == 'allergy'):
@@ -5128,7 +5186,8 @@ def audit_expert_kb(
                 for k in keys:
                     if exists(hkb):
                         for pfx, target_set, code in bridge_checks:
-                            if k.startswith(pfx) and k[len(pfx):] not in target_set and k not in r_assert:
+                            tail = k[len(pfx):] if k.startswith(pfx) else ''
+                            if k.startswith(pfx) and '{' not in tail and tail not in target_set and k not in r_assert:
                                 report.add(
                                     'error', code, 'bridge', f'reactive:{rid}',
                                     f'rule {rid} references undeclared {k!r}',

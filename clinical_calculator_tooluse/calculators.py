@@ -605,3 +605,196 @@ def child_pugh(
         ChildPughClass.C
     )
     return ChildPughResult(score, cls)
+
+
+# pediatric bedside schwartz egfr (Schwartz et al., JASN 2009; validated ages 1-17y)
+
+HEIGHT_TO_CM = {
+    'cm': 1.,
+    'm': 100.,
+    'mm': 0.1,
+    'in': 2.54,
+    'inch': 2.54,
+    'inches': 2.54,
+    'ft': 30.48,
+    'feet': 30.48,
+}
+
+def to_cm_height(val: float, unit: str = 'cm') -> float:
+    return convert_unit(val, unit, HEIGHT_TO_CM, 'height')
+
+class BedsideSchwartzResult(NamedTuple):
+    score: float
+    interpretation: CKDStage
+
+def bedside_schwartz_egfr(
+    height_cm: float,
+    serum_creatinine: float,
+    height_unit: str = 'cm',
+    serum_creatinine_unit: str = 'mg/dL',
+) -> BedsideSchwartzResult:
+    # CKiD Bedside Schwartz (2009): eGFR (mL/min/1.73m^2) = 0.413 * height_cm / SCr (mg/dL)
+    ht = to_cm_height(height_cm, height_unit)
+    scr = to_mg_dl_creatinine(serum_creatinine, serum_creatinine_unit)
+    if ht <= 0 or scr <= 0:
+        raise ValueError('height_cm and serum_creatinine must be positive')
+
+    score = 0.413 * ht / scr
+
+    stage = (
+        CKDStage.G1 if score >= 90.0 else
+        CKDStage.G2 if score >= 60.0 else
+        CKDStage.G3A if score >= 45.0 else
+        CKDStage.G3B if score >= 30.0 else
+        CKDStage.G4 if score >= 15.0 else
+        CKDStage.G5
+    )
+    return BedsideSchwartzResult(score, stage)
+
+
+# phoenix pediatric sepsis & septic shock criteria (SCCM / JAMA 2024; Schlapbach & Sanchez-Pinto et al.)
+
+class PhoenixSepsisClassification(str, Enum):
+    NO_SEPSIS = "No Phoenix Sepsis (<2 points)"
+    SEPSIS = "Phoenix Pediatric Sepsis (>=2 points)"
+    SEPTIC_SHOCK = "Phoenix Pediatric Septic Shock (Sepsis + >=1 CV point)"
+
+class PhoenixSepsisResult(NamedTuple):
+    score: int
+    classification: PhoenixSepsisClassification
+    sepsis: bool
+    septic_shock: bool
+    respiratory_score: int
+    cardiovascular_score: int
+    coagulation_score: int
+    neurologic_score: int
+    phoenix8_score: int
+
+def _phoenix_map_points(age_months: float, map_mmhg: float | None) -> int:
+    if map_mmhg is None:
+        return 0
+    m = float(map_mmhg)
+    if age_months < 1.0:
+        return int(m < 17.0) + int(m < 31.0)
+    if age_months < 12.0:
+        return int(m < 25.0) + int(m < 39.0)
+    if age_months < 24.0:
+        return int(m < 31.0) + int(m < 44.0)
+    if age_months < 60.0:
+        return int(m < 32.0) + int(m < 45.0)
+    if age_months < 144.0:
+        return int(m < 36.0) + int(m < 49.0)
+    return int(m < 38.0) + int(m < 52.0)
+
+def _phoenix_renal_points(age_months: float, serum_creatinine: float | None) -> int:
+    if serum_creatinine is None:
+        return 0
+    scr = float(serum_creatinine)
+    if age_months < 1.0:
+        return int(scr >= 0.8)
+    if age_months < 12.0:
+        return int(scr >= 0.3)
+    if age_months < 24.0:
+        return int(scr >= 0.4)
+    if age_months < 60.0:
+        return int(scr >= 0.6)
+    if age_months < 144.0:
+        return int(scr >= 0.7)
+    return int(scr >= 1.0)
+
+def phoenix_sepsis_score(
+    age_months: float,
+    map_mmhg: float | None = None,
+    lactate: float | None = None,
+    vasoactives: int = 0,
+    pf_ratio: float | None = None,
+    sf_ratio: float | None = None,
+    imv: bool = False,
+    other_respiratory_support: bool = False,
+    platelets: float | None = None,
+    inr: float | None = None,
+    d_dimer: float | None = None,
+    fibrinogen: float | None = None,
+    gcs: int | None = None,
+    fixed_pupils: bool = False,
+    spo2: float | None = None,
+    fio2: float | None = None,
+    sbp: float | None = None,
+    dbp: float | None = None,
+    glucose: float | None = None,
+    anc: float | None = None,
+    alc: float | None = None,
+    serum_creatinine: float | None = None,
+    bilirubin: float | None = None,
+    alt: float | None = None,
+) -> PhoenixSepsisResult:
+    am = float(age_months)
+    if am < 0.0 or am >= 216.0:
+        raise ValueError(f'Phoenix Pediatric Sepsis Criteria apply strictly to ages < 18y (0 <= age_months < 216), got {age_months}')
+
+    # Auto-derive MAP from SBP/DBP if needed: MAP = (2/3)*DBP + (1/3)*SBP
+    if map_mmhg is None and sbp is not None and dbp is not None:
+        map_mmhg = (2.0 * float(dbp) + float(sbp)) / 3.0
+
+    # JAMA 2024 SpO2/FiO2 validity rule: SpO2/FiO2 is ONLY valid when SpO2 <= 97%
+    eff_sf = sf_ratio
+    if spo2 is not None:
+        if float(spo2) > 97.0:
+            eff_sf = None
+        elif eff_sf is None and fio2 is not None and float(fio2) > 0.0:
+            eff_sf = float(spo2) / float(fio2)
+
+    # 1. Respiratory (0-3 pts)
+    pf = float(pf_ratio) if pf_ratio is not None else 500.0
+    sf = float(eff_sf) if eff_sf is not None else 500.0
+    has_support = bool(imv or other_respiratory_support)
+    resp = (
+        (int(pf < 100.0 or sf < 148.0) + int(pf < 200.0 or sf < 220.0)) if imv else 0
+    ) + (int(pf < 400.0 or sf < 292.0) if has_support else 0)
+
+    # 2. Cardiovascular (0-6 pts)
+    vas = max(0, int(vasoactives))
+    vas_pts = int(vas > 0) + int(vas > 1)
+    lac_pts = (int(float(lactate) >= 5.0) + int(float(lactate) >= 11.0)) if lactate is not None else 0
+    map_pts = _phoenix_map_points(am, map_mmhg)
+    card = vas_pts + lac_pts + map_pts
+
+    # 3. Coagulation (0-2 pts, capped at 2)
+    coag = min(
+        2,
+        (int(float(platelets) < 100.0) if platelets is not None else 0)
+        + (int(float(inr) > 1.3) if inr is not None else 0)
+        + (int(float(d_dimer) > 2.0) if d_dimer is not None else 0)
+        + (int(float(fibrinogen) < 100.0) if fibrinogen is not None else 0),
+    )
+
+    # 4. Neurologic (0-2 pts, capped at 2)
+    neuro = min(2, (2 if fixed_pupils else 0) + (int(int(gcs) <= 10) if gcs is not None else 0))
+
+    total = resp + card + coag + neuro
+    is_sepsis = total >= 2
+    is_shock = is_sepsis and card >= 1
+
+    # Phoenix-8 extended 4 organs (each 0 or 1)
+    endo = int(float(glucose) < 50.0 or float(glucose) > 150.0) if glucose is not None else 0
+    immu = int((anc is not None and float(anc) < 0.5) or (alc is not None and float(alc) < 1.0))
+    renal = _phoenix_renal_points(am, serum_creatinine)
+    hepatic = int((bilirubin is not None and float(bilirubin) >= 4.0) or (alt is not None and float(alt) > 102.0))
+    total8 = total + endo + immu + renal + hepatic
+
+    classification = (
+        PhoenixSepsisClassification.SEPTIC_SHOCK if is_shock else
+        PhoenixSepsisClassification.SEPSIS if is_sepsis else
+        PhoenixSepsisClassification.NO_SEPSIS
+    )
+    return PhoenixSepsisResult(
+        score = total,
+        classification = classification,
+        sepsis = is_sepsis,
+        septic_shock = is_shock,
+        respiratory_score = resp,
+        cardiovascular_score = card,
+        coagulation_score = coag,
+        neurologic_score = neuro,
+        phoenix8_score = total8,
+    )

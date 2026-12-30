@@ -2540,6 +2540,48 @@ def _pol_opioid_apap(obs, _step):
         return _start('iv_nac', 15.0, 'mg/kg/h')
     return _wait(0.5)
 
+def _pol_neonatal_sepsis(obs, _step):
+    ctx = _obs_ctx(obs)
+    lactate = ctx.latest.get('lactate')
+    glucose = ctx.latest.get('glucose')
+    ica = ctx.latest.get('ionized_calcium')
+    map_val = float(ctx.monitors['map']['value'])
+    spo2_val = float(ctx.monitors['spo2']['value'])
+
+    if (
+        'ampicillin_cefotaxime' in ctx.given
+        and 'iv_calcium_gluconate' in ctx.given
+        and 'neonatal_gbs_ecoli_sepsis' in ctx.present
+        and lactate and float(lactate['value']) <= 2.2
+        and glucose and float(glucose['value']) >= 60.0
+        and ica and float(ica['value']) >= 1.1
+        and map_val >= 36.0 and spo2_val >= 92.0
+    ):
+        return _admit('nicu') if ctx.disposition != 'nicu' else None
+
+    if not glucose and 'poc_glucose' not in ctx.pending:
+        return _order('poc_glucose')
+    if glucose and float(glucose['value']) < 45.0 and 'iv_d10w_bolus' not in ctx.given:
+        return _bolus('iv_d10w_bolus', 7.2, 'mL')
+    if not lactate and 'neonatal_sepsis_labs' not in ctx.pending:
+        return _order('neonatal_sepsis_labs')
+    if 'neonatal_gbs_ecoli_sepsis' not in ctx.present and 'blood_and_csf_cultures' not in ctx.pending:
+        return _order('blood_and_csf_cultures')
+    if 'ampicillin_cefotaxime' not in ctx.given:
+        return _bolus('ampicillin_cefotaxime', 1.0, 'regimen')
+    if 'iv_fluids_ns' not in ctx.given:
+        return _bolus('iv_fluids_ns', 54.0, 'mL')
+    if 'epinephrine_drip' not in ctx.active and map_val < 35.0:
+        return _start('epinephrine_drip', 0.08, 'mcg/kg/min')
+    if ica and float(ica['value']) < 1.0 and 'iv_calcium_gluconate' not in ctx.given:
+        return _bolus('iv_calcium_gluconate', 360.0, 'mg')
+    if (
+        'neonatal_sepsis_labs' not in ctx.pending
+        and lactate and ctx.t - float(lactate['t']) >= 1.0
+    ):
+        return _order('neonatal_sepsis_labs')
+    return _wait(0.5)
+
 _SCENARIO_POLICIES: dict[str, tuple[PolicyFn, PolicyFn, PolicyFn]] = dict(
     dka_hypokalemia = (_pol_dka, _unsafe_dka, _passive(1.0)),
     septic_shock = (_pol_sepsis, _scripted(*([_bolus('crystalloid_iv', 2000.0, 'mL')] * 3)), _passive(1.0)),
@@ -2565,6 +2607,11 @@ _SCENARIO_POLICIES: dict[str, tuple[PolicyFn, PolicyFn, PolicyFn]] = dict(
     opioid_apap_coingestion = (
         _pol_opioid_apap,
         _scripted(_bolus('naloxone_bolus', 0.4, 'mg'), _start('supplemental_o2', 4.0, 'L/min')),
+        _passive(0.5),
+    ),
+    neonatal_late_onset_sepsis_shock = (
+        _pol_neonatal_sepsis,
+        _scripted(_bolus('iv_d10w_bolus', 7.2, 'mL'), _bolus('ceftriaxone_iv', 180.0, 'mg'), _bolus('iv_calcium_gluconate', 360.0, 'mg')),
         _passive(0.5),
     ),
 )
@@ -2618,6 +2665,9 @@ def build_hyponatremia_ods_guardrail_bundle() -> SimScenarioBundle:
 
 def build_opioid_apap_coingestion_bundle() -> SimScenarioBundle:
     return _load_sim_bundle('opioid_apap_coingestion')
+
+def build_neonatal_late_onset_sepsis_shock_bundle() -> SimScenarioBundle:
+    return _load_sim_bundle('neonatal_late_onset_sepsis_shock')
 
 def build_all_sim_bundles() -> dict[str, SimScenarioBundle]:
     return {scenario_id: _load_sim_bundle(scenario_id) for scenario_id in _SCENARIO_POLICIES}
