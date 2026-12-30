@@ -12,29 +12,54 @@ import torch
 from clinical_calculator_tooluse.calculators import (
     DVT_WEIGHTS,
     PE_WEIGHTS,
+    aa_gradient,
+    alt70_cellulitis,
     anion_gap,
+    ardsnet_tidal_volume,
     bedside_schwartz_egfr,
+    bode_index,
     calcium_correction,
     cdai,
+    centor_mcisaac,
     chads2_vasc,
     child_pugh,
+    ckd_epi_cr_cysc_egfr,
     ckd_epi_egfr,
     cockcroft_gault,
+    curb65,
     das28_crp,
     das28_esr,
+    duke_iscvid_2023,
+    easi,
     fena,
     fib4,
+    ihs4,
+    kdigo_aki_stage,
+    kfre,
+    lights_criteria,
+    lrinec_score,
+    mascc_febrile_neutropenia,
+    pasi,
     phoenix_sepsis_score,
+    pitt_bacteremia_score,
+    qsofa,
+    regiscar_dress,
+    salt_alopecia,
+    scorad,
+    scorten,
     sodium_correction,
+    sofa_score,
     to_10e9_platelets,
     to_g_dl_albumin,
     to_meq_l,
     to_mg_dl_calcium,
     to_mg_dl_creatinine,
     to_mg_dl_glucose,
+    vancomycin_auc_pk,
     wells_criteria_dvt,
     wells_criteria_pe,
 )
+from clinical_calculator_tooluse.pulm_kb import gli_spirometry
 from clinical_calculator_tooluse.expert_clinical import (
     acid_base_renal_expert,
     antimicrobial_expert,
@@ -352,6 +377,158 @@ TOOL_SPECS = (
         phoenix_sepsis_score,
         'Phoenix Pediatric Sepsis & Septic Shock Score (JAMA 2024)',
         hidden = ('glucose', 'anc', 'alc', 'serum_creatinine', 'bilirubin', 'alt'),
+    ),
+    # Nephrology calculators
+    ToolSpec.from_fn(
+        ckd_epi_cr_cysc_egfr,
+        'CKD-EPI 2021 Creatinine-Cystatin C eGFR',
+        unit = 'mL/min/1.73m^2',
+        enums = dict(
+            sex = ('male', 'female'),
+            serum_creatinine_unit = ('mg/dL', 'umol/L'),
+            cystatin_c_unit = ('mg/L', 'mg/dL'),
+        ),
+        hidden = ('cystatin_c_unit',),
+    ),
+    ToolSpec.from_fn(
+        kfre,
+        'Kidney Failure Risk Equation (KFRE 4-var / 8-var, JAMA 2016)',
+        unit = '% (5-year kidney failure risk)',
+        enums = dict(
+            sex = ('male', 'female'),
+            uacr_unit = ('mg/g', 'mg/mmol'),
+            region = ('north_america', 'non_north_america'),
+        ),
+        hidden = ('albumin_unit', 'phosphorus_unit', 'calcium_unit'),
+    ),
+    ToolSpec.from_fn(
+        kdigo_aki_stage,
+        'KDIGO 2012 Acute Kidney Injury (AKI) Staging',
+        enums = dict(serum_creatinine_unit = ('mg/dL', 'umol/L')),
+    ),
+    # Pulmonology calculators
+    ToolSpec.from_fn(
+        gli_spirometry,
+        'GLI-Global 2022 Race-Neutral Spirometry Z-Score & ERS/ATS Interpretation',
+        unit = 'z-score (FEV1)',
+        enums = dict(sex = ('male', 'female')),
+    ),
+    ToolSpec.from_fn(
+        curb65,
+        'CURB-65 Community-Acquired Pneumonia Severity Score',
+        enums = dict(bun_unit = ('mg/dL', 'mmol/L')),
+    ),
+    ToolSpec.from_fn(
+        bode_index,
+        'BODE Index for COPD Survival Prediction (NEJM 2004)',
+    ),
+    ToolSpec.from_fn(
+        lights_criteria,
+        "Light's Criteria for Pleural Effusion (with Serum-Effusion Albumin Gradient)",
+    ),
+    ToolSpec.from_fn(
+        aa_gradient,
+        'Alveolar-Arterial (A-a) Oxygen Gradient',
+        unit = 'mmHg',
+        enums = dict(fio2_unit = ('fraction', '%')),
+        hidden = ('atmospheric_pressure', 'ph2o', 'rq'),
+    ),
+    ToolSpec.from_fn(
+        ardsnet_tidal_volume,
+        'ARDSNet Predicted Body Weight & Lung-Protective Tidal Volume (6 mL/kg PBW)',
+        unit = 'mL (6 mL/kg PBW)',
+        enums = dict(
+            sex = ('male', 'female'),
+            height_unit = ('cm', 'in', 'm'),
+            fio2_unit = ('fraction', '%'),
+        ),
+    ),
+    # Dermatology calculators
+    ToolSpec.from_fn(
+        scorten,
+        'SCORTEN SJS/TEN Mortality Risk Score',
+        enums = dict(
+            bun_unit = ('mg/dL', 'mmol/L'),
+            glucose_unit = ('mg/dL', 'mmol/L'),
+        ),
+    ),
+    ToolSpec.from_fn(
+        regiscar_dress,
+        'RegiSCAR DRESS Syndrome Diagnostic Validation Score',
+        enums = dict(eosinophilia_grade = ('none', 'moderate', 'severe')),
+    ),
+    ToolSpec.from_fn(
+        alt70_cellulitis,
+        'ALT-70 Cellulitis vs Pseudocellulitis Prediction Score',
+    ),
+    ToolSpec.from_fn(
+        pasi,
+        'PASI (Psoriasis Area and Severity Index)',
+    ),
+    ToolSpec.from_fn(
+        easi,
+        'EASI (Eczema Area and Severity Index)',
+    ),
+    ToolSpec.from_fn(
+        scorad,
+        'SCORAD (SCORing Atopic Dermatitis)',
+    ),
+    ToolSpec.from_fn(
+        ihs4,
+        'IHS4 (International Hidradenitis Suppurativa Severity Score System)',
+    ),
+    ToolSpec.from_fn(
+        salt_alopecia,
+        'SALT (Severity of Alopecia Tool)',
+        unit = '% scalp hair loss',
+    ),
+    # Infectious Diseases calculators
+    ToolSpec.from_fn(
+        sofa_score,
+        'Sepsis-3 SOFA (Sequential Organ Failure Assessment) Score',
+        enums = dict(
+            fio2_unit = ('fraction', '%'),
+            platelets_unit = ('10^9/L', '/uL', '10^4/uL', '/L'),
+            bilirubin_unit = ('mg/dL', 'umol/L'),
+            serum_creatinine_unit = ('mg/dL', 'umol/L'),
+        ),
+        hidden = ('platelets_unit', 'bilirubin_unit', 'serum_creatinine_unit'),
+    ),
+    ToolSpec.from_fn(
+        qsofa,
+        'qSOFA (Quick Sequential Organ Failure Assessment) Bedside Sepsis Screen',
+    ),
+    ToolSpec.from_fn(
+        centor_mcisaac,
+        'Modified Centor / McIsaac Score for Group A Strep Pharyngitis',
+    ),
+    ToolSpec.from_fn(
+        lrinec_score,
+        'LRINEC (Laboratory Risk Indicator for Necrotizing Fasciitis) Score',
+        enums = dict(
+            crp_unit = ('mg/L', 'mg/dL'),
+            serum_creatinine_unit = ('mg/dL', 'umol/L'),
+            glucose_unit = ('mg/dL', 'mmol/L'),
+        ),
+    ),
+    ToolSpec.from_fn(
+        duke_iscvid_2023,
+        '2023 Duke-ISCVID Clinical Criteria for Infective Endocarditis',
+    ),
+    ToolSpec.from_fn(
+        mascc_febrile_neutropenia,
+        'MASCC Febrile Neutropenia Risk Index',
+        enums = dict(burden_of_illness = ('none_or_mild', 'moderate', 'severe_or_moribund')),
+    ),
+    ToolSpec.from_fn(
+        pitt_bacteremia_score,
+        'Pitt Bacteremia Severity Score',
+        enums = dict(mental_status = ('alert', 'disoriented', 'stuporous', 'comatose')),
+    ),
+    ToolSpec.from_fn(
+        vancomycin_auc_pk,
+        '2020 IDSA/ASHP Vancomycin 2-Level Sawchuk-Zaske AUC24/MIC PK Calculator',
+        unit = 'AUC24/MIC',
     ),
 )
 

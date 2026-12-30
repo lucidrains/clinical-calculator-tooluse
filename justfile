@@ -19,13 +19,17 @@ build:
     mkdir -p build
     {{nim}} c -d:release --opt:speed --hints:off -o:{{kb_bin}} {{kb_src}}
 
-# download upstream public clinical databases into /tmp cache, compile all 7 public kbs, and load them in nim
+# download upstream public clinical databases into /tmp cache, compile all 13 public kbs, and load them in nim
 kb-fetch out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}}
 
-# force re-download upstream public databases into /tmp cache, recompile all 7 public kbs, and load them in nim
+# force re-download upstream public databases into /tmp cache, recompile all 13 public kbs, and load them in nim
 kb-refresh out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}} --force
+
+# pure-python downloader/compiler for all 13 public kbs (no nim build required)
+kb-fetch-py only="" cache_dir=kb_cache:
+    {{python}} scripts/fetch_kbs.py --cache-dir={{cache_dir}} {{ if only != "" { "--only=" + only } else { "" } }}
 
 # load and compile all kbs in nim (auto-fetches into /tmp cache if contraindications kb is missing)
 kb-load kb="all" cache_dir=kb_cache: build

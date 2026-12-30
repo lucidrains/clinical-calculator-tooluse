@@ -225,7 +225,8 @@ type
     res_op: ExprOperand
   MathOp = enum
     mo_linear, mo_add, mo_sub, mo_mul, mo_div, mo_pow, mo_min, mo_max, mo_clamp,
-    mo_ln, mo_log10, mo_exp, mo_sqrt, mo_abs, mo_floor, mo_ceil, mo_round, mo_piecewise
+    mo_coalesce, mo_ln, mo_log10, mo_exp, mo_sqrt, mo_abs, mo_floor, mo_ceil, mo_round,
+    mo_norm_cdf, mo_interp1d, mo_piecewise, mo_fact_agg
   MathExpr = object
     op: MathOp
     offset, scale, arg_offset: float64
@@ -234,6 +235,10 @@ type
     has_lo, has_hi: bool
     lo, hi: ExprOperand
     cases: seq[PiecewiseCase]
+    knots: seq[tuple[x, y: float64]]
+    agg_kind, fact_prefix: string
+    has_default, omit_if_empty: bool
+    default_val: float64
 
 func parse_operand(node: JsonNode, label: string): ExprOperand =
   case node.kind
@@ -263,6 +268,7 @@ func parse_math_op(op_str, label: string): MathOp =
   of "min": mo_min
   of "max": mo_max
   of "clamp": mo_clamp
+  of "coalesce": mo_coalesce
   of "ln", "log": mo_ln
   of "log10": mo_log10
   of "exp": mo_exp
@@ -271,7 +277,10 @@ func parse_math_op(op_str, label: string): MathOp =
   of "floor": mo_floor
   of "ceil": mo_ceil
   of "round": mo_round
+  of "norm_cdf", "phi": mo_norm_cdf
+  of "interp1d", "interp", "lookup_linear": mo_interp1d
   of "piecewise", "step": mo_piecewise
+  of "fact_agg", "aggregate_facts": mo_fact_agg
   else:
     fail("unknown math op '" & op_str & "' in " & label)
 
@@ -327,7 +336,7 @@ func parse_math_expr(node: JsonNode, primary_key, fallback_key, default_op, labe
     result.operands = @[req(["left"]), req(["right"])]
   of mo_pow:
     result.operands = @[req(["base", "left"]), req(["exponent", "right"])]
-  of mo_add, mo_mul, mo_min, mo_max:
+  of mo_add, mo_mul, mo_min, mo_max, mo_coalesce:
     if node.hasKey("vars") and node["vars"].kind == JArray and node["vars"].len > 0:
       let vars_arr = node["vars"]
       for i in 0 ..< vars_arr.len:
@@ -351,8 +360,35 @@ func parse_math_expr(node: JsonNode, primary_key, fallback_key, default_op, labe
       result.hi = parse_operand(hi_f.val, label & "." & hi_f.key)
     if not result.has_lo and not result.has_hi:
       fail(label & " clamp requires 'lo' or 'hi'")
-  of mo_ln .. mo_round:
+  of mo_ln .. mo_norm_cdf:
     result.operands = @[req(["var", "arg", "input", "left"])]
+  of mo_interp1d:
+    result.operands = @[req(["var", "arg", "input", "left"])]
+    if not node.hasKey("knots") or node["knots"].kind != JArray or node["knots"].len == 0:
+      fail(label & " interp1d missing non-empty 'knots'")
+    let knots_arr = node["knots"]
+    for i in 0 ..< knots_arr.len:
+      let pt = knots_arr[i]
+      if pt.kind != JArray or pt.len < 2:
+        fail(label & ".knots[" & $i & "] must be [x, y]")
+      let kx = get_finite_float(pt[0], label & ".knots[" & $i & "][0]")
+      let ky = get_finite_float(pt[1], label & ".knots[" & $i & "][1]")
+      if i > 0 and kx <= result.knots[^1].x:
+        fail(label & " interp1d knots must have strictly increasing x")
+      result.knots.add((kx, ky))
+  of mo_fact_agg:
+    let pfx_node = node.getOrDefault("prefix")
+    if pfx_node == nil or pfx_node.kind != JString or pfx_node.getStr().len == 0:
+      fail(label & " fact_agg missing non-empty 'prefix'")
+    result.fact_prefix = pfx_node.getStr()
+    let agg_raw = node.getOrDefault("agg").getStr("sum").toLowerAscii()
+    if agg_raw notin ["sum", "count", "max", "min"]:
+      fail(label & " fact_agg unknown agg '" & agg_raw & "'")
+    result.agg_kind = agg_raw
+    if node.hasKey("default") and node["default"].kind != JNull:
+      result.has_default = true
+      result.default_val = get_finite_float(node["default"], label & ".default")
+    result.omit_if_empty = node.getOrDefault("omit_if_empty").getBool(false)
   of mo_piecewise:
     result.operands = @[req(["var", "arg", "input", "left"])]
     if not node.hasKey("cases") or node["cases"].kind != JArray or node["cases"].len == 0:
@@ -472,7 +508,17 @@ proc eval_math_expr(
       val = max(val, need(expr.lo))
     if expr.has_hi:
       val = min(val, need(expr.hi))
-  of mo_ln .. mo_round:
+  of mo_coalesce:
+    var found = false
+    for opd in expr.operands:
+      let item = resolve(opd)
+      if item.ok:
+        val = expr.scale * item.val + expr.offset
+        found = true
+        break
+    if not found:
+      return (false, 0.0, 0)
+  of mo_ln .. mo_norm_cdf:
     let x = need(expr.operands[0]) + expr.arg_offset
     if (expr.op in {mo_ln, mo_log10} and x <= 0.0) or (expr.op == mo_sqrt and x < 0.0):
       return (false, 0.0, 0)
@@ -486,9 +532,32 @@ proc eval_math_expr(
       of mo_floor: floor(x)
       of mo_ceil: ceil(x)
       of mo_round: round(x)
+      of mo_norm_cdf: 0.5 * (1.0 + erf(x / sqrt(2.0)))
       else:
         0.0
     val = expr.scale * mapped + expr.offset
+  of mo_interp1d:
+    let x = need(expr.operands[0]) + expr.arg_offset
+    let ks = expr.knots
+    let raw_y =
+      if ks.len == 1 or x <= ks[0].x:
+        ks[0].y
+      elif x >= ks[^1].x:
+        ks[^1].y
+      else:
+        var lo = 0
+        var hi = ks.len - 1
+        while hi - lo > 1:
+          let mid = (lo + hi) shr 1
+          if ks[mid].x <= x:
+            lo = mid
+          else:
+            hi = mid
+        let frac = (x - ks[lo].x) / (ks[hi].x - ks[lo].x)
+        ks[lo].y + frac * (ks[hi].y - ks[lo].y)
+    val = expr.scale * raw_y + expr.offset
+  of mo_fact_agg:
+    return (false, 0.0, 0)
   of mo_piecewise:
     let x = need(expr.operands[0])
     var matched = false
@@ -2842,6 +2911,7 @@ type
     rule_idx, salience: int
     asserted: seq[tuple[key, val: string]]
     alerts: seq[string]
+    outputs: seq[ReactiveOutput]
   GroundSupport = tuple[ground_id: string, salience: int, val: string]
   ReactiveBind = object
     name: string
@@ -2869,6 +2939,7 @@ type
     vacuously_eligible, sup_rank: seq[int]
     superseded_by: seq[seq[int]]
     binds: seq[ReactiveBind]
+    fact_agg_binds: seq[int]
     fact_alpha, meas_alpha, bind_alpha: Table[string, seq[int]]
     static_facts: seq[AtomEntry]
     static_by_key: Table[string, int]
@@ -2948,7 +3019,7 @@ func render_tpl(s: string, env: Table[string, string]): string =
 
 func build_pattern_meta(
   rule_idx: int, rule_id: string, conds, any_conds: seq[ReactiveCond],
-  asserts: seq[tuple[key, val: string]], alerts: seq[string],
+  asserts: seq[tuple[key, val: string]], alerts: seq[string], outputs: seq[ReactiveOutput],
 ): PatternRuleMeta =
   if any_conds.len > 0 or conds.anyIt(it.kind == rc_ncc):
     fail("pattern rule '" & rule_id & "' does not support any_conditions or ncc")
@@ -3002,6 +3073,11 @@ func build_pattern_meta(
     check_bound(fact.val)
   for alert in alerts:
     check_bound(alert)
+  for o in outputs:
+    check_bound(o.name)
+    check_bound(o.from_bind)
+    check_bound(o.unit)
+    check_bound(o.static_val)
   result.vars = toSeq(bound).sorted()
 
 proc stratify_patterns(rules: seq[ReactiveRule], pms: var seq[PatternRuleMeta]) =
@@ -3077,12 +3153,24 @@ func parse_reactive_cond(node: JsonNode): ReactiveCond =
   let key = node["key"].getStr()
   case kind
   of rc_present, rc_not_present:
-    ReactiveCond(kind: kind, key: key, str_val: node.getOrDefault("value").getStr(""))
+    var sv = node.getOrDefault("value").getStr("")
+    if sv.len == 0 and kind == rc_present and node.hasKey("val_var") and node["val_var"].kind == JString:
+      let vv = node["val_var"].getStr()
+      if vv.len > 0:
+        sv = if vv[0] == '{': vv else: "{" & vv & "}"
+    ReactiveCond(kind: kind, key: key, str_val: sv)
   of rc_eq, rc_ne:
     ReactiveCond(kind: kind, key: key, str_val: node["value"].getStr())
   of rc_gt, rc_gte, rc_lt, rc_lte:
     let lbl = ["", "", "", "reactive.gt", "reactive.gte", "reactive.lt", "reactive.lte", "", ""][ord(kind)]
-    ReactiveCond(kind: kind, key: key, num_val: get_finite_float(node["value"], lbl))
+    if node.hasKey("value_var") and node["value_var"].kind == JString and node["value_var"].getStr().len > 0:
+      let vv = node["value_var"].getStr()
+      let sv = if vv[0] == '{': vv else: "{" & vv & "}"
+      ReactiveCond(kind: kind, key: key, str_val: sv)
+    elif node.hasKey("value") and node["value"].kind == JString and has_vars(node["value"].getStr()):
+      ReactiveCond(kind: kind, key: key, str_val: node["value"].getStr())
+    else:
+      ReactiveCond(kind: kind, key: key, num_val: get_finite_float(node["value"], lbl))
   else:
     ReactiveCond(kind: rc_ncc)
 
@@ -3158,6 +3246,8 @@ proc compile_reactive_session*(spec_json: string): ReactiveSession =
       let deps = math_expr_deps(expr)
       for dep in deps:
         result.bind_alpha.add_unique_key(dep, bind_idx)
+      if expr.op == mo_fact_agg:
+        result.fact_agg_binds.add(bind_idx)
       result.binds.add(ReactiveBind(name: bind_name, expr: expr, deps: deps))
 
   var seen_rules = initHashSet[string]()
@@ -3185,7 +3275,12 @@ proc compile_reactive_session*(spec_json: string): ReactiveSession =
           if item.kind == JString:
             asserts.add((item.getStr(), "true"))
           else:
-            asserts.add((item["key"].getStr(), item.getOrDefault("value").getStr("true")))
+            let av =
+              if item.hasKey("value") and item["value"].kind != JNull:
+                json_as_str(item["value"])
+              else:
+                "true"
+            asserts.add((item["key"].getStr(), av))
 
       var outputs: seq[ReactiveOutput] = @[]
       if r.hasKey("outputs"):
@@ -3209,10 +3304,11 @@ proc compile_reactive_session*(spec_json: string): ReactiveSession =
         conds.anyIt(has_vars(it.key) or has_vars(it.str_val)) or
         any_conds.anyIt(has_vars(it.key) or has_vars(it.str_val)) or
         asserts.anyIt(has_vars(it.key) or has_vars(it.val)) or
-        alerts.anyIt(has_vars(it))
+        alerts.anyIt(has_vars(it)) or
+        outputs.anyIt(has_vars(it.name) or has_vars(it.from_bind) or has_vars(it.unit) or has_vars(it.static_val))
 
       if is_pat:
-        result.pattern_rules.add(build_pattern_meta(rule_idx, rule_id, conds, any_conds, asserts, alerts))
+        result.pattern_rules.add(build_pattern_meta(rule_idx, rule_id, conds, any_conds, asserts, alerts, outputs))
       else:
         for rc in conds:
           result.index_reactive_cond(rule_idx, rc)
@@ -3341,6 +3437,79 @@ proc recompute_binds(
         queue.incl(b.name)
         for ri in sess.meas_alpha.getOrDefault(b.name, @[]):
           dirty_rules.incl(ri)
+
+proc recompute_fact_agg_binds(
+  sess: ReactiveSession, dirty_rules: var HashSet[int]
+): HashSet[string] =
+  result = initHashSet[string]()
+  if sess.fact_agg_binds.len == 0:
+    return
+
+  for bi in sess.fact_agg_binds:
+    let b = sess.binds[bi]
+    let e = b.expr
+    let pfx = e.fact_prefix
+    let agg = e.agg_kind
+    var cnt = 0
+    var acc = 0.0
+
+    template visit_fact(fk, fv: string) =
+      if fk.startsWith(pfx):
+        if agg == "count":
+          inc cnt
+        else:
+          var parsed_ok = false
+          var num = 0.0
+          try:
+            num = parseFloat(fv)
+            parsed_ok = is_finite(num)
+          except ValueError:
+            if fv == "true":
+              num = 1.0
+              parsed_ok = true
+          if parsed_ok:
+            if cnt == 0:
+              acc = num
+            elif agg == "sum":
+              acc += num
+            elif agg == "max":
+              if num > acc:
+                acc = num
+            elif agg == "min":
+              if num < acc:
+                acc = num
+            inc cnt
+
+    for fk, fv in sess.user_facts.pairs:
+      visit_fact(fk, fv)
+    for fk, fv in sess.derived_facts.pairs:
+      if fk notin sess.user_facts:
+        visit_fact(fk, fv)
+
+    var ok = false
+    var val = 0.0
+    if cnt > 0:
+      val = e.scale * (if agg == "count": float64(cnt) else: acc) + e.offset
+      ok = is_finite(val)
+    elif e.has_default:
+      val = e.scale * e.default_val + e.offset
+      ok = is_finite(val)
+    elif agg == "count" and not e.omit_if_empty:
+      val = e.offset
+      ok = is_finite(val)
+
+    if ok:
+      let changed = (b.name notin sess.derived_meas) or abs(sess.derived_meas[b.name] - val) > div_eps
+      sess.derived_meas[b.name] = val
+      if changed:
+        result.incl(b.name)
+        for ri in sess.meas_alpha.getOrDefault(b.name, @[]):
+          dirty_rules.incl(ri)
+    elif b.name in sess.derived_meas:
+      sess.derived_meas.del(b.name)
+      result.incl(b.name)
+      for ri in sess.meas_alpha.getOrDefault(b.name, @[]):
+        dirty_rules.incl(ri)
 
 func pick_winning_support(supports: seq[TmsSupport]): TmsSupport =
   result = supports[0]
@@ -3487,7 +3656,18 @@ proc match_pattern_rule(
         return
       for meas_cond in meta.meas_conds:
         let m = sess.get_meas(render_tpl(meas_cond.cond.key, env))
-        if not m.ok or not cmp_meas(meas_cond.cond.kind, m.val, meas_cond.cond.num_val):
+        if not m.ok:
+          return
+        var target = meas_cond.cond.num_val
+        if meas_cond.cond.str_val.len > 0:
+          let rendered = render_tpl(meas_cond.cond.str_val, env)
+          try:
+            target = parseFloat(rendered)
+          except ValueError:
+            return
+          if classify(target) in {fcNan, fcInf, fcNegInf}:
+            return
+        if not cmp_meas(meas_cond.cond.kind, m.val, target):
           return
       if meta.neg_conds.anyIt(neg_hit(it, env)):
         return
@@ -3573,9 +3753,18 @@ proc eval_pattern_fixpoint(sess: ReactiveSession): HashSet[string] =
               index_live(fact.key, fact.val)
               added_any = true
           if ground_id notin new_active:
+            var rendered_outs: seq[ReactiveOutput] = @[]
+            for o in rule.outputs:
+              rendered_outs.add(ReactiveOutput(
+                name: render_tpl(o.name, match.env),
+                from_bind: render_tpl(o.from_bind, match.env),
+                unit: render_tpl(o.unit, match.env),
+                static_val: render_tpl(o.static_val, match.env),
+              ))
             new_active[ground_id] = GroundAct(
               ground_id: ground_id, rule_id: rule.id, rule_idx: meta.rule_idx, salience: rule.salience,
               asserted: asserted, alerts: rule.alerts.mapIt(render_tpl(it, match.env)),
+              outputs: rendered_outs,
               citation: if rule.citation.len > 0: render_tpl(rule.citation, match.env) else: match.citation,
               quote: if rule.quote.len > 0: render_tpl(rule.quote, match.env) else: match.quote,
             )
@@ -3725,44 +3914,61 @@ proc reactive_state_json_impl*(sess: ReactiveSession): JsonNode =
         node["quote"] = %quote
       active_prov[key] = node
 
+  template apply_output(oi: ReactiveOutput, src_id: string, sal: int) =
+    var cand_node: JsonNode = nil
+    if oi.from_bind.len > 0:
+      let m = sess.get_meas(oi.from_bind)
+      if m.ok:
+        cand_node = %*{
+          "value": round(m.val, output_round_digits), "unit": oi.unit,
+          "rule_id": src_id, "salience": sal,
+        }
+    else:
+      cand_node = %*{
+        "value": oi.static_val, "unit": oi.unit, "rule_id": src_id, "salience": sal,
+      }
+    if cand_node != nil:
+      if oi.name notin out_map:
+        out_map[oi.name] = cand_node
+      elif out_map[oi.name]["value"] != cand_node["value"]:
+        let winner = out_map[oi.name]
+        output_conflicts.add(%*{
+          "output": oi.name, "winner_rule_id": winner["rule_id"],
+          "winner_salience": winner["salience"], "winner_value": winner["value"],
+          "overridden_rule_id": src_id, "overridden_salience": sal,
+          "overridden_value": cand_node["value"],
+          "same_salience": winner["salience"].getInt() == sal,
+        })
+
+  var out_sources: seq[tuple[neg_sal, kind, ridx: int, key: string]] = @[]
   for ri in ordered:
     template r: untyped = sess.rules[ri]
     active_ids.add(r.id)
     for al in r.alerts:
       alert_set.incl(al)
     record_prov(r.id, r.citation, r.quote)
+    if r.outputs.len > 0:
+      out_sources.add((-r.salience, 0, ri, r.id))
 
-    for oi in r.outputs:
-      var cand_node: JsonNode = nil
-      if oi.from_bind.len > 0:
-        let m = sess.get_meas(oi.from_bind)
-        if m.ok:
-          cand_node = %*{
-            "value": round(m.val, output_round_digits), "unit": oi.unit,
-            "rule_id": r.id, "salience": r.salience,
-          }
-      else:
-        cand_node = %*{
-          "value": oi.static_val, "unit": oi.unit, "rule_id": r.id, "salience": r.salience,
-        }
-      if cand_node != nil:
-        if oi.name notin out_map:
-          out_map[oi.name] = cand_node
-        elif out_map[oi.name]["value"] != cand_node["value"]:
-          let winner = out_map[oi.name]
-          output_conflicts.add(%*{
-            "output": oi.name, "winner_rule_id": winner["rule_id"],
-            "winner_salience": winner["salience"], "winner_value": winner["value"],
-            "overridden_rule_id": r.id, "overridden_salience": r.salience,
-            "overridden_value": cand_node["value"],
-            "same_salience": winner["salience"].getInt() == r.salience,
-          })
   for gid in sorted_keys(sess.ground_active):
     let ga = sess.ground_active[gid]
     active_ids.add(gid)
     for al in ga.alerts:
       alert_set.incl(al)
     record_prov(gid, ga.citation, ga.quote)
+    if ga.outputs.len > 0:
+      out_sources.add((-ga.salience, 1, ga.rule_idx, gid))
+
+  out_sources.sort()
+  for src in out_sources:
+    if src.kind == 0:
+      let r = sess.rules[src.ridx]
+      for oi in r.outputs:
+        apply_output(oi, r.id, r.salience)
+    else:
+      let ga = sess.ground_active[src.key]
+      for oi in ga.outputs:
+        apply_output(oi, ga.ground_id, ga.salience)
   active_ids.sort()
 
   var fact_conflicts = newJArray()
@@ -3876,19 +4082,26 @@ proc reactive_update_impl*(
 
   if dirty_meas.len > 0:
     sess.recompute_binds(dirty_meas, dirty_rules)
-  if sess.pattern_rules.len == 0:
+  if sess.pattern_rules.len == 0 and sess.fact_agg_binds.len == 0:
     sess.propagate_reactive(dirty_rules)
   else:
     for _ in 0 ..< max_tms_steps:
       if dirty_rules.len > 0:
         sess.propagate_reactive(dirty_rules)
         dirty_rules.clear()
-      let pat_changed = sess.eval_pattern_fixpoint()
-      for fk in pat_changed:
-        for ri in sess.fact_alpha.getOrDefault(fk, @[]):
-          if ri in sess.active_rules or sess.has_all_positive_facts(sess.rules[ri]):
-            dirty_rules.incl(ri)
-      if dirty_rules.len == 0:
+      var pat_changed = initHashSet[string]()
+      if sess.pattern_rules.len > 0:
+        pat_changed = sess.eval_pattern_fixpoint()
+        for fk in pat_changed:
+          for ri in sess.fact_alpha.getOrDefault(fk, @[]):
+            if ri in sess.active_rules or sess.has_all_positive_facts(sess.rules[ri]):
+              dirty_rules.incl(ri)
+      var agg_changed = initHashSet[string]()
+      if sess.fact_agg_binds.len > 0:
+        agg_changed = sess.recompute_fact_agg_binds(dirty_rules)
+        if agg_changed.len > 0:
+          sess.recompute_binds(agg_changed, dirty_rules)
+      if dirty_rules.len == 0 and pat_changed.len == 0 and agg_changed.len == 0:
         break
   reactive_state_json_impl(sess)
 
@@ -3917,10 +4130,16 @@ proc reactive_snapshot_impl*(sess: ReactiveSession): JsonNode =
       var a_obj = newJObject()
       for af in ga.asserted:
         a_obj[af.key] = %af.val
-      ga_arr.add(%*{
+      var ga_node = %*{
         "ground_id": ga.ground_id, "rule_id": ga.rule_id, "salience": ga.salience,
         "asserted": a_obj, "alerts": ga.alerts, "citation": ga.citation, "quote": ga.quote,
-      })
+      }
+      if ga.outputs.len > 0:
+        var o_arr = newJArray()
+        for o in ga.outputs:
+          o_arr.add(%*{"name": o.name, "from_bind": o.from_bind, "unit": o.unit, "value": o.static_val})
+        ga_node["outputs"] = o_arr
+      ga_arr.add(ga_node)
     result["ground_active"] = ga_arr
 
 proc reactive_restore_impl*(sess: ReactiveSession, snap_json: string, recompute: bool = false): JsonNode =
@@ -4002,9 +4221,18 @@ proc reactive_restore_impl*(sess: ReactiveSession, snap_json: string, recompute:
           let vs = json_as_str(fv)
           ga_asserted.add((fk, vs))
           sess.ground_just.mgetOrPut(fk, @[]).add((gid, sal, vs))
+      var ga_outs: seq[ReactiveOutput] = @[]
+      if item.hasKey("outputs") and item["outputs"].kind == JArray:
+        for oi in item["outputs"].items:
+          ga_outs.add(ReactiveOutput(
+            name: oi.getOrDefault("name").getStr(""),
+            from_bind: oi.getOrDefault("from_bind").getStr(""),
+            unit: oi.getOrDefault("unit").getStr(""),
+            static_val: oi.getOrDefault("value").getStr(""),
+          ))
       sess.ground_active[gid] = GroundAct(
         ground_id: gid, rule_id: rid, rule_idx: id_to_idx.getOrDefault(rid, -1), salience: sal,
-        asserted: ga_asserted, alerts: opt_str_seq(item, "alerts"),
+        asserted: ga_asserted, alerts: opt_str_seq(item, "alerts"), outputs: ga_outs,
         citation: item.getOrDefault("citation").getStr(""), quote: item.getOrDefault("quote").getStr(""),
       )
   if snap.hasKey("tms_events") and snap["tms_events"].kind == JArray:

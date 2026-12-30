@@ -87,8 +87,13 @@ _MATH_OP_MAP = {
     'linear': 'linear', 'add': 'add', '+': 'add', 'sub': 'sub', '-': 'sub',
     'mul': 'mul', '*': 'mul', 'div': 'div', '/': 'div', 'ratio': 'div',
     'pow': 'pow', '**': 'pow', '^': 'pow', 'min': 'min', 'max': 'max', 'clamp': 'clamp',
+    'coalesce': 'coalesce', 'first': 'coalesce',
     'ln': 'ln', 'log': 'ln', 'log10': 'log10', 'exp': 'exp', 'sqrt': 'sqrt', 'abs': 'abs',
-    'floor': 'floor', 'ceil': 'ceil', 'round': 'round', 'piecewise': 'piecewise', 'step': 'piecewise',
+    'floor': 'floor', 'ceil': 'ceil', 'round': 'round',
+    'norm_cdf': 'norm_cdf', 'normal_cdf': 'norm_cdf', 'phi': 'norm_cdf',
+    'interp1d': 'interp1d', 'interp': 'interp1d', 'spline': 'interp1d',
+    'fact_agg': 'fact_agg', 'agg': 'fact_agg',
+    'piecewise': 'piecewise', 'step': 'piecewise',
 }
 _PIECEWISE_OP_MAP = {
     'lt': 'lt', '<': 'lt', 'lte': 'lte', '<=': 'lte', 'gt': 'gt', '>': 'gt',
@@ -216,7 +221,8 @@ def _pack_ground_active(handle: int, rec: dict[str, Any], rule_idx: int | None =
     return (
         handle, str(rec['ground_id']), int(ri), str(rec.get('rule_id') or ''),
         int(rec.get('salience', 0)), json.dumps(rec.get('asserted') or {}),
-        json.dumps(rec.get('alerts') or []), str(rec.get('citation') or ''), str(rec.get('quote') or ''),
+        json.dumps(rec.get('alerts') or []), json.dumps(rec.get('outputs') or []),
+        str(rec.get('citation') or ''), str(rec.get('quote') or ''),
     )
 
 def _reconcile_fact_winner(
@@ -252,6 +258,7 @@ def _build_pattern_meta(
     ri: int, rid: str, rname: str, sal: int, cite: str, qt: str,
     parsed_all: Sequence[tuple[str, str, str, float | None, list[str]]],
     parsed_any: Sequence[Any], r_asserts: Sequence[tuple[str, str]], r_alerts: list[str],
+    r_outputs: Sequence[tuple[str, str, str, str]] = (),
 ) -> dict[str, Any]:
     if parsed_any or any(op == 'ncc' for op, *_ in parsed_all):
         raise ValueError(f"pattern rule '{rid}' does not support any_conditions or ncc")
@@ -292,9 +299,10 @@ def _build_pattern_meta(
         _check_bound(c['str_val'])
     for s in (
         *(c['key'] for c in (*ne_c, *meas_c)),
-        *(c['str_val'] for c in ne_c),
+        *(c['str_val'] for c in (*ne_c, *meas_c)),
         *(x for pair in r_asserts for x in pair),
         *r_alerts,
+        *(x for tup in r_outputs for x in tup),
     ):
         _check_bound(s)
 
@@ -302,6 +310,7 @@ def _build_pattern_meta(
         rule_idx = ri, rule_id = rid, name = rname, salience = sal,
         pos_conds = pos_c, neg_conds = neg_c, ne_conds = ne_c, meas_conds = meas_c,
         asserts = [[fk, fv] for fk, fv in r_asserts], alerts = r_alerts,
+        outputs = [dict(name = nm, from_bind = fb, unit = un, value = sv) for nm, fb, un, sv in r_outputs],
         vars = sorted(bound), citation = cite, quote = qt,
     )
 
@@ -749,7 +758,7 @@ class PostgreSQLAdapter(DBAPIAdapter):
 _UNARY_MATH: dict[str, Callable[[float], float]] = dict(
     ln = math.log, log10 = math.log10, exp = math.exp, sqrt = math.sqrt,
     abs = abs, floor = lambda x: float(math.floor(x)), ceil = lambda x: float(math.ceil(x)),
-    round = round_half_away,
+    round = round_half_away, norm_cdf = lambda x: 0.5 * (1.0 + math.erf(x / math.sqrt(2.0))),
 )
 
 def _parse_operand(raw: Any, label: str) -> dict[str, Any]:
@@ -787,6 +796,8 @@ def _parse_math_expr(
         scale = opt_float(node, 'scale', 1.0, f'{label}.scale'),
         arg_offset = opt_float(node, 'arg_offset', 0.0, f'{label}.arg_offset'),
         terms = [], operands = [], has_lo = False, lo = None, has_hi = False, hi = None, cases = [],
+        knots = [], fact_prefix = '', agg_kind = 'sum', has_default = False, default_val = 0.0,
+        omit_if_empty = False,
     )
     unary_keys = ('var', 'arg', 'input', 'left')
 
@@ -803,7 +814,7 @@ def _parse_math_expr(
                      pow = (('base', 'left'), ('exponent', 'right')))
         lk, rk = pairs[op]
         expr['operands'] = [_parse_req_operand(node, lk, label), _parse_req_operand(node, rk, label)]
-    elif op in ('add', 'mul', 'min', 'max'):
+    elif op in ('add', 'mul', 'min', 'max', 'coalesce'):
         raw_vars = node.get('vars')
         if isinstance(raw_vars, list) and raw_vars:
             expr['operands'] = [_parse_operand(v, f'{label}.vars[{i}]') for i, v in enumerate(raw_vars)]
@@ -820,6 +831,34 @@ def _parse_math_expr(
                     break
         if not expr['has_lo'] and not expr['has_hi']:
             raise ValueError(f'{label} clamp requires "lo" or "hi"')
+    elif op == 'interp1d':
+        expr['operands'] = [_parse_req_operand(node, unary_keys, label)]
+        raw_knots = node.get('knots')
+        if not isinstance(raw_knots, list) or not raw_knots:
+            raise ValueError(f'{label} interp1d missing non-empty "knots"')
+        knots: list[list[float]] = []
+        for i, pt in enumerate(raw_knots):
+            if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+                raise ValueError(f'{label}.knots[{i}] must be [x, y]')
+            kx = finite_float(pt[0], f'{label}.knots[{i}][0]')
+            ky = finite_float(pt[1], f'{label}.knots[{i}][1]')
+            if i > 0 and kx <= knots[-1][0]:
+                raise ValueError(f'{label} interp1d knots must have strictly increasing x')
+            knots.append([kx, ky])
+        expr['knots'] = knots
+    elif op == 'fact_agg':
+        pfx = node.get('prefix')
+        if not isinstance(pfx, str) or not pfx:
+            raise ValueError(f'{label} fact_agg missing non-empty "prefix"')
+        expr['fact_prefix'] = pfx
+        agg_raw = str(node.get('agg', 'sum')).lower()
+        if agg_raw not in ('sum', 'count', 'max', 'min'):
+            raise ValueError(f"{label} fact_agg unknown agg '{agg_raw}'")
+        expr['agg_kind'] = agg_raw
+        if exists(node.get('default')):
+            expr['has_default'] = True
+            expr['default_val'] = finite_float(node['default'], f'{label}.default')
+        expr['omit_if_empty'] = bool(node.get('omit_if_empty', False))
     elif op == 'piecewise':
         expr['operands'] = [_parse_req_operand(node, unary_keys, label)]
         raw_cases = node.get('cases')
@@ -926,6 +965,37 @@ def _eval_math_expr(
             if not ok_hi:
                 return False, 0.0, 0
             val = min(val, hi_v)
+    elif op == 'coalesce':
+        for opd in expr['operands']:
+            ok, v = _resolve(opd)
+            if ok:
+                val = scale * v + offset
+                break
+        else:
+            return False, 0.0, 0
+    elif op == 'interp1d':
+        ok, raw_x = _resolve(expr['operands'][0])
+        if not ok:
+            return False, 0.0, 0
+        x = raw_x + float(expr['arg_offset'])
+        ks = expr['knots']
+        if len(ks) == 1 or x <= ks[0][0]:
+            raw_y = float(ks[0][1])
+        elif x >= ks[-1][0]:
+            raw_y = float(ks[-1][1])
+        else:
+            lo, hi = 0, len(ks) - 1
+            while hi - lo > 1:
+                mid = (lo + hi) >> 1
+                if ks[mid][0] <= x:
+                    lo = mid
+                else:
+                    hi = mid
+            frac = (x - ks[lo][0]) / (ks[hi][0] - ks[lo][0])
+            raw_y = float(ks[lo][1]) + frac * (float(ks[hi][1]) - float(ks[lo][1]))
+        val = scale * raw_y + offset
+    elif op == 'fact_agg':
+        return False, 0.0, 0
     elif op == 'piecewise':
         ok, x = _resolve(expr['operands'][0])
         if not ok:
@@ -1100,7 +1170,8 @@ def _schema_ddl(dialect: SQLDialect = POSTGRES_DIALECT) -> list[str]:
         f'CREATE TABLE IF NOT EXISTS r_session_atoms (handle_id {I}, pred {T}, a1 {T}, a2 {T}, a3 {T}, fact_key {T}, fact_val {T}, PRIMARY KEY (handle_id, fact_key))',
         'CREATE INDEX IF NOT EXISTS idx_r_satoms_p12 ON r_session_atoms(handle_id, pred, a1, a2)',
         'CREATE INDEX IF NOT EXISTS idx_r_satoms_p21 ON r_session_atoms(handle_id, pred, a2, a1)',
-        f'CREATE TABLE IF NOT EXISTS r_ground_active (handle_id {I}, ground_id {T}, rule_idx {I}, rule_id {T}, salience {I}, asserted_json {T}, alerts_json {T}, citation {T}, quote {T}, PRIMARY KEY (handle_id, ground_id))',
+        f'CREATE TABLE IF NOT EXISTS r_ground_active (handle_id {I}, ground_id {T}, rule_idx {I}, rule_id {T}, salience {I}, asserted_json {T}, alerts_json {T}, outputs_json {T} DEFAULT \'[]\', citation {T}, quote {T}, PRIMARY KEY (handle_id, ground_id))',
+        f"ALTER TABLE r_ground_active ADD COLUMN IF NOT EXISTS outputs_json {T} DEFAULT '[]'",
 
         # relational reasoning trace ledger
         f'CREATE TABLE IF NOT EXISTS es_trace_runs (run_id {I} PRIMARY KEY, engine_kind {T}, handle_id {I}, kb_id {I}, kb_name {T}, status {T}, summary_json {T})',
@@ -1289,6 +1360,7 @@ class RDBMSCore:
         self._h_not_present_cache: dict[int, list[int]] = {}
         self._r_kb_meta: dict[int, tuple[Any, ...]] = {}
         self._r_pat_cache: dict[int, tuple[frozenset[str], list[dict[str, Any]]]] = {}
+        self._r_agg_cache: dict[int, list[tuple[int, str, dict[str, Any]]]] = {}
         self._r_sess: dict[int, dict[str, Any]] = {}
 
         u = self.adapter.upsert_sql
@@ -1299,7 +1371,7 @@ class RDBMSCore:
         self._sql_up_df = u('r_derived_facts', ('handle_id', 'fact_key', 'fact_val', 'winner_rule_idx', 'winner_salience'), ('handle_id', 'fact_key'), ('fact_val', 'winner_rule_idx', 'winner_salience'))
         self._sql_ins_act = u('r_active_rules', ('handle_id', 'rule_idx'), ('handle_id', 'rule_idx'), ())
         self._sql_up_satom = u('r_session_atoms', ('handle_id', 'pred', 'a1', 'a2', 'a3', 'fact_key', 'fact_val'), ('handle_id', 'fact_key'), ('pred', 'a1', 'a2', 'a3', 'fact_val'))
-        self._sql_up_gact = u('r_ground_active', ('handle_id', 'ground_id', 'rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'citation', 'quote'), ('handle_id', 'ground_id'), ('rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'citation', 'quote'))
+        self._sql_up_gact = u('r_ground_active', ('handle_id', 'ground_id', 'rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'outputs_json', 'citation', 'quote'), ('handle_id', 'ground_id'), ('rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'outputs_json', 'citation', 'quote'))
         self.adapter.execute_ddl(_schema_ddl(self.dialect))
 
     @property
@@ -3157,8 +3229,15 @@ class RDBMSCore:
             raw_all, raw_any = list(r.get('conditions') or ()), list(r.get('any_conditions') or ())
             if not raw_all and not raw_any:
                 raise ValueError(f"reactive rule '{rid}' must define at least one condition or any_condition")
-            r_asserts = [(it, 'true') if isinstance(it, str) else (str(it['key']), str(it.get('value', 'true'))) for it in (r.get('assert_facts') or ())]
+            r_asserts = [(it, 'true') if isinstance(it, str) else (str(it['key']), json_as_str(it['value']) if exists(it.get('value')) else 'true') for it in (r.get('assert_facts') or ())]
             r_alerts = [str(al) for al in (r.get('alerts') or ())]
+            r_outputs: list[tuple[str, str, str, str]] = []
+            for o in r.get('outputs') or ():
+                if isinstance(o, str):
+                    r_outputs.append((o, '', '', 'active'))
+                else:
+                    raw_v = o.get('value')
+                    r_outputs.append((str(o['name']), str(o.get('from_bind') or ''), str(o.get('unit') or ''), '' if not exists(raw_v) else json_as_str(raw_v)))
 
             def _parse_c(c: dict[str, Any]) -> tuple[str, str, str, float | None, list[str]]:
                 op = _REACTIVE_OP_MAP.get(str(c.get('op', 'present')).lower())
@@ -3168,14 +3247,25 @@ class RDBMSCore:
                     return 'ncc', '', '', None, [str(x) for x in (c.get('keys') or ())]
                 key = str(c['key'])
                 if op in ('present', 'not_present', 'eq', 'ne'):
-                    return op, key, str(c['value']) if op in ('eq', 'ne') else str(c.get('value') or ''), None, []
-                return op, key, '', finite_float(c['value'], f'reactive.{op}'), []
+                    sval = str(c['value']) if op in ('eq', 'ne') else str(c.get('value') or '')
+                    if not sval and op == 'present' and c.get('val_var'):
+                        vv = str(c['val_var'])
+                        sval = vv if vv.startswith('{') else f'{{{vv}}}'
+                    return op, key, sval, None, []
+                if c.get('value_var'):
+                    vv = str(c['value_var'])
+                    return op, key, (vv if vv.startswith('{') else f'{{{vv}}}'), None, []
+                raw_v = c.get('value')
+                if isinstance(raw_v, str) and _has_vars(raw_v):
+                    return op, key, raw_v, None, []
+                return op, key, '', finite_float(raw_v, f'reactive.{op}'), []
 
             parsed_all, parsed_any = [_parse_c(c) for c in raw_all], [_parse_c(c) for c in raw_any]
             is_pat = (
                 any(_has_vars(k) or _has_vars(sv) for _, k, sv, _, _ in (*parsed_all, *parsed_any))
                 or any(_has_vars(fk) or _has_vars(fv) for fk, fv in r_asserts)
                 or any(_has_vars(al) for al in r_alerts)
+                or any(_has_vars(x) for tup in r_outputs for x in tup)
             )
 
             for grp, plist in (('all', parsed_all), ('any', parsed_any)):
@@ -3196,17 +3286,12 @@ class RDBMSCore:
 
             assert_rows.extend((ri, ai, fk, fv) for ai, (fk, fv) in enumerate(r_asserts))
             alert_rows.extend((ri, ali, al) for ali, al in enumerate(r_alerts))
-            for oi, o in enumerate(r.get('outputs') or ()):
-                if isinstance(o, str):
-                    out_rows.append((ri, oi, o, '', '', 'active'))
-                else:
-                    raw_v = o.get('value')
-                    out_rows.append((ri, oi, str(o['name']), str(o.get('from_bind') or ''), str(o.get('unit') or ''), '' if not exists(raw_v) else json_as_str(raw_v)))
+            out_rows.extend((ri, oi, nm, fb, un, sv) for oi, (nm, fb, un, sv) in enumerate(r_outputs))
 
             cite, qt = parse_provenance(r)
             sal, rname = int(r.get('salience', 0) or 0), str(r.get('name') or rid)
             if is_pat:
-                pat_metas.append(_build_pattern_meta(ri, rid, rname, sal, cite, qt, parsed_all, parsed_any, r_asserts, r_alerts))
+                pat_metas.append(_build_pattern_meta(ri, rid, rname, sal, cite, qt, parsed_all, parsed_any, r_asserts, r_alerts, r_outputs))
                 vac = 0
             else:
                 vac = int(
@@ -3276,14 +3361,30 @@ class RDBMSCore:
             cur.close()
         return kb_id
 
-    def _get_r_kb_meta(self, kb_id: int) -> tuple[int, int, int, int, bool, bool, bool, bool, bool]:
+    def _get_r_kb_meta(self, kb_id: int) -> tuple[int, int, int, int, bool, bool, bool, bool, bool, bool]:
         meta = self._r_kb_meta.get(kb_id)
         if not exists(meta):
             r = self.adapter.fetchone('SELECT num_rules, num_binds, indexed_fact_keys, indexed_meas_keys, has_ncc, has_supersedes, has_outputs, has_alerts FROM r_kbs WHERE kb_id = ?', (kb_id,))
             has_pat = exists(self.adapter.fetchone('SELECT 1 FROM r_pattern_rules WHERE kb_id = ? LIMIT 1', (kb_id,)))
-            meta = (int(r[0]), int(r[1]), int(r[2]), int(r[3]), bool(r[4]), bool(r[5]), bool(r[6]), bool(r[7]), has_pat)
+            has_agg = bool(self._get_r_agg_binds(kb_id))
+            meta = (int(r[0]), int(r[1]), int(r[2]), int(r[3]), bool(r[4]), bool(r[5]), bool(r[6]), bool(r[7]), has_pat, has_agg)
             self._r_kb_meta[kb_id] = meta
         return meta
+
+    def _get_r_agg_binds(self, kb_id: int) -> list[tuple[int, str, dict[str, Any]]]:
+        cached = self._r_agg_cache.get(kb_id)
+        if not exists(cached):
+            aggs: list[tuple[int, str, dict[str, Any]]] = []
+            for bi, bn, ej in self.adapter.fetchall(
+                'SELECT bind_idx, name, expr_json FROM r_binds WHERE kb_id = ? ORDER BY bind_idx ASC',
+                (kb_id,),
+            ):
+                expr = json.loads(ej)
+                if expr.get('op') == 'fact_agg':
+                    aggs.append((int(bi), str(bn), expr))
+            self._r_agg_cache[kb_id] = aggs
+            cached = aggs
+        return cached
 
     def _get_r_pat_data(self, kb_id: int) -> tuple[frozenset[str], list[dict[str, Any]]]:
         cached = self._r_pat_cache.get(kb_id)
@@ -3354,14 +3455,15 @@ class RDBMSCore:
             for fk, ri, sal, fv in self.adapter.fetchall('SELECT fact_key, rule_idx, salience, fact_val FROM r_justifications WHERE handle_id = ?', (handle,)):
                 just_map.setdefault(fk, []).append((ri, sal, fv))
         ground_active, ground_just = {}, {}
-        for gid, ri, rid, sal, aj, alj, cite, qt in self.adapter.fetchall(
-            'SELECT ground_id, rule_idx, rule_id, salience, asserted_json, alerts_json, citation, quote FROM r_ground_active WHERE handle_id = ?',
+        for gid, ri, rid, sal, aj, alj, oj, cite, qt in self.adapter.fetchall(
+            'SELECT ground_id, rule_idx, rule_id, salience, asserted_json, alerts_json, outputs_json, citation, quote FROM r_ground_active WHERE handle_id = ?',
             (handle,),
         ):
             asserted = json.loads(aj)
             ground_active[gid] = dict(
                 ground_id = gid, rule_idx = int(ri), rule_id = rid, salience = int(sal),
-                asserted = asserted, alerts = json.loads(alj), citation = cite, quote = qt,
+                asserted = asserted, alerts = json.loads(alj), outputs = json.loads(oj or '[]'),
+                citation = cite, quote = qt,
             )
             for fk, fv in asserted.items():
                 ground_just.setdefault(fk, []).append((gid, int(sal), str(fv)))
@@ -3457,7 +3559,7 @@ class RDBMSCore:
         measurements, derived_meas = sess['measurements'], sess['derived_meas']
         active_rules, just_map = sess['active_rules'], sess['just_map']
         ground_active, ground_just = sess['ground_active'], sess['ground_just']
-        num_rules, num_binds, idx_fk, idx_mk, has_ncc, has_sup, has_out, has_al, _ = self._get_r_kb_meta(kb_id)
+        num_rules, num_binds, idx_fk, idx_mk, has_ncc, has_sup, has_out, has_al, _, _ = self._get_r_kb_meta(kb_id)
 
         all_facts = {k: (user_facts[k] if k in user_facts else derived_facts[k]) for k in sorted(set(user_facts) | set(derived_facts))}
         active_rows = self.adapter.fetchall(
@@ -3481,6 +3583,8 @@ class RDBMSCore:
         out_map: dict[str, dict[str, Any]] = {}
         output_conflicts: list[dict[str, Any]] = []
         active_prov: dict[str, dict[str, str]] = {}
+        out_sources: list[tuple[int, int, int, str, int, list[tuple[str, str, str, str]]]] = []
+
         for ri, rid, sal, cite, qt in active_rows:
             active_ids.append(rid)
             rule_id_by_idx[ri] = rid
@@ -3488,11 +3592,29 @@ class RDBMSCore:
                 alert_set.update(alerts_by_rule.get(ri, ()))
             if cite or qt:
                 active_prov[rid] = {k: v for k, v in (('citation', cite), ('quote', qt)) if v}
-            for oname, fb, unit, sval in outputs_by_rule.get(ri, ()):
+            routs = outputs_by_rule.get(ri)
+            if routs:
+                out_sources.append((-sal, 0, ri, rid, sal, routs))
+
+        for gid, rec in sorted(ground_active.items(), key = lambda kv: (-kv[1]['salience'], kv[0])):
+            active_ids.append(gid)
+            alert_set.update(rec.get('alerts') or ())
+            if rec.get('citation') or rec.get('quote'):
+                active_prov[gid] = {k: rec[k] for k in ('citation', 'quote') if rec.get(k)}
+            gouts = rec.get('outputs') or ()
+            if gouts:
+                out_sources.append((
+                    -int(rec['salience']), 1, int(rec['rule_idx']), gid, int(rec['salience']),
+                    [(str(o.get('name') or ''), str(o.get('from_bind') or ''), str(o.get('unit') or ''), str(o.get('value') or '')) for o in gouts],
+                ))
+
+        out_sources.sort(key = lambda s: (s[0], s[1], s[2], s[3]))
+        for _, _, _, src_id, sal, olist in out_sources:
+            for oname, fb, unit, sval in olist:
                 mv = (measurements.get(fb) if fb in measurements else derived_meas.get(fb)) if fb else None
                 cand = (
-                    dict(value = round(mv, OUTPUT_ROUND_DIGITS), unit = unit, rule_id = rid, salience = sal) if (fb and exists(mv))
-                    else (dict(value = sval, unit = unit, rule_id = rid, salience = sal) if not fb else None)
+                    dict(value = round(mv, OUTPUT_ROUND_DIGITS), unit = unit, rule_id = src_id, salience = sal) if (fb and exists(mv))
+                    else (dict(value = sval, unit = unit, rule_id = src_id, salience = sal) if not fb else None)
                 )
                 if exists(cand):
                     if oname not in out_map:
@@ -3501,13 +3623,8 @@ class RDBMSCore:
                         w = out_map[oname]
                         output_conflicts.append(dict(
                             output = oname, winner_rule_id = w['rule_id'], winner_salience = w['salience'], winner_value = w['value'],
-                            overridden_rule_id = rid, overridden_salience = sal, overridden_value = cand['value'], same_salience = (w['salience'] == sal),
+                            overridden_rule_id = src_id, overridden_salience = sal, overridden_value = cand['value'], same_salience = (w['salience'] == sal),
                         ))
-        for gid, rec in sorted(ground_active.items(), key = lambda kv: (-kv[1]['salience'], kv[0])):
-            active_ids.append(gid)
-            alert_set.update(rec.get('alerts') or ())
-            if rec.get('citation') or rec.get('quote'):
-                active_prov[gid] = {k: rec[k] for k in ('citation', 'quote') if rec.get(k)}
         active_ids.sort()
 
         fact_conflicts = []
@@ -3613,18 +3730,115 @@ class RDBMSCore:
                 dirty_rules.update(self._alpha_beta_rules('r_alpha_meas', 'meas_key', kb_id, handle, sorted(changed)))
         return edges
 
+    def _recompute_fact_agg_binds(
+        self, kb_id: int, handle: int, sess: dict[str, Any], dirty_rules: set[int], prop_step: int,
+    ) -> tuple[set[str], list[tuple[Any, ...]]]:
+        agg_binds = self._get_r_agg_binds(kb_id)
+        if not agg_binds:
+            return set(), []
+        user_facts, derived_facts, derived_meas = sess['user_facts'], sess['derived_facts'], sess['derived_meas']
+        changed: set[str] = set()
+        upserts, dels, edges = [], [], []
+
+        for _, bn, e in agg_binds:
+            pfx, agg = str(e['fact_prefix']), str(e['agg_kind'])
+            scale, offset = float(e['scale']), float(e['offset'])
+            cnt, acc, matched_keys = 0, 0.0, []
+
+            def _visit(fk: str, fv: str):
+                nonlocal cnt, acc
+                if not fk.startswith(pfx):
+                    return
+                if agg == 'count':
+                    cnt += 1
+                    matched_keys.append(fk)
+                    return
+                num = None
+                try:
+                    parsed = float(fv)
+                    if math.isfinite(parsed):
+                        num = parsed
+                except (TypeError, ValueError):
+                    if fv == 'true':
+                        num = 1.0
+                if exists(num):
+                    if cnt == 0:
+                        acc = num
+                    elif agg == 'sum':
+                        acc += num
+                    elif agg == 'max':
+                        if num > acc:
+                            acc = num
+                    elif agg == 'min':
+                        if num < acc:
+                            acc = num
+                    cnt += 1
+                    matched_keys.append(fk)
+
+            for fk, fv in user_facts.items():
+                _visit(fk, fv)
+            for fk, fv in derived_facts.items():
+                if fk not in user_facts:
+                    _visit(fk, fv)
+
+            ok, val = False, 0.0
+            if cnt > 0:
+                val = scale * (float(cnt) if agg == 'count' else acc) + offset
+                ok = math.isfinite(val)
+            elif e.get('has_default'):
+                val = scale * float(e['default_val']) + offset
+                ok = math.isfinite(val)
+            elif agg == 'count' and not e.get('omit_if_empty'):
+                val = offset
+                ok = math.isfinite(val)
+
+            if ok:
+                is_chg = (bn not in derived_meas) or abs(derived_meas[bn] - val) > DIV_EPS
+                derived_meas[bn] = val
+                upserts.append((handle, bn, val))
+                if is_chg:
+                    changed.add(bn)
+                    if self.record_traces:
+                        edges.extend((fk, bn, f'BIND:{bn}', prop_step, 'bind') for fk in sorted(matched_keys))
+            elif bn in derived_meas:
+                del derived_meas[bn]
+                dels.append((handle, bn))
+                changed.add(bn)
+
+        if upserts:
+            self.adapter.executemany(self._sql_up_dm, upserts)
+        if dels:
+            self.adapter.executemany('DELETE FROM r_derived_meas WHERE handle_id = ? AND meas_key = ?', dels)
+        if changed:
+            dirty_rules.update(self._alpha_beta_rules('r_alpha_meas', 'meas_key', kb_id, handle, sorted(changed)))
+        return changed, edges
+
     def _match_pattern_rule_sql(
         self, kb_id: int, handle: int, sess: dict[str, Any], meta: dict[str, Any],
         static_preds: frozenset[str], live_preds: set[str],
     ) -> list[tuple[dict[str, str], list[str], str, str]]:
         measurements, derived_meas = sess['measurements'], sess['derived_meas']
 
-        def _meas_ok(cond: dict[str, Any], meas_key: str) -> bool:
+        def _meas_ok(cond: dict[str, Any], meas_key: str, env: dict[str, str] | None = None) -> bool:
             val = measurements.get(meas_key) if meas_key in measurements else derived_meas.get(meas_key)
-            return exists(val) and num_cmp(cond['op'], val, float(cond['num_val']))
+            if not exists(val):
+                return False
+            sval = cond.get('str_val') or ''
+            if sval and _has_vars(sval):
+                if not exists(env):
+                    return False
+                try:
+                    target = float(_render_tpl(sval, env))
+                except ValueError:
+                    return False
+                if not math.isfinite(target):
+                    return False
+            else:
+                target = float(cond['num_val'])
+            return num_cmp(cond['op'], val, target)
 
         # short-circuit literal measurement gates before touching SQL
-        if any(not _has_vars(c['key']) and not _meas_ok(c, c['key']) for c in meta['meas_conds']):
+        if any(not _has_vars(c['key']) and not _has_vars(c.get('str_val') or '') and not _meas_ok(c, c['key']) for c in meta['meas_conds']):
             return []
 
         # order live predicates first so joins anchor on the small session working memory
@@ -3720,7 +3934,7 @@ class RDBMSCore:
             if any(_render_tpl(c['key'], env) == _render_tpl(c['str_val'], env) for c in meta['ne_conds']):
                 continue
             meas_keys = [_render_tpl(c['key'], env) for c in meta['meas_conds']]
-            if not all(_meas_ok(c, mk) for c, mk in zip(meta['meas_conds'], meas_keys)):
+            if not all(_meas_ok(c, mk, env) for c, mk in zip(meta['meas_conds'], meas_keys)):
                 continue
 
             sources, provs = [], []
@@ -3788,9 +4002,19 @@ class RDBMSCore:
                                 live_preds.add(pred)
                                 rule_ins.append((handle, pred, a1, a2, a3, fk, fv))
                         if gid not in new_active:
+                            rendered_outs = [
+                                dict(
+                                    name = _render_tpl(o['name'], env),
+                                    from_bind = _render_tpl(o['from_bind'], env),
+                                    unit = _render_tpl(o['unit'], env),
+                                    value = _render_tpl(o['value'], env),
+                                )
+                                for o in (meta.get('outputs') or ())
+                            ]
                             new_active[gid] = dict(
                                 ground_id = gid, rule_idx = meta['rule_idx'], rule_id = rule_id, salience = salience,
                                 asserted = asserted, alerts = [_render_tpl(al, env) for al in meta['alerts']],
+                                outputs = rendered_outs,
                                 citation = _render_tpl(meta['citation'], env) if meta['citation'] else citation,
                                 quote = _render_tpl(meta['quote'], env) if meta['quote'] else quote,
                             )
@@ -3862,20 +4086,21 @@ class RDBMSCore:
                 if not self.record_traces:
                     continue
                 alert_dsts = [f'alert:{a}' for a in rec['alerts']]
+                out_dsts = [f"output:{o['name']}" for o in (rec.get('outputs') or ()) if o.get('name')]
                 fact_dsts = list(rec['asserted']) if is_act else ev_facts
-                produced = [*fact_dsts, *alert_dsts]
-                target = (alert_dsts or fact_dsts or [gid])[0]
+                produced = [*fact_dsts, *alert_dsts, *out_dsts]
+                target = (alert_dsts or out_dsts or fact_dsts or [gid])[0]
                 trace_steps.append((
                     'reactive_tms', hop, gid, rule_name, ev_kind, target,
                     'active' if is_act else 'retracted', float(is_act), rec['salience'],
                     json.dumps(ev_matched), json.dumps(produced), rec['citation'], rec['quote'],
                 ))
                 if is_act:
-                    dag_dsts = [*(fk for fk in rec['asserted'] if atom_ord.get(fk, 0) > 0), *alert_dsts]
+                    dag_dsts = [*(fk for fk in rec['asserted'] if atom_ord.get(fk, 0) > 0), *alert_dsts, *out_dsts]
                     trace_edges.extend(
                         (src, dst, gid, hop, 'activated')
                         for dst in dag_dsts for src in sources
-                        if src != dst and (dst.startswith('alert:') or atom_ord.get(src, 0) < atom_ord[dst])
+                        if src != dst and (dst.startswith(('alert:', 'output:')) or atom_ord.get(src, 0) < atom_ord[dst])
                     )
 
         ground_active.clear()
@@ -3891,7 +4116,7 @@ class RDBMSCore:
         measurements, derived_meas = sess['measurements'], sess['derived_meas']
         active_rules, just_map = sess['active_rules'], sess['just_map']
         ground_just, tms_events = sess['ground_just'], sess['tms_events']
-        _, _, _, _, has_ncc, has_sup, has_out, has_al, _ = self._get_r_kb_meta(kb_id)
+        _, _, _, _, has_ncc, has_sup, has_out, has_al, _, _ = self._get_r_kb_meta(kb_id)
 
         eval_cnt, prop_cnt = 0, 0
         for _ in range(MAX_TMS_STEPS):
@@ -4044,7 +4269,7 @@ class RDBMSCore:
         sess = self._get_r_sess(handle)
         kb_id, next_seq = sess['kb_id'], sess['next_event_seq']
         user_facts, measurements, derived_meas = sess['user_facts'], sess['measurements'], sess['derived_meas']
-        _, num_binds, *_, has_pat = self._get_r_kb_meta(kb_id)
+        _, num_binds, *_, has_pat, has_agg = self._get_r_kb_meta(kb_id)
 
         dirty_rules, dirty_meas, dirty_fkeys, dirty_mkeys = set(), set(), set(), set()
 
@@ -4113,7 +4338,7 @@ class RDBMSCore:
             last_eval, last_prop = 0, 0
             tms_event_rows, trace_steps, trace_edges = [], [], list(bind_edges)
 
-            for _ in range(MAX_TMS_STEPS if has_pat else 1):
+            for _ in range(MAX_TMS_STEPS if (has_pat or has_agg) else 1):
                 if dirty_rules:
                     p_eval, p_prop, next_seq = self._propagate_reactive(
                         kb_id, handle, sess, dirty_rules, last_prop, next_seq,
@@ -4122,18 +4347,31 @@ class RDBMSCore:
                     last_eval += p_eval
                     last_prop += p_prop
 
-                if not has_pat:
+                if not (has_pat or has_agg):
                     break
 
-                pat_changed, p_eval, p_prop, next_seq = self._eval_pattern_fixpoint(
-                    kb_id, handle, sess, last_prop, next_seq,
-                    tms_event_rows, trace_steps, trace_edges,
-                )
-                last_eval += p_eval
-                last_prop += p_prop
-                if pat_changed:
-                    dirty_rules.update(self._alpha_beta_rules('r_alpha_fact', 'fact_key', kb_id, handle, sorted(pat_changed)))
-                if not dirty_rules:
+                pat_changed: set[str] = set()
+                if has_pat:
+                    pat_changed, p_eval, p_prop, next_seq = self._eval_pattern_fixpoint(
+                        kb_id, handle, sess, last_prop, next_seq,
+                        tms_event_rows, trace_steps, trace_edges,
+                    )
+                    last_eval += p_eval
+                    last_prop += p_prop
+                    if pat_changed:
+                        dirty_rules.update(self._alpha_beta_rules('r_alpha_fact', 'fact_key', kb_id, handle, sorted(pat_changed)))
+
+                agg_changed: set[str] = set()
+                if has_agg:
+                    agg_changed, agg_edges = self._recompute_fact_agg_binds(kb_id, handle, sess, dirty_rules, last_prop)
+                    if agg_edges:
+                        trace_edges.extend(agg_edges)
+                    if agg_changed:
+                        dep_edges = self._recompute_reactive_binds(kb_id, handle, agg_changed, measurements, derived_meas, dirty_rules)
+                        if dep_edges:
+                            trace_edges.extend(dep_edges)
+
+                if not dirty_rules and not pat_changed and not agg_changed:
                     break
 
             if tms_event_rows:
@@ -4184,10 +4422,13 @@ class RDBMSCore:
         )
         if sess['ground_active']:
             ga_fields = ('ground_id', 'rule_id', 'salience', 'asserted', 'alerts', 'citation', 'quote')
-            snap_obj['ground_active'] = [
-                {k: rec[k] for k in ga_fields}
-                for _, rec in sorted(sess['ground_active'].items())
-            ]
+            ga_list = []
+            for _, rec in sorted(sess['ground_active'].items()):
+                item = {k: rec[k] for k in ga_fields}
+                if rec.get('outputs'):
+                    item['outputs'] = list(rec['outputs'])
+                ga_list.append(item)
+            snap_obj['ground_active'] = ga_list
         return json.dumps(snap_obj)
 
     def reactive_restore_json(self, handle: int, state_json: str, recompute: bool = False) -> str:

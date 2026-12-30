@@ -1,0 +1,244 @@
+# Declarative Pulmonology Clinical Safety, GLI-Global 2022/2017/2021, GOLD 2024/2025, GINA 2024 & ILD Rules
+# Citations:
+#   - Bowerman C et al., AJRCCM 2023;207(6):768-774 (GLI-Global 2022 Race-Neutral Spirometry)
+#   - Stanojevic S et al., ERJ 2017;50(3):1700010 (GLI-2017 Gas Transfer / DLCO)
+#   - Hall GL et al., ERJ 2021;57(2):2000289 (GLI-2021 Static Lung Volumes)
+#   - Stanojevic S et al., ERJ 2022;60(1):2101499 (ERS/ATS 2022 PFT Interpretive Standard)
+#   - GOLD 2024/2025 Global Strategy for Prevention, Diagnosis and Management of COPD
+#   - GINA 2024 Global Strategy for Asthma Management and Prevention
+#   - Lim WS et al., Thorax 2003;58:377-382 (CURB-65 CAP Severity)
+#   - Celli BR et al., NEJM 2004;350:1005-1012 (BODE Index)
+#   - Silberg J et al., Stanford UniTox Pulmonary Toxicity (FDA DailyMed SPL)
+
+drug_classes:
+  nonselective_beta_blocker:
+    - propranolol
+    - nadolol
+    - sotalol
+    - timolol
+    - carvedilol
+    - labetalol
+    - pindolol
+  saba:
+    - albuterol
+    - levalbuterol
+    - terbutaline
+  laba:
+    - salmeterol
+    - formoterol
+    - vilanterol
+    - olodaterol
+    - indacaterol
+  ics:
+    - budesonide
+    - fluticasone
+    - beclomethasone
+    - mometasone
+    - ciclesonide
+    - budesonide_formoterol
+    - fluticasone_salmeterol
+    - fluticasone_vilanterol
+    - fluticasone_umeclidinium_vilanterol
+  nsaid_or_aspirin:
+    - aspirin
+    - ibuprofen
+    - naproxen
+    - ketorolac
+    - indomethacin
+    - diclofenac
+    - meloxicam
+    - ketoprofen
+  respiratory_depressant:
+    - morphine
+    - hydromorphone
+    - oxycodone
+    - fentanyl
+    - methadone
+    - codeine
+    - lorazepam
+    - alprazolam
+    - diazepam
+    - clonazepam
+    - midazolam
+    - zolpidem
+  high_notoriety_ild_culprit:
+    - amiodarone
+    - bleomycin
+    - methotrexate
+    - nitrofurantoin
+    - pembrolizumab
+    - nivolumab
+    - ipilimumab
+    - atezolizumab
+    - durvalumab
+    - trastuzumab_deruxtecan
+    - busulfan
+    - carmustine
+    - everolimus
+    - sirolimus
+    - cyclophosphamide
+    - gefitinib
+    - osimertinib
+
+drug_aliases:
+  albuterol: [proair, ventolin, proventil, salbutamol]
+  levalbuterol: [xopenex]
+  budesonide_formoterol: [symbicort]
+  fluticasone_salmeterol: [advair, wixela]
+  fluticasone_vilanterol: [breo]
+  fluticasone_umeclidinium_vilanterol: [trelegy]
+  tiotropium: [spiriva]
+  tiotropium_olodaterol: [stiolto]
+  umeclidinium_vilanterol: [anoro]
+  salmeterol: [serevent]
+  formoterol: [perforomist, foradil]
+  budesonide: [pulmicort]
+  fluticasone: [flovent, arnuity]
+  montelukast: [singulair]
+  dupilumab: [dupixent]
+  omalizumab: [xolair]
+  mepolizumab: [nucala]
+  benralizumab: [fasenra]
+  tezepelumab: [tezspire]
+  pirfenidone: [esbriet]
+  nintedanib: [ofev]
+  propranolol: [inderal]
+  nadolol: [corgard]
+  carvedilol: [coreg]
+  sotalol: [betapace]
+  amiodarone: [cordarone, pacerone]
+  bleomycin: [blenoxane]
+  nitrofurantoin: [macrobid, macrodantin]
+  methotrexate: [trexall, otrexup]
+  pembrolizumab: [keytruda]
+  nivolumab: [opdivo]
+  trastuzumab_deruxtecan: [enhertu]
+  ibuprofen: [advil, motrin]
+  aspirin: [ecotrin, bayer]
+  acetaminophen: [tylenol, paracetamol]
+  amlodipine: [norvasc]
+  azithromycin: [zithromax, zpak]
+  amoxicillin: [amoxil]
+  doxycycline: [vibramycin]
+  ceftriaxone: [rocephin]
+
+safety_rules:
+  - id: PULM_AVOID_NONSELECTIVE_BB_ASTHMA
+    severity: avoid
+    class: nonselective_beta_blocker
+    hazard: severe_bronchospasm
+    gate: asthma
+    any_conditions:
+      - {key: condition:asthma, op: present}
+      - {key: chronic:asthma, op: present}
+      - {key: hypothesis:asthma_exacerbation, op: present}
+    citation: "GINA 2024 Global Strategy for Asthma Management & FDA Beta-Blocker Boxed Warning"
+    quote: "Non-selective beta-blockers (propranolol, nadolol, carvedilol, sotalol, timolol) are contraindicated in asthma due to beta-2 blockade precipitating life-threatening bronchospasm."
+
+  - id: PULM_AVOID_SABA_MONO_ASTHMA
+    severity: avoid
+    class: saba
+    hazard: saba_only_monotherapy
+    gate: asthma_without_ics
+    require_not_facts:
+      - pulm_class_active:ics
+    any_conditions:
+      - {key: condition:asthma, op: present}
+      - {key: chronic:asthma, op: present}
+      - {key: hypothesis:asthma_exacerbation, op: present}
+    citation: "GINA 2024 Track 1 & Track 2 (Box 3-4A)"
+    quote: "GINA no longer recommends SABA-only treatment for asthma in adults or adolescents due to increased risk of severe exacerbations and asthma-related death; pair with ICS."
+
+  - id: PULM_AVOID_LABA_MONO_ASTHMA
+    severity: avoid
+    class: laba
+    hazard: laba_monotherapy_death
+    gate: asthma_without_ics
+    require_not_facts:
+      - pulm_class_active:ics
+    any_conditions:
+      - {key: condition:asthma, op: present}
+      - {key: chronic:asthma, op: present}
+      - {key: hypothesis:asthma_exacerbation, op: present}
+    citation: "FDA LABA Boxed Warning & GINA 2024"
+    quote: "LABA monotherapy without concomitant ICS is contraindicated in asthma due to increased risk of asthma-related death."
+
+  - id: PULM_AVOID_NSAID_ASPIRIN_AERD
+    severity: avoid
+    class: nsaid_or_aspirin
+    hazard: aerd_bronchospasm
+    gate: aspirin_exacerbated_respiratory_disease
+    any_conditions:
+      - {key: condition:aerd, op: present}
+      - {key: chronic:aerd, op: present}
+      - {key: condition:samter_triad, op: present}
+      - {key: chronic:aspirin_exacerbated_respiratory_disease, op: present}
+      - {key: allergy:aspirin_respiratory, op: present}
+    citation: "GINA 2024 AERD Guidance & AAAAI Practice Parameter"
+    quote: "COX-1 inhibiting NSAIDs and aspirin precipitate acute severe bronchospasm and laryngospasm in Aspirin-Exacerbated Respiratory Disease (AERD / Samter triad)."
+
+  - id: PULM_AVOID_RESP_DEPRESSANT_HYPERCAPNIC_COPD
+    severity: avoid
+    class: respiratory_depressant
+    hazard: hypercapnic_respiratory_failure
+    gate: copd_with_hypercapnia
+    require_meas:
+      - {key: paco2, op: gte, value: 45.0}
+    any_conditions:
+      - {key: condition:copd, op: present}
+      - {key: chronic:copd, op: present}
+      - {key: hypothesis:copd_exacerbation, op: present}
+    citation: "GOLD 2024/2025 COPD Guideline & FDA Opioid/Benzodiazepine Boxed Warning"
+    quote: "Avoid sedatives, benzodiazepines, and opioids in hypercapnic COPD (PaCO2 >= 45 mmHg) due to blunted central ventilatory drive and acute-on-chronic respiratory arrest."
+
+  - id: PULM_AVOID_BLEOMYCIN_HIGH_FIO2
+    severity: avoid
+    drugs: [bleomycin]
+    hazard: oxygen_augmented_pulmonary_fibrosis
+    gate: fio2_gt_30pct_or_active_ild
+    any_conditions:
+      - {key: fio2, op: gt, value: 0.30}
+      - {key: condition:interstitial_lung_disease, op: present}
+      - {key: chronic:interstitial_lung_disease, op: present}
+      - {key: condition:pulmonary_fibrosis, op: present}
+    citation: "FDA Bleomycin Boxed Warning & ATS/ERS Drug-Induced ILD Statement"
+    quote: "Bleomycin carries a boxed warning for fatal pulmonary fibrosis (~10% pneumonitis); avoid FiO2 > 0.30 and avoid bleomycin in pre-existing ILD or severely reduced DLCO."
+
+  - id: PULM_AVOID_ICS_COPD_LOW_EOS_PNEUMONIA
+    severity: avoid
+    class: ics
+    hazard: recurrent_pneumonia_low_eosinophils
+    gate: copd_eos_lt_100_pneumonia_history
+    require_meas:
+      - {key: blood_eosinophils, op: lt, value: 100.0}
+    any_conditions:
+      - {key: condition:recurrent_pneumonia, op: present}
+      - {key: chronic:recurrent_pneumonia, op: present}
+      - {key: condition:mycobacterial_infection, op: present}
+    citation: "GOLD 2024/2025 COPD Guideline Figure 3.7 (Factors Against ICS Use)"
+    quote: "GOLD strongly recommends AGAINST inhaled corticosteroids in COPD patients with blood eosinophils < 100 cells/uL and repeated pneumonia events or mycobacterial infection."
+
+  - id: PULM_CAUTION_AMIODARONE_ILD
+    severity: caution
+    drugs: [amiodarone]
+    hazard: amiodarone_pulmonary_toxicity
+    gate: pre_existing_ild_or_low_dlco
+    any_conditions:
+      - {key: condition:interstitial_lung_disease, op: present}
+      - {key: chronic:interstitial_lung_disease, op: present}
+      - {key: condition:pulmonary_fibrosis, op: present}
+      - {key: dlco_pct_pred, op: lt, value: 60.0}
+    citation: "FDA Amiodarone Boxed Warning & Fleischner Society Drug-Related Pneumonitis"
+    quote: "Amiodarone carries a boxed warning for potentially fatal interstitial pneumonitis/fibrosis; avoid or closely monitor PFTs/DLCO in pre-existing ILD or DLCO < 60% predicted."
+
+  - id: PULM_CAUTION_NITROFURANTOIN_CHRONIC_FIBROSIS
+    severity: caution
+    drugs: [nitrofurantoin]
+    hazard: chronic_pulmonary_fibrosis
+    gate: pre_existing_ild_or_elderly_chronic
+    any_conditions:
+      - {key: condition:interstitial_lung_disease, op: present}
+      - {key: chronic:interstitial_lung_disease, op: present}
+      - {key: condition:chronic_uti_prophylaxis, op: present}
+    citation: "AGS Beers Criteria 2023 & FDA Nitrofurantoin SPL"
+    quote: "Long-term nitrofurantoin prophylaxis causes irreversible interstitial pulmonary fibrosis; monitor for dyspnea/cough and avoid in pre-existing ILD."

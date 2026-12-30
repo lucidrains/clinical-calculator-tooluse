@@ -1,6 +1,6 @@
 [project]
 name = "clinical-calculator-tooluse"
-version = "0.0.4"
+version = "0.0.5"
 description = "Clinical Calculator Tool Use"
 authors = [
     { name = "Phil Wang", email = "lucidrains@gmail.com" }
@@ -80,7 +80,8 @@ exclude = [
     "**/*.pyo",
     "**/*.so",
     "**/*.dylib",
-    "**/*.hash"
+    "**/*.hash",
+    "clinical_calculator_tooluse/kbs/*.json.gz"
 ]
 
 [tool.hatch.build.targets.wheel]

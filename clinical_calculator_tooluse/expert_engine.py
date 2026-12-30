@@ -52,8 +52,9 @@ REACTIVE_OPS = frozenset({
 })
 MATH_OPS = frozenset({
     'linear', 'ratio', 'div', '/', 'add', '+', 'sub', '-', 'mul', '*', 'pow', '**', '^',
-    'min', 'max', 'clamp', 'ln', 'log', 'log10', 'exp', 'sqrt', 'abs',
-    'floor', 'ceil', 'round', 'piecewise', 'step',
+    'min', 'max', 'clamp', 'coalesce', 'first', 'ln', 'log', 'log10', 'exp', 'sqrt', 'abs',
+    'floor', 'ceil', 'round', 'norm_cdf', 'normal_cdf', 'phi',
+    'interp1d', 'interp', 'spline', 'fact_agg', 'agg', 'piecewise', 'step',
 })
 BIND_OPS = MATH_OPS
 PIECEWISE_OPS = frozenset({'lt', '<', 'lte', '<=', 'gt', '>', 'gte', '>=', 'eq', '==', 'else', 'default'})
@@ -79,7 +80,8 @@ _DERIVED_MEAS_PREFIXES = (
 _DERIVED_MEAS_SUFFIXES = ('_baseline', '_delta_from_baseline', '_ratio_to_baseline')
 _PROFILE_MEAS_KEYS = frozenset({
     'sex_female', 'bmi', 'ibw_kg', 'adj_bw_kg', 'bsa_m2', 'age_adjusted_ddimer_uln',
-    'cockcroft_gault_crcl', 'ckd_epi_egfr', 'bedside_schwartz_egfr',
+    'cockcroft_gault_crcl', 'ckd_epi_egfr', 'ckd_epi_cr_cysc_egfr', 'ckd_epi_cysc_egfr',
+    'bedside_schwartz_egfr',
     'child_pugh_score', 'gestational_age_weeks', 'trimester',
     'birth_gestational_age_weeks', 'postmenstrual_age_weeks',
     'age_years', 'age_days', 'age_months',
@@ -135,6 +137,30 @@ ANALYTE_UNITS: dict[str, dict[str, tuple[float, float]]] = {
         'inch': (0., 2.54), 'inches': (0., 2.54), 'ft': (0., 30.48), 'feet': (0., 30.48),
     },
     'pressure': {'mmhg': (0., 1.), 'kpa': (0., 7.50061683)},
+    'cystatin_c': {'mg/l': (0., 1.), 'ug/ml': (0., 1.), 'mg/dl': (0., 10.)},
+    'uacr': {'mg/g': (0., 1.), 'ug/mg': (0., 1.), 'mg/mmol': (0., 8.84), 'g/g': (0., 1000.)},
+    'upcr': {'mg/g': (0., 1.), 'ug/mg': (0., 1.), 'g/g': (0., 1000.), 'mg/mmol': (0., 8.84)},
+    'phosphorus': {'mg/dl': (0., 1.), 'mmol/l': (0., 3.097)},
+    'magnesium': {'mg/dl': (0., 1.), 'mmol/l': (0., 2.431), 'meq/l': (0., 1.215)},
+    'uric_acid': {'mg/dl': (0., 1.), 'umol/l': (0., 1. / 59.48), 'micromol/l': (0., 1. / 59.48), 'mmol/l': (0., 16.81)},
+    'pth': {'pg/ml': (0., 1.), 'ng/l': (0., 1.), 'pmol/l': (0., 9.43)},
+    'volume': {'l': (0., 1.), 'liter': (0., 1.), 'liters': (0., 1.), 'ml': (0., 1e-3)},
+    'flow': {'l/s': (0., 1.), 'l/sec': (0., 1.), 'l/min': (0., 1. / 60.)},
+    'fio2': {'fraction': (0., 1.), 'ratio': (0., 1.), 'pct': (0., 0.01), '%': (0., 0.01), 'percent': (0., 0.01)},
+    'dlco': {'ml/min/mmhg': (0., 1.), 'mmol/min/kpa': (0., 2.987)},
+    'd_dimer': {'ng/ml': (0., 1.), 'ug/l': (0., 1.), 'mg/l': (0., 1000.), 'ug/ml': (0., 1000.)},
+    'eosinophils': {
+        **{u: (0., 1.) for u in ('cells/ul', '/ul', 'ul', '/mm^3', 'mm^3', 'perul')},
+        **{u: (0., 1000.) for u in ('10^9/l', 'x10^9/l', 'k/ul', '10^3/ul', 'x10^3/ul')},
+    },
+    'crp': {'mg/l': (0., 1.), 'ug/ml': (0., 1.), 'mg/dl': (0., 10.)},
+    'cd4': {
+        **{u: (0., 1.) for u in ('cells/ul', '/ul', 'ul', 'cells/mm^3', '/mm^3', 'mm^3')},
+        **{u: (0., 1000.) for u in ('10^9/l', 'x10^9/l', 'k/ul', '10^3/ul')},
+    },
+    'mic': {'mg/l': (0., 1.), 'ug/ml': (0., 1.), 'mcg/ml': (0., 1.)},
+    'disk_mm': {'mm': (0., 1.), 'cm': (0., 10.)},
+    'vancomycin_level': {'mg/l': (0., 1.), 'ug/ml': (0., 1.), 'mcg/ml': (0., 1.)},
     'time': {
         **{u: (0., 1.) for u in ('h', 'hr', 'hrs', 'hour', 'hours')},
         **{u: (0., 1. / 60.) for u in ('min', 'mins', 'minute', 'minutes')},
@@ -938,6 +964,7 @@ def derive_patient_profile_metrics(
         crcl = max(0., ((140. - age_f) * wt_cg) / (72. * scr) * sex_factor)
         d_meas['cockcroft_gault_crcl'] = round(crcl, DEFAULT_SCORE_DIGITS)
 
+    cysc = _safe_float(current_meas.get('cystatin_c', current_meas.get('serum_cystatin_c')))
     if not is_ped and exists(age_f) and exists(sex_norm) and exists(scr) and scr > CF_EPS:
         kappa = 0.7 if sex_norm == 'female' else 0.9
         alpha = -0.241 if sex_norm == 'female' else -0.302
@@ -948,6 +975,29 @@ def derive_patient_profile_metrics(
         d_meas['ckd_epi_egfr'] = egfr_round
         if 'egfr' not in current_meas:
             d_meas['egfr'] = egfr_round
+
+    if not is_ped and exists(age_f) and exists(sex_norm) and exists(cysc) and cysc > CF_EPS:
+        c_ratio = cysc / 0.8
+        cysc_sex = 0.932 if sex_norm == 'female' else 1.0
+        cysc_egfr = 133. * (min(c_ratio, 1.) ** -0.499) * (max(c_ratio, 1.) ** -1.328) * (0.996 ** age_f) * cysc_sex
+        d_meas['ckd_epi_cysc_egfr'] = round(max(0., cysc_egfr), DEFAULT_SCORE_DIGITS)
+        if exists(scr) and scr > CF_EPS:
+            # Inker et al., NEJM 2021 race-free combined Cr-CysC equation (KDIGO 2024 preferred confirmatory eGFR)
+            kappa_cc = 0.7 if sex_norm == 'female' else 0.9
+            alpha_cc = -0.219 if sex_norm == 'female' else -0.144
+            sex_cc = 0.963 if sex_norm == 'female' else 1.0
+            sr = scr / kappa_cc
+            cc_egfr = (
+                135. * (min(sr, 1.) ** alpha_cc) * (max(sr, 1.) ** -0.544)
+                * (min(c_ratio, 1.) ** -0.323) * (max(c_ratio, 1.) ** -0.778)
+                * (0.9961 ** age_f) * sex_cc
+            )
+            cc_round = round(max(0., cc_egfr), DEFAULT_SCORE_DIGITS)
+            d_meas['ckd_epi_cr_cysc_egfr'] = cc_round
+            if 'egfr' not in current_meas:
+                d_meas['egfr'] = cc_round
+        elif 'egfr' not in current_meas and 'egfr' not in d_meas:
+            d_meas['egfr'] = d_meas['ckd_epi_cysc_egfr']
 
     # Bedside Schwartz (2009) pediatric eGFR (validated ages 1-17y; NOT applied <1y immature neonatal kidneys)
     if is_ped and exists(age_f) and age_f >= 1.0 and exists(height_cm) and exists(scr) and scr > CF_EPS:
@@ -1171,6 +1221,12 @@ def _kb_format(p: Path) -> tuple[str, bool]:
 
 def load_kb(path: str | Path) -> dict[str, Any]:
     p = Path(path)
+    if not p.exists():
+        hint = (
+            " Run `python3 scripts/fetch_kbs.py` (or `just kb-fetch`) to download and compile public KBs."
+            if p.name.endswith('.json.gz') else ''
+        )
+        raise FileNotFoundError(f'KB file not found: {p}.{hint}')
     fmt, is_gz = _kb_format(p)
     if is_gz:
         with gzip.open(p, 'rt', encoding = 'utf-8') as fh:
@@ -1313,12 +1369,35 @@ def validate_math_expr(
     elif op in ('pow', '**', '^'):
         if not (('base' in node or 'left' in node) and ('exponent' in node or 'right' in node)):
             raise ValueError(f'{label}: pow requires base/exponent or left/right')
-    elif op in ('add', '+', 'mul', '*', 'min', 'max'):
+    elif op in ('add', '+', 'mul', '*', 'min', 'max', 'coalesce', 'first'):
         if not node.get('vars') and not ('left' in node and 'right' in node):
             raise ValueError(f'{label}: {op} requires "vars" or ("left", "right")')
     elif op == 'clamp':
         if not has_arg or not any(k in node for k in ('lo', 'min', 'hi', 'max')):
             raise ValueError(f'{label}: clamp missing argument or bounds')
+    elif op in ('interp1d', 'interp', 'spline'):
+        knots = node.get('knots')
+        if not has_arg or not isinstance(knots, list) or not knots:
+            raise ValueError(f'{label}: interp1d missing argument or non-empty "knots"')
+        prev_x = None
+        for i, pt in enumerate(knots):
+            if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+                raise ValueError(f'{label}.knots[{i}]: must be [x, y]')
+            _check_finite(pt[0], f'{label}.knots[{i}][0]')
+            _check_finite(pt[1], f'{label}.knots[{i}][1]')
+            kx = float(pt[0])
+            if exists(prev_x) and kx <= prev_x:
+                raise ValueError(f'{label}: interp1d knots must have strictly increasing x')
+            prev_x = kx
+    elif op in ('fact_agg', 'agg'):
+        pfx = node.get('prefix')
+        if not isinstance(pfx, str) or not pfx:
+            raise ValueError(f'{label}: fact_agg missing non-empty "prefix"')
+        agg_k = str(node.get('agg', 'sum')).lower()
+        if agg_k not in ('sum', 'count', 'max', 'min'):
+            raise ValueError(f'{label}: fact_agg unknown agg {agg_k!r}')
+        if exists(node.get('default')):
+            _check_finite(node['default'], f'{label}.default')
     elif op in ('piecewise', 'step'):
         cases = node.get('cases', [])
         if not has_arg or not cases:
@@ -1341,6 +1420,9 @@ _UNARY_MATH_FNS = dict(
     exp = math.exp,
     sqrt = lambda a: math.sqrt(a) if a >= 0. else None,
     abs = abs, floor = math.floor, ceil = math.ceil, round = round,
+    norm_cdf = lambda a: 0.5 * (1. + math.erf(a / math.sqrt(2.))),
+    normal_cdf = lambda a: 0.5 * (1. + math.erf(a / math.sqrt(2.))),
+    phi = lambda a: 0.5 * (1. + math.erf(a / math.sqrt(2.))),
 )
 
 def eval_math_expr_py(node: dict[str, Any], env: dict[str, float]) -> float | None:
@@ -1431,6 +1513,37 @@ def eval_math_expr_py(node: dict[str, Any], env: dict[str, float]) -> float | No
             return None
         clamped = max(lo, a) if exists(lo) else a
         val = min(hi, clamped) if exists(hi) else clamped
+
+    elif op in ('coalesce', 'first'):
+        for operand in (node.get('vars') or [node.get('left'), node.get('right')]):
+            rv = _resolve(operand)
+            if exists(rv):
+                val = scale * rv + offset
+                break
+
+    elif op in ('interp1d', 'interp', 'spline'):
+        a = _arg0()
+        ks = node.get('knots') or ()
+        if exists(a) and ks:
+            x = a + (float(node['arg_offset']) if is_finite_number(node.get('arg_offset')) else 0.)
+            if len(ks) == 1 or x <= float(ks[0][0]):
+                ry = float(ks[0][1])
+            elif x >= float(ks[-1][0]):
+                ry = float(ks[-1][1])
+            else:
+                lo, hi = 0, len(ks) - 1
+                while hi - lo > 1:
+                    mid = (lo + hi) >> 1
+                    if float(ks[mid][0]) <= x:
+                        lo = mid
+                    else:
+                        hi = mid
+                frac = (x - float(ks[lo][0])) / (float(ks[hi][0]) - float(ks[lo][0]))
+                ry = float(ks[lo][1]) + frac * (float(ks[hi][1]) - float(ks[lo][1]))
+            val = scale * ry + offset
+
+    elif op in ('fact_agg', 'agg'):
+        return None
 
     elif op in ('piecewise', 'step'):
         a = _arg0()
@@ -1762,13 +1875,17 @@ def validate_reactive_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError(f'reactive rule {rid} condition missing "key"')
 
             if op in _NUM_INEQ_OPS:
-                if 'value' not in c or not exists(c.get('value')):
-                    raise ValueError(f'reactive rule {rid} numeric condition missing "value"')
-                _check_finite(c.get('value'), f'reactive rule {rid} numeric condition')
+                has_vvar = isinstance(c.get('value_var'), str) and bool(c['value_var'].strip())
+                raw_v = c.get('value')
+                is_tpl_v = isinstance(raw_v, str) and '{' in raw_v and '}' in raw_v
+                if not has_vvar and not is_tpl_v:
+                    if 'value' not in c or not exists(raw_v):
+                        raise ValueError(f'reactive rule {rid} numeric condition missing "value" or "value_var"')
+                    _check_finite(raw_v, f'reactive rule {rid} numeric condition')
             elif op in ('eq', '==', 'ne', '!=') and not exists(c.get('value')):
                 raise ValueError(f'reactive rule {rid} equality condition missing "value"')
 
-        for lf in ('outputs', 'alerts', 'assert_facts', 'supersedes'):
+        for lf in ('outputs', 'alerts', 'assert_facts', 'supersedes', 'supersedes_if_present'):
             if exists(r.get(lf)) and not isinstance(r[lf], list):
                 raise ValueError(f'reactive rule {rid} {lf!r} must be a list')
         for af in r.get('assert_facts') or ():
@@ -1785,6 +1902,11 @@ def validate_reactive_spec(spec: dict[str, Any]) -> dict[str, Any]:
             if sid == rid or sid not in seen_r:
                 raise ValueError(f'reactive rule {rid} invalid supersedes target {sid!r}')
             sup_graph[rid].append(sid)
+        for sid in r.get('supersedes_if_present') or ():
+            if sid == rid:
+                raise ValueError(f'reactive rule {rid} cannot supersede itself via supersedes_if_present')
+            if sid in seen_r and sid not in sup_graph[rid]:
+                sup_graph[rid].append(sid)
     cycles = _find_cycles(sup_graph)
     if cycles:
         raise ValueError(f'reactive rules contain a supersedes cycle involving: {cycles[0]}')
@@ -1905,12 +2027,14 @@ def reactive_rule(
     any_conditions: list[dict[str, Any]] | None = None,
     assert_facts: list[str | dict[str, Any]] | None = None, alerts: list[str] | None = None,
     outputs: list[dict[str, Any] | str] | None = None, supersedes: list[str] | None = None,
+    supersedes_if_present: list[str] | None = None,
     salience: int = 0, citation: str = '', quote: str = '', source: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return compact_dict(
         id = rule_id, salience = salience if salience else None, conditions = conditions,
         any_conditions = any_conditions, assert_facts = assert_facts, alerts = alerts,
-        outputs = outputs, supersedes = supersedes, citation = citation, quote = quote, source = source,
+        outputs = outputs, supersedes = supersedes, supersedes_if_present = supersedes_if_present,
+        citation = citation, quote = quote, source = source,
     )
 
 def temporal_feature(feature_id: str, op: str, **kwargs) -> dict[str, Any]:
@@ -2427,12 +2551,33 @@ class HypothesisEngine:
     def explain_backward_chain(self, bc: dict[str, Any]) -> str:
         return format_backward_chain(bc)
 
+def _prepare_reactive_spec_for_core(spec: dict[str, Any]) -> dict[str, Any]:
+    """Materialize active supersedes_if_present targets into supersedes before compiling into Nim/RDBMS."""
+    rules = spec.get('rules') or ()
+    if not any(isinstance(r, dict) and r.get('supersedes_if_present') for r in rules):
+        return spec
+    present_ids = {str(r['id']) for r in rules if isinstance(r, dict) and r.get('id')}
+    compiled_rules = []
+    for r in rules:
+        if not isinstance(r, dict) or not r.get('supersedes_if_present'):
+            compiled_rules.append(r)
+            continue
+        cr = {k: v for k, v in r.items() if k != 'supersedes_if_present'}
+        merged_sup = list(dict.fromkeys([
+            *(str(s) for s in (r.get('supersedes') or ())),
+            *(str(s) for s in (r.get('supersedes_if_present') or ()) if str(s) in present_ids),
+        ]))
+        if merged_sup:
+            cr['supersedes'] = merged_sup
+        compiled_rules.append(cr)
+    return {**spec, 'rules': compiled_rules}
+
 class ReactiveEngine:
     def __init__(self, spec: dict[str, Any] | str | Path, *, backend: Any = None):
         self._core, self.backend_name = resolve_engine_core(backend)
         self.backend = self._core if isinstance(self._core, RDBMSCore) else self.backend_name
         self.spec = resolve_spec(spec, validate_reactive_spec)
-        self._spec_json = json.dumps(self.spec)
+        self._spec_json = json.dumps(_prepare_reactive_spec_for_core(self.spec))
         try:
             self._handle = int(self._core.create_reactive_engine(self._spec_json))
         except Exception as err:
@@ -2855,77 +3000,100 @@ def _regimen_drug_tokens(regimen: str, reactive_spec: dict[str, Any]) -> set[str
     if slug:
         tokens.add(slug)
     reg_fact = f'therapy.regimen:{regimen}'
+    reg_pfx_raw = f'regimen_drug:{regimen}:'
+    reg_pfx_slug = f'regimen_drug:{slug}:'
+    for item in reactive_spec.get('facts', ()):
+        fk = item if isinstance(item, str) else (str(item.get('key', '')) if isinstance(item, dict) else '')
+        if fk.startswith(reg_pfx_raw):
+            tokens.add(fk[len(reg_pfx_raw):])
+        elif slug and fk.startswith(reg_pfx_slug):
+            tokens.add(fk[len(reg_pfx_slug):])
     for rule in reactive_spec.get('rules', ()):
         conds = (*rule.get('conditions', ()), *rule.get('any_conditions', ()))
         if any(c.get('key') == reg_fact for c in conds):
             for af in rule.get('assert_facts', ()):
-                if isinstance(af, str) and ':' in af:
-                    pfx, val = af.split(':', 1)
-                    if pfx in ('medrt_drug', 'cpic_drug', 'organ_drug', 'pk_drug', 'amr_drug', 'peds_drug', 'peds_med', 'drug'):
+                fk = af if isinstance(af, str) else (str(af.get('key', '')) if isinstance(af, dict) else '')
+                if ':' in fk:
+                    pfx, val = fk.split(':', 1)
+                    if pfx == 'drug' or pfx.endswith(('_drug', '_med')):
                         tokens.add(val)
     return tokens
 
+_VETO_EXACT_PREFIXES = frozenset({
+    'contraindication', 'boxed_warning', 'lab_contraindication', 'major_ddi', 'amr_resistant',
+})
+_VETO_SUFFIXES = ('_avoid', '_contraindicated', '_veto')
+
+def _is_veto_prefix(pfx: str) -> bool:
+    return pfx in _VETO_EXACT_PREFIXES or pfx.endswith(_VETO_SUFFIXES)
+
+def _match_alert_rule_from_spec(
+    alert: str, active: set[str], reactive_spec: dict[str, Any] | None,
+) -> str:
+    if not exists(reactive_spec):
+        return ''
+    for r in reactive_spec.get('rules', ()):
+        rid = str(r.get('id', ''))
+        if not rid:
+            continue
+        r_alerts = r.get('alerts') or ()
+        if not r_alerts:
+            continue
+        if rid in active and alert in r_alerts:
+            return rid
+        for tpl in r_alerts:
+            if '{' not in str(tpl):
+                continue
+            pat = '^' + re.sub(r'\\\{[A-Za-z_][A-Za-z0-9_]*\\\}', '[^:]+', re.escape(str(tpl))) + '$'
+            if re.match(pat, alert):
+                pref = f'{rid}('
+                for aid in sorted(active):
+                    if aid == rid or aid.startswith(pref):
+                        return aid
+    return ''
+
 def _veto_alerts_for_drugs(
     reactive_out: dict[str, Any], drug_tokens: set[str],
+    reactive_spec: dict[str, Any] | None = None,
 ) -> tuple[list[str], list[dict[str, str]]]:
     alerts: list[str] = []
     details: list[dict[str, str]] = []
     prov = reactive_out.get('active_rule_provenance') or {}
     active = set(reactive_out.get('active_rules') or ())
-    veto_prefixes = (
-        'contraindication:', 'boxed_warning:', 'lab_contraindication:',
-        'pgx_avoid:', 'major_ddi:', 'renal_avoid:', 'hepatic_avoid:',
-        'pk_avoid:', 'amr_resistant:', 'neuro_avoid:', 'peds_avoid:',
-    )
 
     for alert in reactive_out.get('alerts') or ():
-        if not alert.startswith(veto_prefixes):
-            continue
         parts = alert.split(':', 3)
         if len(parts) < 4:
             continue
         pfx, drug, kind, target = parts
+        if not _is_veto_prefix(pfx):
+            continue
         hits_regimen = (drug in drug_tokens) or (target in drug_tokens and (kind == 'ddi' or pfx == 'pk_avoid'))
         if not hits_regimen:
             continue
         alerts.append(alert)
-        matched_rid = ''
-        matched_prov: dict[str, str] = {}
-        for rid in sorted(active):
-            if pfx == 'pgx_avoid':
-                if rid.startswith(f'CPIC_AVOID_{drug}__') and all(g in rid for g in kind.split('+')):
-                    matched_rid, matched_prov = rid, prov.get(rid, {})
-                    break
-            elif pfx == 'renal_avoid':
-                if rid.startswith(f'ORGAN_RENAL_AVOID_{drug}__'):
-                    matched_rid, matched_prov = rid, prov.get(rid, {})
-                    break
-            elif pfx == 'hepatic_avoid':
-                if rid.startswith(f'ORGAN_HEPATIC_AVOID_{drug}__'):
-                    matched_rid, matched_prov = rid, prov.get(rid, {})
-                    break
-            elif pfx == 'pk_avoid':
-                if rid.startswith(('PK_DDI_', 'PD_SEROTONIN_MAOI_')) and drug in rid and target in rid:
-                    matched_rid, matched_prov = rid, prov.get(rid, {})
-                    break
-            elif pfx == 'amr_resistant':
-                if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid and target in rid:
-                    matched_rid, matched_prov = rid, prov.get(rid, {})
-                    break
-            elif pfx == 'neuro_avoid':
-                if rid.startswith('NEURO_SAFETY_') and (drug in rid or f'd={drug}' in rid):
-                    matched_rid, matched_prov = rid, prov.get(rid, {})
-                    break
-            elif pfx == 'peds_avoid':
-                if rid.startswith('PEDS_AVOID_') and drug in rid:
-                    matched_rid, matched_prov = rid, prov.get(rid, {})
-                    break
-            elif drug in rid and (target in rid or kind == 'allergy'):
-                matched_rid, matched_prov = rid, prov.get(rid, {})
-                break
-        if not matched_rid and pfx == 'amr_resistant':
+        matched_rid = _match_alert_rule_from_spec(alert, active, reactive_spec)
+        matched_prov: dict[str, str] = prov.get(matched_rid, {}) if matched_rid else {}
+        if not matched_rid:
             for rid in sorted(active):
-                if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid:
+                if pfx == 'pgx_avoid':
+                    if rid.startswith(f'CPIC_AVOID_{drug}__') and all(g in rid for g in kind.split('+')):
+                        matched_rid, matched_prov = rid, prov.get(rid, {})
+                        break
+                elif pfx == 'pk_avoid':
+                    if rid.startswith(('PK_DDI_', 'PD_SEROTONIN_MAOI_')) and drug in rid and target in rid:
+                        matched_rid, matched_prov = rid, prov.get(rid, {})
+                        break
+                elif pfx == 'amr_resistant':
+                    if rid.startswith(('AMR_INTRINSIC_', 'AMR_GENE_', 'AMR_SITE_')) and drug in rid and target in rid:
+                        matched_rid, matched_prov = rid, prov.get(rid, {})
+                        break
+                elif (drug in rid or f'd={drug}' in rid) and (target in rid or kind in ('allergy', 'class_allergy') or pfx.endswith('_avoid')):
+                    matched_rid, matched_prov = rid, prov.get(rid, {})
+                    break
+        if not matched_rid:
+            for rid in sorted(active):
+                if drug in rid or f'd={drug}' in rid:
                     matched_rid, matched_prov = rid, prov.get(rid, {})
                     break
         details.append(dict(
@@ -3039,10 +3207,12 @@ def _infer_constraint_overrides(
                 _set_if_declared('patient.severe_betalactam_allergy', True)
         if target in ('qtc_prolonged_gte_500ms', 'long_qt_syndrome'):
             _set_if_declared('toxicity.avoid_fluoroquinolones', True)
-        if target == 'severe_renal_impairment_egfr_lt_30' or item.get('severity') == 'renal_avoid':
+        if target == 'severe_renal_impairment_egfr_lt_30' or item.get('severity') in ('renal_avoid', 'nephro_avoid'):
             _set_if_declared('toxicity.avoid_nephrotoxins', True)
         if item.get('severity') == 'hepatic_avoid':
             _set_if_declared('host.hepatic_impairment', True)
+        if target:
+            _set_if_declared(f'patient.avoid_{target}', True)
 
     if 'lab_gate:qtc_prolonged_gte_500ms' in derived_facts:
         _set_if_declared('toxicity.avoid_fluoroquinolones', True)
@@ -3078,7 +3248,7 @@ def _run_safety_backtrack(
     initial_cf = round(float(regimens[0]['cf']), 4)
     pruned = _collect_pruned_regimen_rules(engine.backward.kb, auto_bf, backward_out)
     initial_tokens = _regimen_drug_tokens(initial_reg, r_eng.spec)
-    init_alerts, init_details = _veto_alerts_for_drugs(initial_reactive_out, initial_tokens)
+    init_alerts, init_details = _veto_alerts_for_drugs(initial_reactive_out, initial_tokens, r_eng.spec)
 
     if not init_alerts:
         return dict(
@@ -3139,7 +3309,7 @@ def _run_safety_backtrack(
         }
         r_out = r_eng.update(assert_facts = test_facts, measurements = r_meas)
         toks = _regimen_drug_tokens(cand_reg, r_eng.spec)
-        v_alerts, v_details = _veto_alerts_for_drugs(r_out, toks)
+        v_alerts, v_details = _veto_alerts_for_drugs(r_out, toks, r_eng.spec)
         return r_out, v_alerts, v_details
 
     # 1. Try remaining lower-CF backward candidates from the initial consult first
@@ -3230,6 +3400,50 @@ def _run_safety_backtrack(
         backtrack_steps = steps,
     ), final_reactive_out
 
+_MEAS_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ('sbp', 'systolic_bp'),
+    ('dbp', 'diastolic_bp'),
+    ('bun', 'bun_mg_dl'),
+    ('glucose', 'glucose_mg_dl'),
+    ('bicarbonate', 'bicarbonate_meq_l'),
+    ('crp', 'crp_mg_l'),
+    ('hemoglobin', 'hemoglobin_g_dl'),
+    ('wbc', 'wbc_k'),
+    ('creatinine', 'serum_creatinine'),
+)
+
+def _collect_referenced_meas_keys(reactive_spec: dict[str, Any] | None, hyp_kb: dict[str, Any] | None) -> frozenset[str]:
+    keys: set[str] = set()
+    if exists(reactive_spec):
+        for b in reactive_spec.get('binds') or ():
+            keys.update(_extract_math_deps(b))
+        for r in reactive_spec.get('rules') or ():
+            for c in (*(r.get('conditions') or ()), *(r.get('any_conditions') or ())):
+                if str(c.get('op', 'present')).lower() in _NUM_INEQ_OPS and isinstance(c.get('key'), str):
+                    keys.add(c['key'])
+    if exists(hyp_kb):
+        for m in hyp_kb.get('computed_metrics') or ():
+            keys.update(_extract_math_deps(m))
+        for r in hyp_kb.get('rules') or ():
+            for c in (*(r.get('conditions') or ()), *(r.get('any_conditions') or ())):
+                if str(c.get('op', 'present')).lower() in _NUM_INEQ_OPS and isinstance(c.get('key'), str):
+                    keys.add(c['key'])
+    return frozenset(keys)
+
+def _mirror_referenced_meas_synonyms(meas: dict[str, float], ref_keys: frozenset[str]) -> None:
+    if not meas or not ref_keys:
+        return
+    for group in _MEAS_SYNONYM_GROUPS:
+        val = None
+        for k in group:
+            if k in meas:
+                val = meas[k]
+                break
+        if exists(val):
+            for k in group:
+                if k not in meas and k in ref_keys:
+                    meas[k] = val
+
 # unified engine
 
 class ExpertEngine:
@@ -3285,6 +3499,10 @@ class ExpertEngine:
         self.temporal = merged_t
         if self.temporal and exists(self.hypotheses):
             self.hypotheses.kb = {**self.hypotheses.kb, 'temporal': list(self.temporal)}
+        self._ref_meas_keys = _collect_referenced_meas_keys(
+            self.reactive.spec if exists(self.reactive) else None,
+            self.hypotheses.kb if exists(self.hypotheses) else None,
+        )
 
     @property
     def rdbms(self) -> RDBMSCore | None:
@@ -3302,6 +3520,35 @@ class ExpertEngine:
             temporal = copy.deepcopy(self.temporal) if self.temporal else None,
             metadata = copy.deepcopy(self.metadata),
             backend = backend,
+        )
+
+    def compose(
+        self,
+        *others: 'ExpertEngine | dict[str, Any] | str | Path',
+        merge_hypotheses: bool = True,
+        merge_backward: bool = True,
+        merge_reactive: bool = True,
+        name: str | None = None,
+        version: str | None = None,
+        backend: Any = None,
+    ) -> 'ExpertEngine':
+        """Compose this engine with one or more additional KBs/engines across backward, hypothesis, reactive, units, and temporal layers."""
+        bundle = compose_expert_kbs(
+            self, *others,
+            merge_hypotheses = merge_hypotheses,
+            merge_backward = merge_backward,
+            merge_reactive = merge_reactive,
+            name = name, version = version,
+        )
+        merged_calcs = dict(self.calculators)
+        for src in others:
+            if isinstance(src, ExpertEngine) and src.calculators:
+                merged_calcs.update(src.calculators)
+        return ExpertEngine.from_dict(
+            bundle,
+            calculators = merged_calcs or None,
+            label_attrs = self.label_attrs,
+            backend = default(backend, self.backend),
         )
 
     def explain_trace(
@@ -3380,6 +3627,7 @@ class ExpertEngine:
         )
         for k, v in p_meas.items():
             meas.setdefault(k, v)
+        _mirror_referenced_meas_synonyms(meas, self._ref_meas_keys)
 
         iv_facts: dict[str, str] = {}
         if exists(interventions):
@@ -3708,6 +3956,8 @@ def _find_missing_reactive_inputs(
                 op = str(c.get('op', 'present')).lower()
                 if op not in _NUM_INEQ_OPS:
                     continue
+                if '{' in str(c.get('key', '')) or not is_finite_number(c.get('value')):
+                    continue
                 if c['key'] in current_meas:
                     if not _eval_num_cmp(op, float(current_meas[c['key']]), float(c['value'])):
                         falsified = True
@@ -3728,6 +3978,8 @@ def _find_missing_reactive_inputs(
                             any_true = True
                             break
                         if not exists(fc):
+                            if '{' in str(c.get('key', '')) or not is_finite_number(c.get('value')):
+                                continue
                             if c['key'] in current_meas:
                                 cop = str(c.get('op', 'present')).lower()
                                 if _eval_num_cmp(cop, float(current_meas[c['key']]), float(c['value'])):
@@ -4695,8 +4947,8 @@ def _check_threshold_boundaries(
                     )
 
 def _reactive_rules_mutually_exclusive(r1: dict[str, Any], r2: dict[str, Any]) -> bool:
-    r1_sup = exists(r1.get('id')) and r1['id'] in (r2.get('supersedes') or ())
-    r2_sup = exists(r2.get('id')) and r2['id'] in (r1.get('supersedes') or ())
+    r1_sup = exists(r1.get('id')) and (r1['id'] in (r2.get('supersedes') or ()) or r1['id'] in (r2.get('supersedes_if_present') or ()))
+    r2_sup = exists(r2.get('id')) and (r2['id'] in (r1.get('supersedes') or ()) or r2['id'] in (r1.get('supersedes_if_present') or ()))
     if r1_sup or r2_sup:
         return True
 
@@ -4870,6 +5122,207 @@ def analyze_hypothesis_calibration(kb: dict[str, Any], *, backend: Any = None) -
             profile_full_diagnostic = full_diag, rule_checks = rule_checks,
         )
     return per_hyp
+
+def compose_expert_kbs(
+    *sources: ExpertEngine | dict[str, Any] | str | Path,
+    merge_hypotheses: bool = True,
+    merge_backward: bool = True,
+    merge_reactive: bool = True,
+    name: str | None = None,
+    version: str | None = None,
+) -> dict[str, Any]:
+    """Losslessly compose multiple clinical KBs/engines across backward, hypothesis, reactive, units, and temporal layers."""
+    if not sources:
+        raise ValueError('compose_expert_kbs requires at least one KB source')
+
+    merged_units: dict[str, dict[str, Any]] = {}
+    merged_temporal: list[dict[str, Any]] = []
+    seen_temporal: set[str] = set()
+
+    b_ctxs: dict[str, dict[str, list[str]]] = {}
+    b_ctx_order: list[str] = []
+    b_params: dict[str, dict[str, Any]] = {}
+    b_rules: list[dict[str, Any]] = []
+    b_rule_ids: set[str] = set()
+    b_opts: dict[str, Any] = {}
+    has_b = False
+
+    h_findings: dict[str, dict[str, Any]] = {}
+    h_metrics: list[dict[str, Any]] = []
+    h_metric_ids: set[str] = set()
+    h_hyps: dict[str, dict[str, Any]] = {}
+    h_rules: list[dict[str, Any]] = []
+    h_rule_ids: set[str] = set()
+    h_config: dict[str, Any] = {}
+    has_h = False
+
+    r_binds: list[dict[str, Any]] = []
+    r_bind_names: set[str] = set()
+    r_facts: dict[str, dict[str, Any]] = {}
+    r_rules: list[dict[str, Any]] = []
+    r_rule_ids: set[str] = set()
+    has_r = False
+
+    names: list[str] = []
+    prov_list: list[Any] = []
+
+    for idx, src in enumerate(sources):
+        bkb, hkb, rspec, u, t = _extract_bundle_parts(src)
+        if isinstance(src, ExpertEngine):
+            if src.metadata.get('name'):
+                names.append(str(src.metadata['name']))
+            if src.metadata.get('provenance'):
+                prov_list.append(copy.deepcopy(src.metadata['provenance']))
+        elif isinstance(src, dict):
+            if src.get('name'):
+                names.append(str(src['name']))
+            if src.get('provenance'):
+                prov_list.append(copy.deepcopy(src['provenance']))
+
+        for u_src in (
+            u,
+            bkb.get('units') if isinstance(bkb, dict) else None,
+            hkb.get('units') if isinstance(hkb, dict) else None,
+            rspec.get('units') if isinstance(rspec, dict) else None,
+        ):
+            if isinstance(u_src, dict):
+                merged_units.update(validate_unit_specs(u_src))
+
+        for t_src in (
+            t,
+            bkb.get('temporal') if isinstance(bkb, dict) else None,
+            hkb.get('temporal') if isinstance(hkb, dict) else None,
+            rspec.get('temporal') if isinstance(rspec, dict) else None,
+        ):
+            for sp in validate_temporal_specs(t_src):
+                if sp['id'] not in seen_temporal:
+                    seen_temporal.add(sp['id'])
+                    merged_temporal.append(copy.deepcopy(sp))
+
+        if exists(bkb) and (idx == 0 or merge_backward):
+            has_b = True
+            for k in ('optimize_premise_order', 'stop_on_concluded_goal'):
+                if k in bkb:
+                    b_opts[k] = bkb[k]
+            for ctx in bkb.get('contexts') or ():
+                cn = str(ctx['name'])
+                if cn not in b_ctxs:
+                    b_ctx_order.append(cn)
+                    b_ctxs[cn] = dict(initial_data = [], goals = [])
+                for field in ('initial_data', 'goals'):
+                    for pn in ctx.get(field) or ():
+                        pns = str(pn)
+                        if pns not in b_ctxs[cn][field]:
+                            b_ctxs[cn][field].append(pns)
+            for p in bkb.get('parameters') or ():
+                pk = f"{p.get('context', p.get('context_name', 'root'))}.{p['name']}"
+                if pk not in b_params:
+                    b_params[pk] = copy.deepcopy(p)
+                else:
+                    prev_v = b_params[pk].get('valid')
+                    new_v = p.get('valid')
+                    if prev_v and new_v:
+                        b_params[pk]['valid'] = list(dict.fromkeys([*prev_v, *new_v]))
+            for r in bkb.get('rules') or ():
+                rid = str(r.get('id', f'B_{len(b_rules)}'))
+                if rid not in b_rule_ids:
+                    b_rule_ids.add(rid)
+                    b_rules.append(copy.deepcopy(r))
+
+        if exists(hkb) and (idx == 0 or merge_hypotheses):
+            has_h = True
+            if isinstance(hkb.get('config'), dict):
+                h_config.update(copy.deepcopy(hkb['config']))
+            for fid, fdef in _iter_keyed(hkb.get('findings') or {}):
+                if fid not in h_findings:
+                    h_findings[fid] = copy.deepcopy(fdef)
+                else:
+                    for rel in ('implies', 'excludes', 'requires'):
+                        if fdef.get(rel):
+                            cur_rel = list(h_findings[fid].get(rel) or ())
+                            for tid in fdef[rel]:
+                                if tid not in cur_rel and tid != fid:
+                                    cur_rel.append(tid)
+                            h_findings[fid][rel] = cur_rel
+            for m in hkb.get('computed_metrics') or ():
+                mid = str(m['id'])
+                if mid not in h_metric_ids:
+                    h_metric_ids.add(mid)
+                    h_metrics.append(copy.deepcopy(m))
+            for hid, hdef in _iter_keyed(hkb.get('hypotheses') or {}):
+                if hid not in h_hyps:
+                    h_hyps[hid] = copy.deepcopy(hdef)
+            for r in hkb.get('rules') or ():
+                rid = str(r['id'])
+                if rid not in h_rule_ids:
+                    h_rule_ids.add(rid)
+                    h_rules.append(copy.deepcopy(r))
+
+        if exists(rspec) and (idx == 0 or merge_reactive):
+            has_r = True
+            for b in rspec.get('binds') or ():
+                bn = str(b['name'])
+                if bn not in r_bind_names:
+                    r_bind_names.add(bn)
+                    r_binds.append(copy.deepcopy(b))
+            for item in rspec.get('facts') or ():
+                if isinstance(item, str):
+                    fk, fobj = item, dict(key = item, value = 'true')
+                else:
+                    fk, fobj = str(item['key']), copy.deepcopy(item)
+                if fk not in r_facts:
+                    r_facts[fk] = fobj
+                else:
+                    for pk in ('citation', 'quote'):
+                        if not r_facts[fk].get(pk) and fobj.get(pk):
+                            r_facts[fk][pk] = fobj[pk]
+            for r in rspec.get('rules') or ():
+                rid = str(r['id'])
+                if rid not in r_rule_ids:
+                    r_rule_ids.add(rid)
+                    r_rules.append(copy.deepcopy(r))
+
+    out: dict[str, Any] = dict(
+        name = name or ('+'.join(dict.fromkeys(names)) if names else 'composed_clinical_kb'),
+        version = version or '1.0.0',
+    )
+    if merged_units:
+        out['units'] = merged_units
+    if merged_temporal:
+        out['temporal'] = merged_temporal
+    if has_b:
+        b_out: dict[str, Any] = dict(
+            name = f"{out['name']}_backward",
+            version = out['version'],
+            contexts = [dict(name = cn, **b_ctxs[cn]) for cn in b_ctx_order],
+            parameters = list(b_params.values()),
+            rules = b_rules,
+            **b_opts,
+        )
+        out['backward'] = b_out
+    if has_h:
+        h_out: dict[str, Any] = dict(
+            name = f"{out['name']}_hypotheses",
+            version = out['version'],
+            findings = h_findings,
+            hypotheses = h_hyps,
+            rules = h_rules,
+        )
+        if h_metrics:
+            h_out['computed_metrics'] = h_metrics
+        if h_config:
+            h_out['config'] = h_config
+        out['hypotheses'] = h_out
+    if has_r:
+        r_out: dict[str, Any] = dict(rules = r_rules)
+        if r_binds:
+            r_out['binds'] = r_binds
+        if r_facts:
+            r_out['facts'] = list(r_facts.values())
+        out['reactive'] = r_out
+    if prov_list:
+        out['provenance'] = dict(composed_from = names, sources = prov_list)
+    return out
 
 def _extract_bundle_parts(src: ExpertEngine | dict[str, Any] | str | Path):
     if isinstance(src, ExpertEngine):
@@ -5145,8 +5598,15 @@ def audit_expert_kb(
             {b['name']: _extract_math_deps(b) for b in rspec.get('binds', []) if 'name' in b},
             'error', 'bind_cycle', 'reactive', 'cyclic bind',
         )
+        r_ids_set = {r['id'] for r in rspec.get('rules', []) if 'id' in r}
         _report_cycles(
-            {r['id']: list(r.get('supersedes') or ()) for r in rspec.get('rules', []) if 'id' in r},
+            {
+                r['id']: list(dict.fromkeys([
+                    *(r.get('supersedes') or ()),
+                    *(s for s in (r.get('supersedes_if_present') or ()) if s in r_ids_set),
+                ]))
+                for r in rspec.get('rules', []) if 'id' in r
+            },
             'error', 'supersedes_cycle', 'reactive', 'cyclic supersedes',
         )
 
@@ -5176,7 +5636,8 @@ def audit_expert_kb(
                 else:
                     oname = o['name']
                     oval = f"bind:{o['from_bind']}" if o.get('from_bind') else str(o.get('value', ''))
-                outs_by_name.setdefault(oname, []).append((sal, rid, oval))
+                if '{' not in oname:
+                    outs_by_name.setdefault(oname, []).append((sal, rid, oval))
 
             for c in (*r.get('conditions', []), *r.get('any_conditions', [])):
                 op = str(c.get('op', 'present')).lower()
@@ -5481,10 +5942,11 @@ def run_property_checks(engine: ExpertEngine, *, boundary_eps: float = BOUNDARY_
                         if k not in gkeys:
                             gkeys.append(k)
                 elif op in ('present', *_ABSENT_OPS, 'eq', '=='):
-                    if c['key'] not in gkeys:
+                    if '{' not in c['key'] and c['key'] not in gkeys:
                         gkeys.append(c['key'])
                 elif op in _NUM_INEQ_OPS and is_finite_number(c.get('value')):
-                    mprobes.setdefault(c['key'], float(c['value']))
+                    if '{' not in c['key']:
+                        mprobes.setdefault(c['key'], float(c['value']))
         for b in spec.get('binds', []):
             for dep in _extract_math_deps(b):
                 mprobes.setdefault(dep, 10.)

@@ -12,9 +12,13 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from clinical_calculator_tooluse.calculators import (
-    anion_gap, bedside_schwartz_egfr, calcium_correction, cdai, chads2_vasc, child_pugh, ckd_epi_egfr,
-    cockcroft_gault, das28_crp, das28_esr, fena, fib4, phoenix_sepsis_score, sodium_correction,
-    wells_criteria_dvt, wells_criteria_pe,
+    aa_gradient, alt70_cellulitis, anion_gap, ardsnet_tidal_volume, bedside_schwartz_egfr,
+    bode_index, calcium_correction, cdai, centor_mcisaac, chads2_vasc, child_pugh,
+    ckd_epi_cr_cysc_egfr, ckd_epi_egfr, cockcroft_gault, curb65, das28_crp, das28_esr,
+    duke_iscvid_2023, easi, fena, fib4, ihs4, kdigo_aki_stage, kfre, lights_criteria,
+    lrinec_score, mascc_febrile_neutropenia, pasi, phoenix_sepsis_score, pitt_bacteremia_score,
+    qsofa, regiscar_dress, salt_alopecia, scorad, scorten, sodium_correction, sofa_score,
+    vancomycin_auc_pk, wells_criteria_dvt, wells_criteria_pe,
 )
 from clinical_calculator_tooluse.expert_engine import (
     ExpertEngine, _iter_keyed, default, engine_backend_cache_key, exists,
@@ -178,6 +182,140 @@ from clinical_calculator_tooluse.peds_kb import (
     parse_gemelli_bp_csv,
     parse_who_lms_xlsx,
 )
+from clinical_calculator_tooluse.nephro_kb import (
+    DEFAULT_NEPHRO_KB_PATH,
+    FDA_DIRIL_CITATION,
+    FDA_DIRIL_XLSX_URL,
+    KDIGO_AKI_CITATION,
+    KDIGO_CKD_CITATION,
+    KFRE_CITATION,
+    NEPHRO_REGIMEN_COMPONENTS,
+    NEPHRO_SPECS_PATH,
+    NINJA_CITATION,
+    UNITOX_RENAL_CITATION,
+    UNITOX_RENAL_CSV_URL,
+    DIRILRecord,
+    NephroReferenceData,
+    UniToxRecord,
+    attach_nephro,
+    build_and_save_nephro_kb,
+    build_nephro_engine,
+    check_nephro_safety,
+    clean_unitox_drug_slug,
+    compile_nephro_kb,
+    compose_with_nephro,
+    download_fda_diril_xlsx,
+    download_unitox_csv,
+    load_nephro_kb,
+    parse_fda_diril_xlsx,
+    parse_unitox_csv,
+)
+from clinical_calculator_tooluse.pulm_kb import (
+    BERLIN_ARDS_CITATION,
+    BODE_CITATION,
+    CURB65_CITATION,
+    DEFAULT_PULM_KB_PATH,
+    ERS_ATS_2022_CITATION,
+    GINA_CITATION,
+    GLI_2017_CITATION,
+    GLI_2017_COEF_URL,
+    GLI_2017_SPLINE_URL,
+    GLI_2021_CITATION,
+    GLI_2021_COEF_URL,
+    GLI_2021_SPLINE_URL,
+    GLI_2022_CITATION,
+    GLI_2022_COEF_URL,
+    GLI_2022_SPLINE_URL,
+    GOLD_CITATION,
+    PULM_REGIMEN_COMPONENTS,
+    PULM_SPECS_PATH,
+    UNITOX_PULM_CITATION,
+    UNITOX_PULM_CSV_URL,
+    GLITableSet,
+    PulmReferenceData,
+    assess_pulmonary_function,
+    attach_pulm,
+    build_and_save_pulm_kb,
+    build_pulm_engine,
+    check_pulm_safety,
+    compile_pulm_kb,
+    compose_with_pulm,
+    compute_gli_lms,
+    evaluate_gli_metric,
+    gli_spirometry,
+    load_pulm_kb,
+    parse_gli_tables,
+)
+from clinical_calculator_tooluse.derm_kb import (
+    AAD_ACNE_CITATION,
+    AAD_AD_CITATION,
+    AAD_PSORIASIS_CITATION,
+    ALDEN_CITATION,
+    ALT70_CITATION,
+    DEFAULT_DERM_KB_PATH,
+    DERM_REGIMEN_COMPONENTS,
+    DERM_SPECS_PATH,
+    DERMO_CITATION,
+    DERMO_OBO_URL,
+    REGISCAR_CITATION,
+    SCORTEN_CITATION,
+    UCI_CLASS_MAP,
+    UCI_DERM_CITATION,
+    UCI_DERMATOLOGY_DATA_URL,
+    UCI_FEATURE_NAMES,
+    UNITOX_DERM_CITATION,
+    UNITOX_DERM_CSV_URL,
+    DERMOData,
+    DERMOTerm,
+    DermReferenceData,
+    UCIDermatologyData,
+    attach_derm,
+    build_and_save_derm_kb,
+    build_derm_engine,
+    check_derm_safety,
+    compile_derm_kb,
+    compose_with_derm,
+    download_dermo_obo,
+    download_uci_dermatology,
+    load_derm_kb,
+    parse_dermo_obo,
+    parse_uci_dermatology,
+)
+from clinical_calculator_tooluse.id_kb import (
+    DEFAULT_ID_KB_PATH,
+    DOID_ID_CITATION,
+    DOID_OBO_URL,
+    DUKE_ISCVID_CITATION,
+    EUCAST_2026_CITATION,
+    EUCAST_AB_TO_SLUG,
+    EUCAST_BREAKPOINTS_CSV_URL,
+    EUCAST_MO_TO_SLUG,
+    ID_SPECS_PATH,
+    IDSA_ID_CITATION,
+    LRINEC_CITATION,
+    NIH_HIV_OI_CITATION,
+    SEPSIS3_CITATION,
+    WHO_AWARE_2023_XLSX_URL,
+    WHO_AWARE_CITATION,
+    DOIDInfectiousData,
+    DOIDTerm,
+    EUCASTBreakpoint,
+    IDReferenceData,
+    WHOAWaReRecord,
+    attach_id,
+    build_and_save_id_kb,
+    build_id_engine,
+    check_id_safety,
+    compile_id_kb,
+    compose_with_id,
+    download_doid_obo,
+    download_eucast_breakpoints_csv,
+    download_who_aware_xlsx,
+    load_id_kb,
+    parse_doid_infectious_obo,
+    parse_eucast_breakpoints_csv,
+    parse_who_aware_xlsx,
+)
 
 # constants & declarative contraindication mappings (loaded from kbs/contraindications_mappings.yml)
 
@@ -212,10 +350,35 @@ CLINICAL_CALCULATOR_FNS = dict(
     sodium_correction = sodium_correction,
     fib4 = fib4,
     ckd_epi_egfr = ckd_epi_egfr,
+    ckd_epi_cr_cysc_egfr = ckd_epi_cr_cysc_egfr,
+    kfre = kfre,
+    kdigo_aki_stage = kdigo_aki_stage,
     cockcroft_gault = cockcroft_gault,
     child_pugh = child_pugh,
     bedside_schwartz_egfr = bedside_schwartz_egfr,
     phoenix_sepsis_score = phoenix_sepsis_score,
+    gli_spirometry = gli_spirometry,
+    curb65 = curb65,
+    bode_index = bode_index,
+    lights_criteria = lights_criteria,
+    aa_gradient = aa_gradient,
+    ardsnet_tidal_volume = ardsnet_tidal_volume,
+    scorten = scorten,
+    regiscar_dress = regiscar_dress,
+    alt70_cellulitis = alt70_cellulitis,
+    pasi = pasi,
+    easi = easi,
+    scorad = scorad,
+    ihs4 = ihs4,
+    salt_alopecia = salt_alopecia,
+    sofa_score = sofa_score,
+    qsofa = qsofa,
+    centor_mcisaac = centor_mcisaac,
+    lrinec_score = lrinec_score,
+    duke_iscvid_2023 = duke_iscvid_2023,
+    mascc_febrile_neutropenia = mascc_febrile_neutropenia,
+    pitt_bacteremia_score = pitt_bacteremia_score,
+    vancomycin_auc_pk = vancomycin_auc_pk,
 )
 
 CLINICAL_LABEL_ATTRS = (
@@ -236,6 +399,11 @@ BUNDLE_FILES = dict(
     pk_ddi = 'pk_ddi_fda.json.gz',
     amr = 'amr_eucast_ncbi.json.gz',
     rare_dx = 'rare_dx_orphanet_hpo.json.gz',
+    peds = 'peds_clinical.json.gz',
+    nephro = 'nephro_clinical.json.gz',
+    pulm = 'pulm_clinical.json.gz',
+    derm = 'derm_clinical.json.gz',
+    id = 'id_clinical.json.gz',
 )
 
 _CI_CFG = load_kb(KB_DIR / 'contraindications_mappings.yml')
@@ -1817,6 +1985,10 @@ def compose_with_clinical_safety(
     amr_kb = None,
     neuro_kb = None,
     peds_kb = None,
+    nephro_kb = None,
+    pulm_kb = None,
+    derm_kb = None,
+    id_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -1826,6 +1998,10 @@ def compose_with_clinical_safety(
     include_amr: bool = True,
     include_neuro: bool = False,
     include_peds: bool = False,
+    include_nephro: bool = False,
+    include_pulm: bool = False,
+    include_derm: bool = False,
+    include_id: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -1840,6 +2016,14 @@ def compose_with_clinical_safety(
         merged = compose_with_neuro(merged, neuro_kb = neuro_kb)
     if include_peds:
         merged = compose_with_peds(merged, peds_kb = peds_kb)
+    if include_nephro:
+        merged = compose_with_nephro(merged, nephro_kb = nephro_kb)
+    if include_pulm:
+        merged = compose_with_pulm(merged, pulm_kb = pulm_kb)
+    if include_derm:
+        merged = compose_with_derm(merged, derm_kb = derm_kb)
+    if include_id:
+        merged = compose_with_id(merged, id_kb = id_kb)
     if include_contraindications:
         merged = compose_with_contraindications(
             merged, contraindications_kb = contraindications_kb, drug_filter = drug_filter,
@@ -1919,6 +2103,10 @@ def attach_clinical_safety(
     amr_kb = None,
     neuro_kb = None,
     peds_kb = None,
+    nephro_kb = None,
+    pulm_kb = None,
+    derm_kb = None,
+    id_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -1928,6 +2116,10 @@ def attach_clinical_safety(
     include_amr: bool = True,
     include_neuro: bool = False,
     include_peds: bool = False,
+    include_nephro: bool = False,
+    include_pulm: bool = False,
+    include_derm: bool = False,
+    include_id: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -1950,6 +2142,10 @@ def attach_clinical_safety(
         amr_kb = amr_kb,
         neuro_kb = neuro_kb,
         peds_kb = peds_kb,
+        nephro_kb = nephro_kb,
+        pulm_kb = pulm_kb,
+        derm_kb = derm_kb,
+        id_kb = id_kb,
         drug_filter = drug_filter,
         include_contraindications = include_contraindications,
         include_ades = include_ades,
@@ -1959,6 +2155,10 @@ def attach_clinical_safety(
         include_amr = include_amr,
         include_neuro = include_neuro,
         include_peds = include_peds,
+        include_nephro = include_nephro,
+        include_pulm = include_pulm,
+        include_derm = include_derm,
+        include_id = include_id,
         include_ddinter_major = include_ddinter_major,
         include_lab_contraindications = include_lab_contraindications,
         include_wp = include_wp,
@@ -2079,6 +2279,10 @@ def screen_clinical_medications(
     include_pk_ddi: bool = True,
     include_amr: bool = True,
     include_peds: bool = True,
+    include_nephro: bool = False,
+    include_pulm: bool = False,
+    include_derm: bool = False,
+    include_id: bool = False,
     reconcile_home_meds: bool = False,
     ci_engine: ExpertEngine | None = None,
     ade_engine: ExpertEngine | None = None,
@@ -2087,6 +2291,10 @@ def screen_clinical_medications(
     pk_engine: ExpertEngine | None = None,
     amr_engine: ExpertEngine | None = None,
     peds_engine: ExpertEngine | None = None,
+    nephro_engine: ExpertEngine | None = None,
+    pulm_engine: ExpertEngine | None = None,
+    derm_engine: ExpertEngine | None = None,
+    id_engine: ExpertEngine | None = None,
 ) -> dict[str, Any]:
     cand_list = [drugs] if isinstance(drugs, str) else list(drugs)
     home_list = list(home_medications)
@@ -2232,10 +2440,66 @@ def screen_clinical_medications(
             ci_res['contraindicated'] = bool(ci_res['alerts'])
             peds_res = dict(peds_res, superseded_medrt_alerts = sorted(dropped))
 
+    nephro_res = check_nephro_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        conditions = conditions,
+        home_medications = exposed_meds,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        present = findings,
+        engine = nephro_engine,
+    ) if (include_nephro or exists(nephro_engine)) else dict(
+        queried_drugs = [], contraindicated = False, avoid_alerts = [], caution_alerts = [],
+        aki_suspect_alerts = [], alerts = [], outputs = {},
+    )
+
+    pulm_res = check_pulm_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        conditions = conditions,
+        home_medications = exposed_meds,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        present = findings,
+        engine = pulm_engine,
+    ) if (include_pulm or exists(pulm_engine)) else dict(
+        queried_drugs = [], contraindicated = False, avoid_alerts = [], caution_alerts = [],
+        ild_suspect_alerts = [], alerts = [], outputs = {},
+    )
+
+    derm_res = check_derm_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        conditions = conditions,
+        home_medications = exposed_meds,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        present = findings,
+        engine = derm_engine,
+    ) if (include_derm or exists(derm_engine)) else dict(
+        queried_drugs = [], contraindicated = False, avoid_alerts = [], caution_alerts = [],
+        scar_culprit_alerts = [], alerts = [], outputs = {},
+    )
+
+    id_orgs = [organism] if exists(organism) else []
+    id_orgs.extend(list(organisms))
+    id_res = check_id_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        organisms = id_orgs,
+        conditions = conditions,
+        home_medications = exposed_meds,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        present = findings,
+        engine = id_engine,
+    ) if (include_id or exists(id_engine)) else dict(
+        queried_drugs = [], contraindicated = False, avoid_alerts = [], caution_alerts = [],
+        stewardship_alerts = [], hiv_oi_gaps = [], alerts = [], outputs = {},
+    )
+
     all_alerts = sorted(
         set(ci_res['alerts']) | set(pgx_res['alerts']) | set(ade_res['alerts'])
         | set(organ_res['alerts']) | set(pk_res['alerts']) | set(amr_res['alerts'])
-        | set(peds_res['alerts'])
+        | set(peds_res['alerts']) | set(nephro_res['alerts']) | set(pulm_res['alerts'])
+        | set(derm_res['alerts']) | set(id_res['alerts'])
     )
     return dict(
         queried_drugs = cand_list,
@@ -2245,7 +2509,9 @@ def screen_clinical_medications(
         contraindicated = bool(
             ci_res['contraindicated'] or pgx_res['avoid_drugs']
             or organ_res['avoid_drugs'] or pk_res['avoid_drugs'] or amr_res['any_resistant']
-            or peds_res['avoid_drugs']
+            or peds_res['avoid_drugs'] or nephro_res['contraindicated']
+            or pulm_res['contraindicated'] or derm_res['contraindicated']
+            or id_res['contraindicated']
         ),
         contraindications = ci_res,
         pharmacogenomics = pgx_res,
@@ -2254,6 +2520,10 @@ def screen_clinical_medications(
         pk_ddi = pk_res,
         antimicrobial_resistance = amr_res,
         pediatric_safety = peds_res,
+        nephrology_safety = nephro_res,
+        pulmonology_safety = pulm_res,
+        dermatology_safety = derm_res,
+        infectious_diseases_safety = id_res,
         alerts = all_alerts,
     )
 

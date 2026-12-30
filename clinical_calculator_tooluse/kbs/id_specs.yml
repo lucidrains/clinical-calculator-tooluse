@@ -1,0 +1,326 @@
+# Declarative Infectious Diseases Clinical Safety, Drug Classes, HIV OI Cutoffs & Multi-Drug Regimens
+# Citations:
+#   - EUCAST Clinical Breakpoint Tables v16.1 (2026) & Antifungal Breakpoint Tables v12.1
+#   - WHO AWaRe (Access, Watch, Reserve) Classification of Antibiotics 2023 (WHO/MHP/HPS/EML/2023.04)
+#   - Human Disease Ontology (DOID:0050117, disease by infectious agent)
+#   - IDSA Clinical Practice Guidelines (CAP, HAP/VAP, Bacterial Meningitis, Candidiasis, MRSA, AMR, Neutropenic Fever)
+#   - NIH/CDC/HIVMA Guidelines for Prevention & Treatment of Opportunistic Infections in Adults with HIV
+#   - 2023 Duke-ISCVID Criteria for Infective Endocarditis (Fowler et al., CID 2023)
+#   - Singer M et al., JAMA 2016 (Sepsis-3 / SOFA / qSOFA)
+#   - Wong CH et al., Crit Care Med 2004 (LRINEC Necrotizing Fasciitis)
+
+drug_classes:
+  echinocandin:
+    - micafungin
+    - caspofungin
+    - anidulafungin
+    - rezafungin
+  fluoroquinolone:
+    - ciprofloxacin
+    - levofloxacin
+    - moxifloxacin
+    - ofloxacin
+    - delafloxacin
+  tetracycline:
+    - doxycycline
+    - minocycline
+    - tetracycline
+    - tigecycline
+    - eravacycline
+  aminoglycoside:
+    - gentamicin
+    - tobramycin
+    - amikacin
+    - streptomycin
+  rifamycin:
+    - rifampin
+    - rifabutin
+    - rifapentine
+  serotonergic_agent:
+    - sertraline
+    - fluoxetine
+    - citalopram
+    - escitalopram
+    - paroxetine
+    - venlafaxine
+    - duloxetine
+    - trazodone
+    - tramadol
+    - meperidine
+    - phenelzine
+    - tranylcypromine
+  doac_or_incompatible_art:
+    - apixaban
+    - rivaroxaban
+    - dabigatran
+    - edoxaban
+    - bictegravir
+    - tenofovir_alafenamide
+    - darunavir
+    - atazanavir
+    - rilpivirine
+  cyp3a4_strong_inducer:
+    - rifampin
+    - carbamazepine
+    - phenytoin
+    - phenobarbital
+    - st_johns_wort
+
+drug_aliases:
+  piperacillin_tazobactam: [zosyn, pip_tazo]
+  ceftazidime_avibactam: [avycaz, ceftaz_avi]
+  ceftolozane_tazobactam: [zerbaxa, ceftol_tazo]
+  meropenem_vaborbactam: [vabomere, mero_vabo]
+  imipenem_relebactam: [recarbrio, imi_rel]
+  amoxicillin_clavulanate: [augmentin, amox_clav]
+  ampicillin_sulbactam: [unasyn, amp_sulb]
+  trimethoprim_sulfamethoxazole: [bactrim, septra, tmp_smx, cotrimoxazole]
+  vancomycin: [vancocin]
+  daptomycin: [cubicin]
+  linezolid: [zyvox]
+  ceftaroline: [teflaro]
+  cefiderocol: [fetroja]
+  ceftriaxone: [rocephin]
+  cefepime: [maxipime]
+  meropenem: [merrem]
+  ertapenem: [invanz]
+  aztreonam: [azactam]
+  nitrofurantoin: [macrobid, macrodantin]
+  fosfomycin: [monurol]
+  fidaxomicin: [dificid]
+  micafungin: [mycamine]
+  caspofungin: [cancidas]
+  anidulafungin: [eraxis]
+  fluconazole: [diflucan]
+  voriconazole: [vfend]
+  isavuconazole: [cresemba]
+  posaconazole: [noxafil]
+  liposomal_amphotericin_b: [ambisome, amphotericin_b]
+  rifampin: [rifadin, rifampicin]
+  doxycycline: [vibramycin, doryx]
+  ciprofloxacin: [cipro]
+  levofloxacin: [levaquin]
+  moxifloxacin: [avelox]
+  azithromycin: [zithromax, z_pak]
+  metronidazole: [flagyl]
+  clindamycin: [cleocin]
+  sertraline: [zoloft]
+  fluoxetine: [prozac]
+  venlafaxine: [effexor]
+  apixaban: [eliquis]
+  rivaroxaban: [xarelto]
+  bictegravir: [biktarvy]
+
+# Data-driven multi-drug combination regimens stored directly in r_kb_facts as regimen_drug:{regimen}:{drug}
+regimen_components:
+  ceftriaxone_plus_vancomycin: [ceftriaxone, vancomycin]
+  meropenem_plus_vancomycin: [meropenem, vancomycin]
+  ceftazidime_avibactam_plus_aztreonam: [ceftazidime_avibactam, aztreonam]
+  vancomycin_plus_cefepime: [vancomycin, cefepime]
+  vancomycin_plus_piperacillin_tazobactam: [vancomycin, piperacillin_tazobactam]
+  vancomycin_plus_meropenem_plus_clindamycin: [vancomycin, meropenem, clindamycin]
+  ampicillin_plus_ceftriaxone: [ampicillin, ceftriaxone]
+  ciprofloxacin_plus_amoxicillin_clavulanate: [ciprofloxacin, amoxicillin_clavulanate]
+  ripe_tb_regimen: [rifampin, isoniazid, pyrazinamide, ethambutol]
+
+# NIH/CDC HIV Opportunistic Infection CD4 prophylaxis cutoffs (stored as dynamic numeric r_kb_facts)
+hiv_oi_cd4_cutoffs:
+  pjp:
+    cutoff: 200.0
+    preferred: trimethoprim_sulfamethoxazole
+    covered_by: [trimethoprim_sulfamethoxazole, dapsone, atovaquone, pentamidine]
+    citation: "NIH/CDC/HIVMA Adult & Adolescent Opportunistic Infection Guidelines (PJP)"
+    quote: "Initiate Pneumocystis jirovecii pneumonia (PJP) primary prophylaxis (TMP-SMX preferred) when CD4 < 200 cells/uL."
+  toxoplasmosis:
+    cutoff: 100.0
+    preferred: trimethoprim_sulfamethoxazole
+    covered_by: [trimethoprim_sulfamethoxazole, pyrimethamine_dapsone, atovaquone]
+    citation: "NIH/CDC/HIVMA Adult & Adolescent Opportunistic Infection Guidelines (Toxoplasmosis)"
+    quote: "Initiate Toxoplasma gondii primary prophylaxis (TMP-SMX DS daily) when CD4 < 100 cells/uL (in Toxo IgG+ patients)."
+  mac:
+    cutoff: 50.0
+    preferred: azithromycin
+    covered_by: [azithromycin, clarithromycin, rifabutin]
+    citation: "NIH/CDC/HIVMA Adult & Adolescent Opportunistic Infection Guidelines (MAC)"
+    quote: "Initiate disseminated Mycobacterium avium complex (MAC) prophylaxis (azithromycin 1200 mg weekly) when CD4 < 50 cells/uL and patient is not yet on fully suppressive ART."
+
+# Organism taxonomic hierarchy (enables EUCAST order/genus breakpoints to apply automatically to species!)
+organism_taxonomy:
+  escherichia_coli: [enterobacterales]
+  klebsiella_pneumoniae: [enterobacterales]
+  klebsiella_oxytoca: [enterobacterales]
+  klebsiella_aerogenes: [enterobacterales]
+  enterobacter_cloacae: [enterobacterales]
+  serratia_marcescens: [enterobacterales]
+  citrobacter_freundii: [enterobacterales]
+  citrobacter_koseri: [enterobacterales]
+  proteus_mirabilis: [enterobacterales]
+  morganella_morganii: [enterobacterales]
+  providencia_stuartii: [enterobacterales]
+  salmonella_spp: [enterobacterales]
+  shigella_spp: [enterobacterales]
+  staphylococcus_aureus: [staphylococcus_spp]
+  staphylococcus_lugdunensis: [staphylococcus_spp]
+  staphylococcus_epidermidis: [staphylococcus_spp]
+  staphylococcus_saprophyticus: [staphylococcus_spp]
+  enterococcus_faecalis: [enterococcus_spp]
+  enterococcus_faecium: [enterococcus_spp]
+  pseudomonas_aeruginosa: [pseudomonas_spp]
+  acinetobacter_baumannii: [acinetobacter_spp]
+  streptococcus_pyogenes: [beta_hemolytic_streptococcus]
+  streptococcus_agalactiae: [beta_hemolytic_streptococcus]
+  candida_glabrata: [nakaseomyces_glabratus]
+  candida_krusei: [pichia_kudriavzevii]
+
+safety_rules:
+  - id: ID_AVOID_DAPTOMYCIN_PNEUMONIA
+    severity: avoid
+    drugs: [daptomycin]
+    hazard: pulmonary_surfactant_inactivation
+    gate: pneumonia
+    any_conditions:
+      - {key: id_state:pneumonia, op: present}
+      - {key: id_cond:bacterial_pneumonia, op: present}
+      - {key: condition:pneumonia, op: present}
+      - {key: condition:community_acquired_pneumonia, op: present}
+      - {key: condition:hospital_acquired_pneumonia, op: present}
+      - {key: condition:ventilator_associated_pneumonia, op: present}
+      - {key: condition:mrsa_pneumonia, op: present}
+    citation: "IDSA/ATS HAP/VAP & MRSA Guidelines & FDA Daptomycin SPL"
+    quote: "Daptomycin is irreversibly inactivated by pulmonary surfactant and is strictly contraindicated for pneumonia (use vancomycin, linezolid, or ceftaroline)."
+
+  - id: ID_AVOID_NITROFURANTOIN_SYSTEMIC_OR_CKD
+    severity: avoid
+    drugs: [nitrofurantoin]
+    hazard: inadequate_parenchymal_levels_and_neuropathy
+    gate: pyelonephritis_bacteremia_or_egfr_lt_30
+    any_conditions:
+      - {key: condition:pyelonephritis, op: present}
+      - {key: condition:acute_pyelonephritis, op: present}
+      - {key: condition:bacteremia, op: present}
+      - {key: condition:urosepsis, op: present}
+      - {key: condition:sepsis, op: present}
+      - {key: hypothesis:acute_pyelonephritis_urosepsis, op: present}
+      - {key: egfr, op: lt, value: 30.0}
+    citation: "IDSA Uncomplicated Cystitis/Pyelonephritis Guideline & AGS Beers Criteria"
+    quote: "Nitrofurantoin fails to achieve therapeutic renal parenchymal or serum levels in pyelonephritis/bacteremia and accumulates toxic metabolites when eGFR < 30."
+
+  - id: ID_AVOID_LINEZOLID_SEROTONERGIC
+    severity: avoid
+    drugs: [linezolid]
+    hazard: serotonin_syndrome_maoi
+    gate: concurrent_serotonergic_agent
+    require_facts:
+      - id_class_active:serotonergic_agent
+    citation: "FDA Linezolid Boxed Warning (Weak Non-Selective MAO Inhibitor)"
+    quote: "Linezolid is a reversible non-selective MAO inhibitor; avoid co-administration with SSRIs, SNRIs, tramadol, or MAOIs due to life-threatening serotonin syndrome."
+
+  - id: ID_AVOID_ECHINOCANDIN_CNS_EYE_URINE
+    severity: avoid
+    class: echinocandin
+    hazard: poor_cns_ocular_urinary_penetration
+    gate: meningitis_endophthalmitis_or_uti
+    any_conditions:
+      - {key: id_state:meningitis, op: present}
+      - {key: id_cond:bacterial_meningitis, op: present}
+      - {key: id_cond:fungal_meningitis, op: present}
+      - {key: condition:candida_endophthalmitis, op: present}
+      - {key: condition:endophthalmitis, op: present}
+      - {key: condition:candida_uti, op: present}
+      - {key: condition:pyelonephritis, op: present}
+    citation: "IDSA Clinical Practice Guideline for Management of Candidiasis (Pappas et al., CID 2016)"
+    quote: "Echinocandins (micafungin, caspofungin, anidulafungin) achieve negligible concentrations in CSF, vitreous humor, and urine; use liposomal amphotericin B or fluconazole."
+
+  - id: ID_AVOID_FLUCONAZOLE_KRUSEI_INTRINSIC
+    severity: avoid
+    drugs: [fluconazole]
+    hazard: intrinsic_azole_resistance
+    gate: pichia_kudriavzevii_candida_krusei
+    any_conditions:
+      - {key: id_org:pichia_kudriavzevii, op: present}
+      - {key: id_org:candida_krusei, op: present}
+    citation: "EUCAST Antifungal Breakpoint Tables v12.1 & IDSA Candidiasis Guideline"
+    quote: "Pichia kudriavzevii (Candida krusei) is intrinsically resistant to fluconazole; use an echinocandin, voriconazole, or liposomal amphotericin B."
+
+  - id: ID_AVOID_TETRACYCLINE_PREGNANCY
+    severity: avoid
+    class: tetracycline
+    hazard: fetal_tooth_discoloration_bone_inhibition
+    gate: pregnancy
+    any_conditions:
+      - {key: patient_state:pregnant, op: present}
+      - {key: condition:pregnancy, op: present}
+    citation: "FDA Tetracycline Class Warning & CDC STI Treatment Guidelines"
+    quote: "Tetracyclines (doxycycline, minocycline, tigecycline) are avoided in pregnancy due to permanent fetal tooth discoloration and inhibition of fetal bone growth."
+
+  - id: ID_AVOID_FQ_PREGNANCY_MG_ANEURYSM
+    severity: avoid
+    class: fluoroquinolone
+    hazard: myasthenia_crisis_aortic_dissection_tendinopathy
+    gate: pregnancy_myasthenia_gravis_or_aortic_aneurysm
+    any_conditions:
+      - {key: patient_state:pregnant, op: present}
+      - {key: condition:pregnancy, op: present}
+      - {key: condition:myasthenia_gravis, op: present}
+      - {key: chronic:myasthenia_gravis, op: present}
+      - {key: condition:aortic_aneurysm, op: present}
+      - {key: chronic:aortic_aneurysm, op: present}
+    citation: "FDA Fluoroquinolone Boxed Warnings (Myasthenia Gravis, Aortic Aneurysm, Tendon Rupture)"
+    quote: "Fluoroquinolones carry boxed warnings for fatal myasthenia gravis exacerbation and aortic dissection/rupture, and are avoided in pregnancy."
+
+  - id: ID_AVOID_RIFAMYCIN_DOAC_ART
+    severity: avoid
+    class: rifamycin
+    hazard: severe_cyp3a4_pgp_induction_failure
+    gate: concurrent_doac_or_incompatible_art
+    require_facts:
+      - id_class_active:doac_or_incompatible_art
+    citation: "NIH/CDC HIV/TB Co-Infection Guideline & FDA Rifampin SPL"
+    quote: "Rifamycins (especially rifampin) potently induce CYP3A4/P-gp/UGT, causing subtherapeutic DOAC anticoagulation and HIV virologic failure with bictegravir/TAF/PIs."
+
+  - id: ID_AVOID_ORAL_VANCOMYCIN_SYSTEMIC
+    severity: avoid
+    drugs: [oral_vancomycin]
+    hazard: zero_systemic_absorption
+    gate: systemic_bacteremia_or_endocarditis
+    any_conditions:
+      - {key: condition:bacteremia, op: present}
+      - {key: condition:sepsis, op: present}
+      - {key: id_cond:infective_endocarditis, op: present}
+      - {key: id_state:meningitis, op: present}
+      - {key: id_state:pneumonia, op: present}
+    citation: "IDSA/SHEA Clostridioides difficile & MRSA Guidelines"
+    quote: "Oral vancomycin is NOT systemically absorbed and is exclusively for intraluminal C. difficile colitis — NEVER use oral vancomycin for bacteremia, meningitis, or pneumonia."
+
+  - id: ID_AVOID_AMINOGLYCOSIDE_MG_CKD
+    severity: avoid
+    class: aminoglycoside
+    hazard: neuromuscular_blockade_or_nephro_ototoxicity
+    gate: myasthenia_gravis_or_egfr_lt_30
+    any_conditions:
+      - {key: condition:myasthenia_gravis, op: present}
+      - {key: chronic:myasthenia_gravis, op: present}
+      - {key: egfr, op: lt, value: 30.0}
+    citation: "FDA Aminoglycoside Boxed Warning (Neuromuscular Blockade & Nephrotoxicity)"
+    quote: "Aminoglycosides precipitate myasthenic crisis via presynaptic neuromuscular blockade and carry high risk of irreversible nephro/ototoxicity when eGFR < 30."
+
+  - id: ID_AVOID_VORICONAZOLE_IV_CKD_OR_INDUCER
+    severity: avoid
+    drugs: [voriconazole_iv]
+    hazard: sbecd_vehicle_accumulation_or_cyp_failure
+    gate: egfr_lt_50_or_strong_cyp_inducer
+    any_conditions:
+      - {key: egfr, op: lt, value: 50.0}
+      - {key: id_class_active:cyp3a4_strong_inducer, op: present}
+    citation: "FDA Voriconazole IV SPL & IDSA Aspergillosis Guideline"
+    quote: "IV voriconazole contains SBECD vehicle which accumulates in moderate-to-severe renal impairment (eGFR < 50; use PO voriconazole or isavuconazole) and is contraindicated with strong CYP3A4 inducers."
+
+  - id: ID_CAUTION_CEFEPIME_NEUROTOXICITY_CKD
+    severity: caution
+    drugs: [cefepime]
+    hazard: cefepime_neurotoxicity_ncse
+    gate: egfr_lt_30_requires_renal_dosing
+    any_conditions:
+      - {key: egfr, op: lt, value: 30.0}
+    citation: "FDA Cefepime Safety Communication (Nonconvulsive Status Epilepticus in Renal Impairment)"
+    quote: "Cefepime accumulates in severe renal impairment (eGFR < 30), risking encephalopathy, myoclonus, and nonconvulsive status epilepticus; enforce strict renal dose adjustment."

@@ -1,0 +1,241 @@
+# Declarative Dermatology Clinical Safety, ALDEN SCAR Culprits, Biologic/Systemic Vetoes & Emergency Rules
+# Citations:
+#   - DERMO Human Dermatological Disease Ontology (OBO Foundry, 3,427 terms)
+#   - UCI Dermatology Erythemato-Squamous Dataset (Guvenir et al., Artif Intell Med 1998, n=366)
+#   - Bastuji-Garin S et al., J Invest Dermatol 2000;115:149-153 (SCORTEN)
+#   - Kardaun SH et al., Br J Dermatol 2007/2013 (RegiSCAR DRESS)
+#   - Sassolas B et al., Clin Pharmacol Ther 2010;88:60-68 (ALDEN SJS/TEN High-Notoriety Drugs)
+#   - Raff AB et al., JAMA Dermatol 2017;153:675-680 (ALT-70 Cellulitis Score)
+#   - AAD-NPF Joint Guidelines for Psoriasis Biologics & Systemics (JAAD 2019/2020)
+#   - AAD 2024 Atopic Dermatitis Systemic Therapy Guideline (JAAD 2024)
+#   - FDA iPLEDGE Isotretinoin REMS & JAK Inhibitor Boxed Warnings
+#   - Silberg J et al., Stanford UniTox Dermatological Toxicity (FDA DailyMed SPL)
+
+drug_classes:
+  il17_inhibitor:
+    - secukinumab
+    - ixekizumab
+    - brodalumab
+    - bimekizumab
+  tnf_inhibitor:
+    - adalimumab
+    - etanercept
+    - infliximab
+    - certolizumab
+    - golimumab
+  il23_inhibitor:
+    - risankizumab
+    - guselkumab
+    - tildrakizumab
+  jak_inhibitor:
+    - upadacitinib
+    - abrocitinib
+    - baricitinib
+    - ritlecitinib
+    - tofacitinib
+  systemic_retinoid:
+    - isotretinoin
+    - acitretin
+  tetracycline:
+    - doxycycline
+    - minocycline
+    - tetracycline
+    - sarecycline
+  systemic_corticosteroid:
+    - prednisone
+    - prednisolone
+    - methylprednisolone
+    - dexamethasone
+  aromatic_anticonvulsant:
+    - carbamazepine
+    - oxcarbazepine
+    - phenytoin
+    - phenobarbital
+    - lamotrigine
+  alden_high_notoriety_scar:
+    - allopurinol
+    - carbamazepine
+    - lamotrigine
+    - phenytoin
+    - phenobarbital
+    - nevirapine
+    - sulfamethoxazole
+    - trimethoprim_sulfamethoxazole
+    - sulfasalazine
+    - sulfadiazine
+    - oxicam
+    - piroxicam
+    - meloxicam
+    - vancomycin
+    - minocycline
+    - dapsone
+    - abacavir
+
+drug_aliases:
+  secukinumab: [cosentyx]
+  ixekizumab: [taltz]
+  brodalumab: [siliq]
+  bimekizumab: [bimzelx]
+  adalimumab: [humira]
+  etanercept: [enbrel]
+  infliximab: [remicade]
+  risankizumab: [skyrizi]
+  guselkumab: [tremfya]
+  ustekinumab: [stelara]
+  dupilumab: [dupixent]
+  tralokinumab: [adbry]
+  upadacitinib: [rinvoq]
+  abrocitinib: [cibinqo]
+  baricitinib: [olumiant]
+  ritlecitinib: [litfulo]
+  isotretinoin: [accutane, absorica, claravis, amnesteem]
+  acitretin: [soriatane]
+  apremilast: [otezla]
+  deucravacitinib: [sotyktu]
+  methotrexate: [trexall, otrexup, rasuvo]
+  cyclosporine: [neoral, gengraf, sandimmune]
+  allopurinol: [zyloprim]
+  carbamazepine: [tegretol]
+  lamotrigine: [lamictal]
+  phenytoin: [dilantin]
+  trimethoprim_sulfamethoxazole: [bactrim, septra, tmp_smx]
+  doxycycline: [vibramycin, doryx]
+  minocycline: [minocin, solodyn]
+  prednisone: [deltasone]
+
+safety_rules:
+  - id: DERM_AVOID_RETINOID_PREGNANCY
+    severity: avoid
+    class: systemic_retinoid
+    hazard: severe_teratogenicity_ipledge
+    gate: pregnancy
+    any_conditions:
+      - {key: patient_state:pregnant, op: present}
+      - {key: condition:pregnancy, op: present}
+    citation: "FDA iPLEDGE Isotretinoin REMS & Acitretin Boxed Warning"
+    quote: "Systemic retinoids (isotretinoin, acitretin) are strictly contraindicated in pregnancy due to severe congenital malformations; acitretin requires 3-year post-therapy contraception."
+
+  - id: DERM_AVOID_ISOTRETINOIN_TETRACYCLINE
+    severity: avoid
+    drugs: [isotretinoin]
+    hazard: pseudotumor_cerebri
+    gate: concurrent_tetracycline
+    require_facts:
+      - derm_class_active:tetracycline
+    citation: "FDA Isotretinoin SPL & AAD 2024 Acne Guideline"
+    quote: "Concurrent isotretinoin and tetracyclines (doxycycline, minocycline, tetracycline) are contraindicated due to additive risk of pseudotumor cerebri (idiopathic intracranial hypertension)."
+
+  - id: DERM_AVOID_IL17I_IBD
+    severity: avoid
+    class: il17_inhibitor
+    hazard: ibd_exacerbation
+    gate: crohns_or_ulcerative_colitis
+    any_conditions:
+      - {key: condition:crohns_disease, op: present}
+      - {key: chronic:crohns_disease, op: present}
+      - {key: condition:ulcerative_colitis, op: present}
+      - {key: chronic:ulcerative_colitis, op: present}
+      - {key: condition:inflammatory_bowel_disease, op: present}
+      - {key: chronic:inflammatory_bowel_disease, op: present}
+      - {key: condition:ibd, op: present}
+      - {key: chronic:ibd, op: present}
+    citation: "AAD-NPF Joint Psoriasis Biologic Guideline (JAAD 2019) & FDA Secukinumab/Ixekizumab SPL"
+    quote: "IL-17 inhibitors (secukinumab, ixekizumab, brodalumab, bimekizumab) are avoided in active or personal history of IBD (Crohn's/UC) due to new-onset or severe IBD flares; prefer IL-23i."
+
+  - id: DERM_AVOID_TNFI_DEMYELINATING_HF_TB
+    severity: avoid
+    class: tnf_inhibitor
+    hazard: demyelination_hf_or_tb_reactivation
+    gate: ms_nyha34_hf_or_untreated_tb
+    any_conditions:
+      - {key: condition:multiple_sclerosis, op: present}
+      - {key: chronic:multiple_sclerosis, op: present}
+      - {key: condition:demyelinating_disease, op: present}
+      - {key: condition:nyha_class_3_4_hf, op: present}
+      - {key: chronic:nyha_class_3_4_hf, op: present}
+      - {key: condition:untreated_latent_tb, op: present}
+      - {key: chronic:untreated_latent_tb, op: present}
+      - {key: condition:active_tb, op: present}
+    citation: "AAD-NPF Psoriasis Biologic Guideline & FDA TNF Inhibitor Boxed Warning"
+    quote: "TNF inhibitors are contraindicated in demyelinating disease (MS), NYHA Class III/IV heart failure, and untreated active/latent tuberculosis."
+
+  - id: DERM_AVOID_SYSTEMIC_STEROID_PSORIASIS
+    severity: avoid
+    class: systemic_corticosteroid
+    hazard: generalized_pustular_psoriasis_rebound
+    gate: psoriasis
+    any_conditions:
+      - {key: derm_cond:psoriasis, op: present}
+      - {key: condition:psoriasis, op: present}
+      - {key: chronic:psoriasis, op: present}
+      - {key: hypothesis:psoriasis, op: present}
+    citation: "AAD-NPF Psoriasis Systemic Guideline (JAAD 2020)"
+    quote: "Avoid systemic corticosteroids for plaque psoriasis because withdrawal can precipitate severe erythrodermic or generalized pustular psoriasis (von Zumbusch) rebound."
+
+  - id: DERM_AVOID_MTX_PREGNANCY_CKD_CIRRHOSIS
+    severity: avoid
+    drugs: [methotrexate]
+    hazard: teratogenicity_myelosuppression_hepatotoxicity
+    gate: pregnancy_egfr_lt_30_or_cirrhosis
+    any_conditions:
+      - {key: patient_state:pregnant, op: present}
+      - {key: egfr, op: lt, value: 30.0}
+      - {key: condition:cirrhosis, op: present}
+      - {key: chronic:cirrhosis, op: present}
+      - {key: hepatic:child_pugh_b, op: present}
+      - {key: hepatic:child_pugh_c, op: present}
+    citation: "AAD-NPF Psoriasis Systemic Guideline & FDA Methotrexate Boxed Warning"
+    quote: "Methotrexate is contraindicated in pregnancy, cirrhosis/hepatic failure, and severe CKD (eGFR < 30) due to teratogenicity and fatal bone marrow suppression."
+
+  - id: DERM_AVOID_CYCLOSPORINE_CKD_HTN
+    severity: avoid
+    drugs: [cyclosporine]
+    hazard: nephrotoxicity_and_hypertensive_crisis
+    gate: ckd_egfr_lt_60_or_uncontrolled_htn
+    any_conditions:
+      - {key: egfr, op: lt, value: 60.0}
+      - {key: condition:uncontrolled_hypertension, op: present}
+      - {key: chronic:uncontrolled_hypertension, op: present}
+    citation: "AAD-NPF Psoriasis & AAD 2024 Atopic Dermatitis Systemic Guidelines"
+    quote: "Avoid cyclosporine in renal impairment (eGFR < 60) or uncontrolled hypertension due to irreversible interstitial nephropathy and severe hypertension."
+
+  - id: DERM_AVOID_JAKI_HIGH_MACE_VTE_RISK
+    severity: avoid
+    class: jak_inhibitor
+    hazard: mace_vte_malignancy_boxed_warning
+    gate: prior_vte_malignancy_or_active_serious_infection
+    any_conditions:
+      - {key: condition:prior_vte, op: present}
+      - {key: chronic:prior_vte, op: present}
+      - {key: condition:active_malignancy, op: present}
+      - {key: chronic:active_malignancy, op: present}
+      - {key: condition:active_serious_infection, op: present}
+    citation: "FDA JAK Inhibitor Boxed Warning (ORAL Surveillance) & AAD 2024 Atopic Dermatitis Guideline"
+    quote: "Oral JAK inhibitors carry boxed warnings for MACE, venous thromboembolism, malignancy, and serious infections; avoid in prior VTE or active malignancy/serious infection and prefer dupilumab."
+
+  - id: DERM_AVOID_AROMATIC_ASM_PRIOR_SCAR
+    severity: avoid
+    class: aromatic_anticonvulsant
+    hazard: fatal_scar_cross_reactivity
+    gate: prior_sjs_ten_or_dress
+    any_conditions:
+      - {key: condition:prior_sjs_ten, op: present}
+      - {key: chronic:prior_sjs_ten, op: present}
+      - {key: condition:prior_dress, op: present}
+      - {key: chronic:prior_dress, op: present}
+      - {key: derm_cond:stevens_johnson_syndrome, op: present}
+      - {key: derm_cond:toxic_epidermal_necrolysis, op: present}
+    citation: "RegiSCAR & CPIC HLA-A/HLA-B SCAR Clinical Guidelines"
+    quote: "Aromatic anticonvulsants (carbamazepine, oxcarbazepine, phenytoin, phenobarbital, lamotrigine) carry up to 70-80% SCAR cross-reactivity; strictly avoid after prior SJS/TEN or DRESS."
+
+  - id: DERM_AVOID_ALLOPURINOL_HLAB5801
+    severity: avoid
+    drugs: [allopurinol]
+    hazard: sjs_ten_dress_scar
+    gate: hla_b_5801_positive
+    any_conditions:
+      - {key: pgx:hla_b:58_01_positive, op: present}
+      - {key: condition:prior_sjs_ten, op: present}
+      - {key: condition:prior_dress, op: present}
+    citation: "CPIC Allopurinol / HLA-B*58:01 Guideline & ACR 2020 Gout Guideline"
+    quote: "Allopurinol is contraindicated in HLA-B*58:01 carriers and patients with prior SCAR due to life-threatening SJS/TEN and DRESS."

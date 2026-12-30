@@ -1,0 +1,336 @@
+# Declarative Nephrology Clinical Safety, KDIGO AKI/CKD, KFRE & Nephrotoxin Rules
+# Citations:
+#   - KDIGO 2012 Clinical Practice Guideline for Acute Kidney Injury (Kidney Int Suppl 2012;2:1-138)
+#   - KDIGO 2024 Clinical Practice Guideline for CKD Evaluation and Management (Kidney Int 2024;105(4S):S117-S314)
+#   - Inker LA et al., NEJM 2021;385:1737-1749 (CKD-EPI 2021 Race-Free Cr & Cr-CysC Equations)
+#   - Tangri N et al., JAMA 2016;315(2):164-174 (Kidney Failure Risk Equation 4-var & 8-var)
+#   - FDA NCTR DIRIL (Drug-Induced Renal Injury List, Shi et al. / FDA NCTR)
+#   - Goldstein SL et al., Pediatrics 2013 & Kidney Int 2016 (NINJA Nephrotoxin Burden >= 3 agents)
+#   - ACR Manual on Contrast Media 2024 & FDA Gadolinium NSF Boxed Warning
+
+drug_classes:
+  nsaid:
+    - ibuprofen
+    - naproxen
+    - ketorolac
+    - indomethacin
+    - diclofenac
+    - meloxicam
+    - celecoxib
+    - piroxicam
+    - sulindac
+    - nabumetone
+    - ketoprofen
+    - flurbiprofen
+    - etodolac
+  ace_inhibitor:
+    - lisinopril
+    - enalapril
+    - ramipril
+    - benazepril
+    - captopril
+    - fosinopril
+    - quinapril
+    - perindopril
+    - trandolapril
+    - moexipril
+  arb:
+    - losartan
+    - valsartan
+    - irbesartan
+    - candesartan
+    - olmesartan
+    - telmisartan
+    - azilsartan
+    - eprosartan
+  diuretic:
+    - furosemide
+    - bumetanide
+    - torsemide
+    - ethacrynic_acid
+    - hydrochlorothiazide
+    - chlorthalidone
+    - indapamide
+    - metolazone
+    - spironolactone
+    - eplerenone
+    - amiloride
+    - triamterene
+    - acetazolamide
+  aminoglycoside:
+    - gentamicin
+    - tobramycin
+    - amikacin
+    - streptomycin
+    - neomycin
+  calcineurin_inhibitor:
+    - tacrolimus
+    - cyclosporine
+  sglt2_inhibitor:
+    - empagliflozin
+    - dapagliflozin
+    - canagliflozin
+    - ertugliflozin
+    - bexagliflozin
+  mra:
+    - spironolactone
+    - eplerenone
+    - finerenone
+  gadolinium_group1:
+    - gadodiamide
+    - gadopentetate
+    - gadopentetate_dimeglumine
+    - gadoversetamide
+  potassium_sparing_or_ras:
+    - lisinopril
+    - enalapril
+    - ramipril
+    - benazepril
+    - losartan
+    - valsartan
+    - irbesartan
+    - candesartan
+    - spironolactone
+    - eplerenone
+    - finerenone
+    - amiloride
+    - triamterene
+    - trimethoprim
+    - trimethoprim_sulfamethoxazole
+
+drug_aliases:
+  ibuprofen: [advil, motrin]
+  naproxen: [aleve, naprosyn]
+  ketorolac: [toradol]
+  indomethacin: [indocin]
+  celecoxib: [celebrex]
+  meloxicam: [mobic]
+  diclofenac: [voltaren]
+  lisinopril: [prinivil, zestril]
+  losartan: [cozaar]
+  valsartan: [diovan]
+  furosemide: [lasix]
+  bumetanide: [bumex]
+  torsemide: [demadex]
+  hydrochlorothiazide: [hctz, microzide]
+  spironolactone: [aldactone]
+  finerenone: [kerendia]
+  empagliflozin: [jardiance]
+  dapagliflozin: [farxiga]
+  canagliflozin: [invokana]
+  vancomycin: [vancocin]
+  piperacillin_tazobactam: [zosyn, pip_tazo, piptazo]
+  piperacillin: [zosyn]
+  tacrolimus: [prograf, envarsus]
+  cyclosporine: [neoral, sandimmune, gengraf]
+  mycophenolate: [cellcept, myfortic, mycophenolate_mofetil]
+  metformin: [glucophage]
+  colchicine: [colcrys, mitigare]
+  allopurinol: [zyloprim]
+  febuxostat: [uloric]
+  sodium_zirconium_cyclosilicate: [lokelma, szc]
+  patiromer: [veltassa]
+  sodium_polystyrene_sulfonate: [kayexalate, sps, kionex]
+  trimethoprim_sulfamethoxazole: [bactrim, septra, tmp_smx, cotrimoxazole]
+  gadodiamide: [omniscan]
+  gadopentetate: [magnevist]
+  gadoversetamide: [optimark]
+  lithium: [lithobid, eskalith]
+  tenofovir_disoproxil: [viread, tdf]
+  tenofovir_alafenamide: [vemlidy, taf]
+  acetaminophen: [tylenol, paracetamol]
+  prednisone: [deltasone]
+
+# Curated NINJA-list high-risk nephrotoxins (supplementing FDA DIRIL 171 nephrotoxic drugs)
+ninja_supplemental_nephrotoxins:
+  - vancomycin
+  - piperacillin_tazobactam
+  - gentamicin
+  - tobramycin
+  - amikacin
+  - amphotericin_b
+  - cisplatin
+  - carboplatin
+  - ifosfamide
+  - methotrexate
+  - acyclovir
+  - ganciclovir
+  - cidofovir
+  - foscarnet
+  - tenofovir_disoproxil
+  - colistin
+  - polymyxin_b
+  - tacrolimus
+  - cyclosporine
+  - lithium
+  - ketorolac
+  - ibuprofen
+  - naproxen
+  - indomethacin
+  - iodinated_contrast
+
+# High-salience clinical nephrology medication safety rules
+# Each compiles to clean Nim/PostgreSQL reactive rules emitting nephro_avoid:* or nephro_caution:*
+safety_rules:
+  - id: NEPHRO_AVOID_NSAID_AKI_OR_CKD
+    severity: avoid
+    class: nsaid
+    hazard: nsaid_nephrotoxicity
+    gate: aki_or_ckd_g3b_g5
+    any_conditions:
+      - {key: kdigo_aki_stage, op: gte, value: 1.0}
+      - {key: nephro_egfr, op: lt, value: 45.0}
+      - {key: condition:acute_kidney_injury, op: present}
+      - {key: condition:aki, op: present}
+    citation: "KDIGO 2024 CKD Guideline Section 4.1 & KDIGO 2012 AKI Guideline"
+    quote: "Avoid NSAIDs in patients with active AKI or CKD stage G3b-G5 (eGFR < 45 mL/min/1.73m2) due to afferent arteriolar vasoconstriction and ischemic ATN."
+
+  - id: NEPHRO_AVOID_TRIPLE_WHAMMY_NSAID
+    severity: avoid
+    class: nsaid
+    hazard: triple_whammy
+    gate: ras_plus_diuretic_plus_nsaid
+    require_facts:
+      - nephro_class_active:diuretic
+    any_conditions:
+      - {key: nephro_class_active:ace_inhibitor, op: present}
+      - {key: nephro_class_active:arb, op: present}
+    citation: "Lapi F et al., BMJ 2013;346:e8525 & KDIGO 2024 CKD Sick-Day/Nephrotoxin Stewardship"
+    quote: "Concurrent triple therapy with an ACEi/ARB, diuretic, and NSAID ('Triple Whammy') markedly increases acute kidney injury risk (RR 1.31-1.82); avoid NSAIDs."
+
+  - id: NEPHRO_AVOID_DUAL_RAS_BLOCKADE
+    severity: avoid
+    class: arb
+    hazard: dual_ras_blockade
+    gate: concurrent_acei_plus_arb
+    require_facts:
+      - nephro_class_active:ace_inhibitor
+    citation: "KDIGO 2024 CKD Guideline Practice Point 3.6.3 & ONTARGET (NEJM 2008)"
+    quote: "Avoid combining an ACE inhibitor and an ARB due to increased risk of hyperkalemia, hypotension, and acute kidney injury without cardiovascular or renal benefit."
+
+  - id: NEPHRO_AVOID_AMINOGLYCOSIDE_AKI_G4_G5
+    severity: avoid
+    class: aminoglycoside
+    hazard: aminoglycoside_atn
+    gate: aki_or_egfr_lt_30
+    any_conditions:
+      - {key: kdigo_aki_stage, op: gte, value: 1.0}
+      - {key: nephro_egfr, op: lt, value: 30.0}
+      - {key: condition:acute_kidney_injury, op: present}
+      - {key: condition:aki, op: present}
+    citation: "KDIGO 2012 AKI Guideline Section 2.3.4"
+    quote: "Do not use aminoglycosides for the treatment of infections unless no suitable, less nephrotoxic therapeutic alternatives are available, especially in AKI or eGFR < 30."
+
+  - id: NEPHRO_AVOID_GADOLINIUM_GROUP1_NSF
+    severity: avoid
+    class: gadolinium_group1
+    hazard: nephrogenic_systemic_fibrosis
+    gate: aki_or_egfr_lt_30
+    any_conditions:
+      - {key: kdigo_aki_stage, op: gte, value: 1.0}
+      - {key: nephro_egfr, op: lt, value: 30.0}
+      - {key: patient_state:hemodialysis, op: present}
+      - {key: patient_state:peritoneal_dialysis, op: present}
+    citation: "ACR Manual on Contrast Media 2024 & FDA Group I Gadolinium Boxed Warning"
+    quote: "Group I linear gadolinium agents (gadodiamide, gadopentetate, gadoversetamide) are contraindicated in AKI, eGFR < 30, or dialysis due to Nephrogenic Systemic Fibrosis (NSF)."
+
+  - id: NEPHRO_AVOID_METFORMIN_EGFR_LT_30
+    severity: avoid
+    drugs: [metformin]
+    hazard: lactic_acidosis
+    gate: egfr_lt_30_or_aki
+    any_conditions:
+      - {key: nephro_egfr, op: lt, value: 30.0}
+      - {key: kdigo_aki_stage, op: gte, value: 2.0}
+    citation: "KDIGO 2024 CKD Guideline & FDA Metformin Boxed Warning"
+    quote: "Metformin is contraindicated when eGFR < 30 mL/min/1.73m2 or during unstable AKI (stage >= 2) due to risk of metformin-associated lactic acidosis (MALA)."
+
+  - id: NEPHRO_AVOID_COLCHICINE_EGFR_LT_30
+    severity: avoid
+    drugs: [colchicine]
+    hazard: colchicine_myeloneurotoxicity
+    gate: egfr_lt_30_or_hd
+    any_conditions:
+      - {key: nephro_egfr, op: lt, value: 30.0}
+      - {key: patient_state:hemodialysis, op: present}
+    citation: "FDA Colchicine SPL & ACR 2020 Gout Guideline"
+    quote: "Avoid repeated/standard-dose colchicine in severe renal impairment (eGFR < 30) or dialysis due to fatal pancytopenia and neuromyopathy."
+
+  - id: NEPHRO_AVOID_RAS_MRA_SEVERE_HYPERKALEMIA
+    severity: avoid
+    class: potassium_sparing_or_ras
+    hazard: hyperkalemia_arrhythmia
+    gate: potassium_gte_5_5
+    require_meas:
+      - {key: potassium, op: gte, value: 5.5}
+    citation: "KDIGO 2024 CKD Guideline Section 3.12 (Hyperkalemia Management)"
+    quote: "Hold or avoid initiating RAS inhibitors, MRAs, and potassium-sparing agents when serum potassium >= 5.5 mEq/L until potassium is controlled."
+
+  - id: NEPHRO_AVOID_FINERENONE_LOW_EGFR
+    severity: avoid
+    drugs: [finerenone]
+    hazard: hyperkalemia_and_insufficient_data
+    gate: egfr_lt_25
+    require_meas:
+      - {key: nephro_egfr, op: lt, value: 25.0}
+    citation: "KDIGO 2024 CKD Guideline Section 3.8 & FDA Kerendia SPL"
+    quote: "Do not initiate finerenone if eGFR < 25 mL/min/1.73m2 or serum potassium > 5.0 mEq/L."
+
+  - id: NEPHRO_AVOID_SPS_BOWEL_NECROSIS
+    severity: avoid
+    drugs: [sodium_polystyrene_sulfonate]
+    hazard: colonic_necrosis
+    gate: gi_motility_or_bowel_risk
+    any_conditions:
+      - {key: condition:constipation, op: present}
+      - {key: condition:ileus, op: present}
+      - {key: condition:bowel_obstruction, op: present}
+      - {key: condition:postoperative, op: present}
+      - {key: chronic:constipation, op: present}
+      - {key: chronic:inflammatory_bowel_disease, op: present}
+    citation: "FDA Sodium Polystyrene Sulfonate Warning & KDIGO 2024 Hyperkalemia Guidance"
+    quote: "Avoid sodium polystyrene sulfonate (Kayexalate) in patients with impaired GI motility, constipation, IBD, or recent surgery due to fatal intestinal necrosis; prefer SZC or patiromer."
+
+  - id: NEPHRO_CAUTION_VANC_PIPTAZO_SYNERGY
+    severity: caution
+    drugs: [vancomycin]
+    hazard: vancomycin_piptazo_aki_synergy
+    gate: concurrent_piperacillin_tazobactam
+    any_conditions:
+      - {key: nephro_drug:piperacillin_tazobactam, op: present}
+      - {key: nephro_drug:piperacillin, op: present}
+    citation: "Luther MK et al., Crit Care Med 2018;46(1):12-20 & ACORN JAMA 2023"
+    quote: "Concurrent vancomycin + piperacillin-tazobactam is associated with increased acute kidney injury / creatinine elevation compared with vancomycin + cefepime; monitor SCr closely or switch beta-lactam."
+
+  - id: NEPHRO_CAUTION_SGLT2I_INIT_EGFR_LT_20
+    severity: caution
+    class: sglt2_inhibitor
+    hazard: sglt2i_initiation_threshold
+    gate: egfr_lt_20_initiation
+    require_meas:
+      - {key: nephro_egfr, op: lt, value: 20.0}
+    require_not_facts:
+      - nephro_state:established_sglt2i
+    citation: "KDIGO 2024 CKD Guideline Recommendation 3.7.1"
+    quote: "Initiate SGLT2i for CKD when eGFR >= 20 mL/min/1.73m2; once initiated, it is reasonable to continue an SGLT2i even if eGFR falls below 20 unless KRT is started."
+
+  - id: NEPHRO_CAUTION_CNI_AKI_TOXICITY
+    severity: caution
+    class: calcineurin_inhibitor
+    hazard: cni_nephrotoxicity
+    gate: aki_active
+    require_meas:
+      - {key: kdigo_aki_stage, op: gte, value: 1.0}
+    citation: "KDIGO Transplant & AKI Guidelines"
+    quote: "Calcineurin inhibitors (tacrolimus, cyclosporine) cause afferent arteriolar vasoconstriction and thrombotic microangiopathy; check trough levels and evaluate for dose reduction during AKI."
+
+  - id: NEPHRO_CAUTION_LITHIUM_AKI_NEPHROTOXICITY
+    severity: caution
+    drugs: [lithium]
+    hazard: lithium_toxicity_and_nephrogenic_di
+    gate: aki_or_egfr_lt_45
+    any_conditions:
+      - {key: kdigo_aki_stage, op: gte, value: 1.0}
+      - {key: nephro_egfr, op: lt, value: 45.0}
+    citation: "KDIGO 2024 CKD Guideline & FDA Lithium SPL"
+    quote: "Lithium clearance falls sharply during AKI, dehydration, or CKD < 45; check lithium level urgently and hold/adjust to prevent neurotoxicity and chronic interstitial nephritis."

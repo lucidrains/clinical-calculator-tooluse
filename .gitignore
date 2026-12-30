@@ -136,6 +136,9 @@ dmypy.json
 # Training checkpoints
 checkpoints/
 
+# Compiled public knowledge bases (rebuilt on demand via scripts/fetch_kbs.py or `just kb-fetch`)
+clinical_calculator_tooluse/kbs/*.json.gz
+
 # Local reference papers and publish script
 sgrpo.pdf
 sgrpo.txt
