@@ -13,10 +13,15 @@ from clinical_calculator_tooluse.calculators import (
     DVT_WEIGHTS,
     PE_WEIGHTS,
     aa_gradient,
+    acr_tirads,
+    ajcc8_oropharynx_stage,
     alt70_cellulitis,
+    alvarado_score,
     anion_gap,
     ardsnet_tidal_volume,
+    areds_amd_score,
     bedside_schwartz_egfr,
+    bisap_score,
     bode_index,
     calcium_correction,
     cdai,
@@ -31,24 +36,42 @@ from clinical_calculator_tooluse.calculators import (
     das28_esr,
     duke_iscvid_2023,
     easi,
+    epworth_sleepiness,
     fena,
     fib4,
+    glasgow_blatchford,
+    harvey_bradshaw_index,
+    house_brackmann,
+    hydroxychloroquine_toxicity_risk,
     ihs4,
     kdigo_aki_stage,
     kfre,
     lights_criteria,
+    lille_model,
     lrinec_score,
+    maddrey_df,
     mascc_febrile_neutropenia,
+    meld_3_0,
+    ocular_trauma_score,
+    ohts_poag_risk,
+    osdi_score,
     pasi,
     phoenix_sepsis_score,
     pitt_bacteremia_score,
+    pure_tone_average,
     qsofa,
+    r_factor_dili,
     regiscar_dress,
+    rockall_score,
+    roper_hall_chemical_burn,
+    saag,
     salt_alopecia,
     scorad,
     scorten,
+    snot_22,
     sodium_correction,
     sofa_score,
+    stop_bang,
     to_10e9_platelets,
     to_g_dl_albumin,
     to_meq_l,
@@ -56,8 +79,10 @@ from clinical_calculator_tooluse.calculators import (
     to_mg_dl_creatinine,
     to_mg_dl_glucose,
     vancomycin_auc_pk,
+    visual_acuity_convert,
     wells_criteria_dvt,
     wells_criteria_pe,
+    westley_croup_score,
 )
 from clinical_calculator_tooluse.pulm_kb import gli_spirometry
 from clinical_calculator_tooluse.expert_clinical import (
@@ -530,6 +555,156 @@ TOOL_SPECS = (
         '2020 IDSA/ASHP Vancomycin 2-Level Sawchuk-Zaske AUC24/MIC PK Calculator',
         unit = 'AUC24/MIC',
     ),
+    # Gastroenterology & Hepatology calculators
+    ToolSpec.from_fn(
+        meld_3_0,
+        'MELD 3.0 & MELD-Na Liver Disease Severity Score (Kim et al., Gastroenterology 2021; OPTN 2023)',
+        enums = dict(
+            sex = ('male', 'female'),
+            bilirubin_unit = ('mg/dL', 'umol/L'),
+            serum_creatinine_unit = ('mg/dL', 'umol/L'),
+            albumin_unit = ('g/dL', 'g/L'),
+        ),
+        hidden = ('bilirubin_unit', 'serum_creatinine_unit', 'albumin_unit', 'sodium_unit'),
+    ),
+    ToolSpec.from_fn(
+        glasgow_blatchford,
+        'Glasgow-Blatchford Bleeding Score (GBS) for Upper GI Hemorrhage',
+        enums = dict(sex = ('male', 'female'), bun_unit = ('mg/dL', 'mmol/L')),
+        hidden = ('bun_unit',),
+    ),
+    ToolSpec.from_fn(
+        rockall_score,
+        'Rockall Score for Upper GI Bleeding (Pre- and Post-Endoscopy)',
+        enums = dict(
+            comorbidity = ('none', 'cardiac_or_major', 'renal_liver_metastatic'),
+            endoscopic_diagnosis = ('mallory_weiss_or_none', 'all_other', 'gi_malignancy'),
+            stigmata_recent_hemorrhage = ('none_or_dark_spot', 'blood_clot_vessel_spurting'),
+        ),
+    ),
+    ToolSpec.from_fn(
+        bisap_score,
+        'BISAP Score for Acute Pancreatitis Severity & Mortality',
+        enums = dict(bun_unit = ('mg/dL', 'mmol/L')),
+        hidden = ('bun_unit',),
+    ),
+    ToolSpec.from_fn(
+        maddrey_df,
+        "Maddrey's Discriminant Function for Alcoholic Hepatitis",
+        enums = dict(bilirubin_unit = ('mg/dL', 'umol/L')),
+        hidden = ('bilirubin_unit',),
+    ),
+    ToolSpec.from_fn(
+        lille_model,
+        'Lille Model for Day-7 Corticosteroid Response in Alcoholic Hepatitis',
+        enums = dict(
+            albumin_unit = ('g/dL', 'g/L'),
+            bilirubin_unit = ('mg/dL', 'umol/L'),
+            serum_creatinine_unit = ('mg/dL', 'umol/L'),
+        ),
+        hidden = ('albumin_unit', 'bilirubin_unit', 'serum_creatinine_unit'),
+    ),
+    ToolSpec.from_fn(
+        r_factor_dili,
+        'ACG Drug-Induced Liver Injury (DILI) R-Factor Pattern Classification',
+    ),
+    ToolSpec.from_fn(
+        saag,
+        'Serum-Ascites Albumin Gradient (SAAG) for Ascites Etiology',
+        unit = 'g/dL',
+        enums = dict(albumin_unit = ('g/dL', 'g/L')),
+        hidden = ('albumin_unit',),
+    ),
+    ToolSpec.from_fn(
+        alvarado_score,
+        'Alvarado (MANTRELS) Score for Acute Appendicitis',
+    ),
+    ToolSpec.from_fn(
+        harvey_bradshaw_index,
+        "Harvey-Bradshaw Index (HBI) for Crohn's Disease Activity",
+    ),
+    # Ophthalmology calculators
+    ToolSpec.from_fn(
+        visual_acuity_convert,
+        'Visual Acuity Converter (Snellen 20/x, 6/x, LogMAR, Decimal, ETDRS) & WHO ICD-11 Grading',
+        unit = 'LogMAR',
+    ),
+    ToolSpec.from_fn(
+        ocular_trauma_score,
+        'Ocular Trauma Score (OTS; Kuhn et al., 2002)',
+        enums = dict(initial_va = ('nlp', 'lp_hm', '1_200_to_19_200', '20_200_to_20_50', 'gte_20_40')),
+    ),
+    ToolSpec.from_fn(
+        hydroxychloroquine_toxicity_risk,
+        'AAO 2016 Hydroxychloroquine Retinal Toxicity Dosing & Screening Calculator',
+        unit = 'mg/kg/day',
+    ),
+    ToolSpec.from_fn(
+        ohts_poag_risk,
+        'OHTS-EGPS 5-Year Primary Open-Angle Glaucoma (POAG) Risk Score',
+    ),
+    ToolSpec.from_fn(
+        areds_amd_score,
+        'AREDS Simplified Severity Scale for Age-Related Macular Degeneration (AMD)',
+    ),
+    ToolSpec.from_fn(
+        osdi_score,
+        'Ocular Surface Disease Index (OSDI) for Dry Eye Severity',
+    ),
+    ToolSpec.from_fn(
+        roper_hall_chemical_burn,
+        'Roper-Hall Ocular Chemical Burn Severity Classification',
+        enums = dict(corneal_clarity = ('clear', 'haze_iris_visible', 'haze_iris_obscured', 'opaque')),
+    ),
+    # Head and Neck (Otolaryngology & HNC) calculators
+    ToolSpec.from_fn(
+        pure_tone_average,
+        'WHO 2021 4-Frequency Pure-Tone Average (PTA), Air-Bone Gap & Noise Notch',
+        unit = 'dB HL',
+    ),
+    ToolSpec.from_fn(
+        stop_bang,
+        'STOP-BANG Obstructive Sleep Apnea (OSA) Risk Score',
+    ),
+    ToolSpec.from_fn(
+        epworth_sleepiness,
+        'Epworth Sleepiness Scale (ESS)',
+    ),
+    ToolSpec.from_fn(
+        acr_tirads,
+        'ACR TI-RADS 2017 Thyroid Nodule Ultrasound Risk & FNA Cutoff',
+        enums = dict(
+            composition = ('cystic', 'spongiform', 'mixed_cystic_solid', 'solid'),
+            echogenicity = ('anechoic', 'hyperechoic_or_isoechoic', 'hypoechoic', 'very_hypoechoic'),
+            shape = ('wider_than_tall', 'taller_than_wide'),
+            margin = ('smooth', 'ill_defined', 'lobulated_or_irregular', 'extrathyroidal_extension'),
+            echogenic_foci = ('none', 'comet_tail', 'macrocalcifications', 'peripheral_rim_calcifications', 'punctate_echogenic_foci'),
+        ),
+    ),
+    ToolSpec.from_fn(
+        ajcc8_oropharynx_stage,
+        'AJCC 8th Edition Oropharyngeal SCC Staging (p16/HPV-Positive vs p16-Negative)',
+        enums = dict(m_category = ('M0', 'M1')),
+    ),
+    ToolSpec.from_fn(
+        house_brackmann,
+        'House-Brackmann Facial Nerve Paralysis Grading Scale (Grades I-VI)',
+    ),
+    ToolSpec.from_fn(
+        snot_22,
+        'SNOT-22 (Sino-Nasal Outcome Test) for Chronic Rhinosinusitis',
+    ),
+    ToolSpec.from_fn(
+        westley_croup_score,
+        'Westley Clinical Croup Severity Score',
+        enums = dict(
+            inspiratory_stridor = ('none', 'with_agitation', 'at_rest'),
+            retractions = ('none', 'mild', 'moderate', 'severe'),
+            air_entry = ('normal', 'decreased', 'markedly_decreased'),
+            cyanosis = ('none', 'with_agitation', 'at_rest'),
+            level_of_consciousness = ('normal', 'disoriented'),
+        ),
+    ),
 )
 
 CLINICAL_TOOL_REGISTRY: dict[str, ToolSpec] = {
@@ -803,7 +978,8 @@ def execute_tool_call(
 
     for attr in RESULT_LABEL_KEYS:
         if hasattr(result, attr):
-            out[attr] = getattr(result, attr).value
+            val = getattr(result, attr)
+            out[attr] = val.value if hasattr(val, 'value') else val
 
     return out
 

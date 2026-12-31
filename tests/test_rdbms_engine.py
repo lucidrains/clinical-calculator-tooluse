@@ -1277,10 +1277,10 @@ def test_rdbms_meta_query_lab_cliff_edge_sensitivity_and_boundaries():
 
 
 def test_rdbms_postgresql_ddl_idempotency_and_views():
-    """Verifies idempotent PostgreSQL DDL re-execution and all 6 read-only meta-query views live on PostgreSQL."""
+    """Verifies idempotent PostgreSQL DDL re-execution and all 7 read-only meta-query views live on PostgreSQL."""
     ddl = _schema_ddl(POSTGRES_DIALECT)
     views = [s for s in ddl if s.startswith('CREATE OR REPLACE VIEW ')]
-    assert len(views) == 6
+    assert len(views) == 7
     with RDBMSCore(PostgreSQLAdapter(ephemeral = True)) as db:
         # Re-execute DDL to verify CREATE OR REPLACE VIEW + IF NOT EXISTS idempotency
         db.adapter.execute_ddl(ddl)
@@ -1291,6 +1291,7 @@ def test_rdbms_postgresql_ddl_idempotency_and_views():
             )
         }
         assert v_names == {
+            'v_kb_catalog',
             'v_r_live_facts', 'v_r_live_meas', 'v_r_active_alerts',
             'v_numeric_thresholds', 'v_r_dormant_numeric_gates', 'v_r_ready_rules',
         }

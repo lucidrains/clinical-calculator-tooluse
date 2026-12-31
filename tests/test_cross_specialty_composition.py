@@ -8,8 +8,11 @@ from clinical_calculator_tooluse import (
     compose_expert_kbs,
     execute_tool_call,
     load_derm_kb,
+    load_gastro_kb,
+    load_head_and_neck_kb,
     load_id_kb,
     load_nephro_kb,
+    load_ophthy_kb,
     load_pulm_kb,
     screen_clinical_medications,
 )
@@ -504,3 +507,473 @@ def test_e2e_4_full_hospital_stack_postgres_4kb_sql_analytics_and_25_tools():
             assert ('id_doid_isa', 'bacterial_meningitis') in ont_hits
         finally:
             eng_pg.rdbms.close()
+
+
+GASTRO_OPHTHY_HNC_TOOLS = (
+    # Gastroenterology & Hepatology (10)
+    ('meld_3_0', dict(bilirubin = 4.0, inr = 1.8, serum_creatinine = 1.6, sodium = 130.0, albumin = 2.8, sex = 'female')),
+    ('glasgow_blatchford', dict(bun = 35.0, hemoglobin = 8.4, sbp = 88, heart_rate = 114, sex = 'male', melena = True, syncope = True)),
+    ('rockall_score', dict(age = 68, sbp = 92, heart_rate = 112, comorbidity = 'cardiac_or_major', endoscopic_diagnosis = 'all_other', stigmata_recent_hemorrhage = 'blood_clot_vessel_spurting')),
+    ('bisap_score', dict(bun = 32.0, impaired_mental_status = True, sirs_criteria_gte_2 = True, age = 66)),
+    ('maddrey_df', dict(pt_seconds = 20.0, pt_control_seconds = 12.0, bilirubin = 10.0)),
+    ('lille_model', dict(age = 55, albumin_day0 = 2.6, bilirubin_day0 = 15.0, bilirubin_day7 = 16.5, pt_seconds = 22.0, serum_creatinine = 1.8)),
+    ('r_factor_dili', dict(alt = 600, alp = 150)),
+    ('saag', dict(serum_albumin = 3.4, ascitic_albumin = 1.2, ascitic_total_protein_g_dl = 1.4)),
+    ('alvarado_score', dict(migratory_rlq_pain = True, anorexia = True, rlq_tenderness = True, rebound_tenderness = True, leukocytosis_wbc_gt_10 = True)),
+    ('harvey_bradshaw_index', dict(general_wellbeing = 2, abdominal_pain = 2, liquid_stools_per_day = 6, abdominal_mass = 1, complications_count = 1)),
+    # Ophthalmology (7)
+    ('visual_acuity_convert', dict(snellen_20_denominator = 200)),
+    ('ocular_trauma_score', dict(initial_va = 'lp_hm', globe_rupture = True, retinal_detachment = True, rapd = True)),
+    ('hydroxychloroquine_toxicity_risk', dict(daily_dose_mg = 400, weight_kg = 60, duration_years = 7, egfr = 52)),
+    ('ohts_poag_risk', dict(age = 70, iop_mmhg = 27.0, cct_um = 520, vertical_cup_disc_ratio = 0.55, psd_db = 2.6)),
+    ('areds_amd_score', dict(right_eye_large_drusen = True, right_eye_pigment_changes = True, left_eye_large_drusen = True)),
+    ('osdi_score', dict(sum_of_scores = 24, questions_answered = 12)),
+    ('roper_hall_chemical_burn', dict(limbal_ischemia_pct = 60.0, corneal_clarity = 'opaque')),
+    # Head and Neck (8)
+    ('pure_tone_average', dict(air_500_hz = 60, air_1000_hz = 65, air_2000_hz = 70, air_4000_hz = 75, bone_500_hz = 55, bone_1000_hz = 60, bone_2000_hz = 65, bone_4000_hz = 70)),
+    ('stop_bang', dict(snoring = True, tired = True, observed_apnea = True, high_blood_pressure = True, bmi = 37.0, age = 56, neck_cm = 43.0, male_sex = True)),
+    ('epworth_sleepiness', dict(sitting_reading = 2, watching_tv = 3, sitting_inactive_public = 2, passenger_in_car = 2, lying_down_afternoon = 3, sitting_talking = 1, sitting_quietly_after_lunch = 2, in_car_stopped_traffic = 2)),
+    ('acr_tirads', dict(composition = 'solid', echogenicity = 'hypoechoic', shape = 'taller_than_wide', margin = 'lobulated_or_irregular', echogenic_foci = 'punctate_echogenic_foci', nodule_size_cm = 1.2)),
+    ('ajcc8_oropharynx_stage', dict(t_category = 'T2', n_category = 'N2', m_category = 'M0', p16_positive = True)),
+    ('house_brackmann', dict(complete_eye_closure = False, normal_symmetry_at_rest = True, perceptible_motion = True)),
+    ('snot_22', dict(rhinologic_sum = 20, extranasal_rhinologic_sum = 10, ear_facial_sum = 12, psychological_sum = 10, sleep_sum = 8)),
+    ('westley_croup_score', dict(inspiratory_stridor = 'at_rest', retractions = 'severe', air_entry = 'decreased', cyanosis = 'with_agitation')),
+)
+
+
+def test_e2e_5_gastro_ophthy_head_and_neck_7kb_composition_tools_and_postgres_analytics():
+    # 5a. All 25 new Gastro + Ophthy + Head & Neck tools schema-validated & executable
+    assert len(GASTRO_OPHTHY_HNC_TOOLS) == 25
+    for name, args in GASTRO_OPHTHY_HNC_TOOLS:
+        assert name in CLINICAL_TOOL_REGISTRY, f'Missing tool {name}'
+        schema = CLINICAL_TOOL_REGISTRY[name].to_openai_schema()
+        assert schema['type'] == 'function' and schema['function']['name'] == name
+        resp = execute_tool_call(ToolCall(name = name, arguments = args))
+        assert resp.get('ok', True) is not False and 'error' not in resp
+        assert 'score' in resp or 'result' in resp
+
+    # 5b. Unified 7-KB Specialty Composition (Nephro + Pulm + Derm + ID + Gastro + Ophthy + Head & Neck)
+    merged_7kb = compose_expert_kbs(
+        load_nephro_kb(),
+        load_pulm_kb(),
+        load_derm_kb(),
+        load_id_kb(),
+        load_gastro_kb(),
+        load_ophthy_kb(),
+        load_head_and_neck_kb(),
+        name = 'Unified 7-Specialty Clinical Expert System',
+        merge_hypotheses = True,
+        merge_backward = True,
+        merge_reactive = True,
+    )
+    # 8+7+12+10+10+10+14 = 71 total, minus 1 shared cross-specialty hypothesis (clostridioides_difficile_colitis in ID & Gastro) = 70 unique
+    assert len(merged_7kb['hypotheses']['hypotheses']) == 70
+    assert len(merged_7kb['backward']['rules']) == 11 + 10 + 10 + 17 + 11 + 11 + 10       # 80 backward therapy rules
+
+    results = {}
+    for bname in _backends():
+        eng = ExpertEngine.from_dict(merged_7kb, backend = bname)
+        try:
+            # Cross-specialty Gastro x Pulm x Ophthy x HNC patient:
+            # Cirrhosis + Asthma + Active Uveitis + Linezolid (MAOI) + TM Perforation + Severe SNHL + HCQ 400mg/60kg
+            profile = dict(age_years = 62, sex = 'female', weight_kg = 60.0)
+            meas = dict(
+                bilirubin = 4.0, inr = 1.8, serum_creatinine = 1.6, sodium = 128.0, albumin = 2.8,
+                hcq_daily_mg = 400.0,
+                air_500_hz = 65.0, air_1000_hz = 70.0, air_2000_hz = 70.0, air_4000_hz = 75.0,
+                platelets = 38.0,
+            )
+            rf = [
+                'condition:cirrhosis', 'condition:asthma', 'condition:acute_anterior_uveitis',
+                'condition:tm_perforation', 'home_med:linezolid', 'home_med:plaquenil',
+                'gene:abca4', 'gene:mt_rnr1',
+            ]
+
+            # Variceal bleed prophylaxis: NSBBs vetoed by BOTH Gastro (Na<130) AND Pulm (asthma) -> EVL!
+            var = eng.run(
+                patient_profile = profile, measurements = meas, reactive_facts = rf,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.variceal_prophylaxis': True},
+            )
+            assert var['safety_backtrack']['selected_regimen'] == 'evl_endoscopic_band_ligation'
+            assert var['reactive']['derived_measurements']['meld3_score'] == pytest.approx(29.36, abs = 0.15)
+            assert var['reactive']['derived_measurements']['hcq_mg_kg_day'] == pytest.approx(6.67, abs = 0.02)
+            assert var['reactive']['derived_measurements']['hnc_pta_db'] == pytest.approx(70.0)
+
+            # Glaucoma 4-tier ladder across Ophthy + Pulm + ID (uveitis + asthma + linezolid) -> dorzolamide!
+            gl = eng.run(
+                patient_profile = profile, measurements = meas, reactive_facts = rf,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.glaucoma_first_line_tx': True},
+            )
+            assert gl['safety_backtrack']['selected_regimen'] == 'dorzolamide'
+
+            # HNC chemoradiation across HNC (PTA=70 dB + platelets=38k) -> cetuximab!
+            crt = eng.run(
+                patient_profile = profile, measurements = meas, reactive_facts = rf,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.hnc_chemoradiation_radiosensitizer': True},
+            )
+            assert crt['safety_backtrack']['selected_regimen'] == 'cetuximab'
+
+            # Otitis externa with TM perforation -> ciprofloxacin_dexamethasone_otic!
+            oe = eng.run(
+                patient_profile = profile, measurements = meas, reactive_facts = rf,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.otitis_externa_drops': True},
+            )
+            assert oe['safety_backtrack']['selected_regimen'] == 'ciprofloxacin_dexamethasone_otic'
+
+            results[bname] = dict(
+                meld3 = round(var['reactive']['derived_measurements']['meld3_score'], 3),
+                hcq = round(var['reactive']['derived_measurements']['hcq_mg_kg_day'], 3),
+                pta = round(var['reactive']['derived_measurements']['hnc_pta_db'], 3),
+                backtracks = (
+                    var['safety_backtrack']['selected_regimen'],
+                    gl['safety_backtrack']['selected_regimen'],
+                    crt['safety_backtrack']['selected_regimen'],
+                    oe['safety_backtrack']['selected_regimen'],
+                ),
+            )
+        finally:
+            if hasattr(eng, 'rdbms') and eng.rdbms is not None:
+                eng.rdbms.close()
+
+    if 'postgresql' in results:
+        assert results['nim'] == results['postgresql']
+
+    # 5c. Full hospital medication screening including Gastro + Ophthy + Head & Neck
+    screen = screen_clinical_medications(
+        drugs = ['omeprazole', 'prednisolone_acetate_ophthalmic', 'gentamicin', 'vitamin_a'],
+        home_medications = ['clopidogrel'],
+        conditions = ['hsv_epithelial_keratitis', 'tm_perforation'],
+        genes = ['ABCA4', 'MT_RNR1'],
+        include_gastro = True,
+        include_ophthy = True,
+        include_head_and_neck = True,
+    )
+    assert screen['contraindicated'] is True
+    assert any(a.startswith('gastro_avoid:omeprazole:') for a in screen['gastroenterology_safety']['avoid_alerts'])
+    assert any(a.startswith('ophthy_avoid:prednisolone_acetate_ophthalmic:') for a in screen['ophthalmology_safety']['avoid_alerts'])
+    assert any(a.startswith('ophthy_avoid:vitamin_a:') for a in screen['ophthalmology_safety']['avoid_alerts'])
+    assert any(a.startswith('hnc_avoid:gentamicin:') for a in screen['head_and_neck_safety']['avoid_alerts'])
+
+    # 5d. attach_clinical_safety composing Gastro + Ophthy + Head & Neck cleanly onto a custom base KB
+    attached = attach_clinical_safety(
+        dict(name = 'custom_base', reactive = dict(binds = [], rules = [])),
+        include_contraindications = False, include_ades = False, include_pharmacogenomics = False,
+        include_organ_dosing = False, include_pk_ddi = False, include_amr = False,
+        include_gastro = True, include_ophthy = True, include_head_and_neck = True,
+    )
+    att_out = attached.run(
+        reactive_facts = [
+            'drug:omeprazole', 'home_med:clopidogrel',
+            'drug:timolol_ophthalmic', 'condition:asthma',
+            'drug:cortisporin_otic', 'condition:tm_perforation',
+        ],
+    )
+    att_alerts = set(att_out['reactive']['alerts'])
+    assert any(a.startswith('gastro_avoid:omeprazole:') for a in att_alerts)
+    assert any(a.startswith('ophthy_avoid:timolol_ophthalmic:') for a in att_alerts)
+    assert any(a.startswith('hnc_avoid:neomycin_polymyxin_b_hydrocortisone_otic:') for a in att_alerts)
+
+    # 5e. Single PostgreSQL Cross-KB SQL Analytics joining Gastro (DILIrank2/UniTox Liver) x HNC (UniTox Oto) x Ophthy (EyeG2P/DOID)!
+    if _pg_available():
+        eng_pg = ExpertEngine.from_dict(merged_7kb, backend = 'postgresql')
+        try:
+            kb_id = eng_pg.rdbms.reactive_kb_id(eng_pg.reactive._handle)
+            # Multi-organ toxins across Liver (DILIrank2 vMOST + UniTox Liver Most) AND Ototoxicity (UniTox Oto Most/Less) AND Renal (DIRIL)!
+            tox_rows = eng_pg.rdbms.adapter.fetchall(
+                """
+                SELECT DISTINCT d.a1 AS drug, uo.a2 AS oto_tier
+                FROM r_kb_facts d
+                JOIN r_kb_facts dr ON dr.kb_id = d.kb_id AND dr.pred = 'dilirank2'    AND dr.a1 = d.a1 AND dr.a2 IN ('most', 'less')
+                JOIN r_kb_facts ul ON ul.kb_id = d.kb_id AND ul.pred = 'unitox_liver' AND ul.a1 = d.a1 AND ul.a2 = 'most'
+                JOIN r_kb_facts uo ON uo.kb_id = d.kb_id AND uo.pred = 'unitox_oto'   AND uo.a1 = d.a1 AND uo.a2 IN ('most', 'less')
+                WHERE d.kb_id = ? AND d.pred = 'diril_nephrotoxin'
+                ORDER BY drug ASC
+                """,
+                (kb_id,),
+            )
+            assert len(tox_rows) >= 10
+            # Shared syndromes in BOTH EyeG2P and EarG2P (e.g., Usher syndrome MYO7A / USH2A / CDH23!)
+            usher_genes = eng_pg.rdbms.adapter.fetchall(
+                """
+                SELECT DISTINCT e1.a1 AS gene
+                FROM r_kb_facts e1
+                JOIN r_kb_facts e2 ON e2.kb_id = e1.kb_id AND e2.pred = 'earg2p_gene' AND e2.a1 = e1.a1
+                WHERE e1.kb_id = ? AND e1.pred = 'eyeg2p_gene'
+                ORDER BY gene ASC
+                """,
+                (kb_id,),
+            )
+            shared = {r[0] for r in usher_genes}
+            assert {'myo7a', 'ush2a', 'cdh23'} & shared
+        finally:
+            eng_pg.rdbms.close()
+
+
+def _build_unified_7kb_spec() -> dict:
+    return compose_expert_kbs(
+        load_nephro_kb(),
+        load_pulm_kb(),
+        load_derm_kb(),
+        load_id_kb(),
+        load_gastro_kb(),
+        load_ophthy_kb(),
+        load_head_and_neck_kb(),
+        name = 'Unified 7-Specialty Clinical Expert System',
+        merge_hypotheses = True,
+        merge_backward = True,
+        merge_reactive = True,
+    )
+
+
+# E2E Case 6: Hepatology ICU Multi-Organ Crisis + Longitudinal TMS De-escalation
+#             (Decompensated Cirrhosis MELD 3.0 + Variceal UGIB GBS>=7 + SBP + KDIGO Stage 2 AKI +
+#              Severe Alcoholic Hepatitis mDF>=32 + HBsAg+ HBV Reactivation + Vanc/PipTazo + Diclofenac BW)
+
+def test_e2e_6_decompensated_cirrhosis_variceal_ugib_sbp_aki_hbv_tms_nim_postgres_parity():
+    merged_7kb = _build_unified_7kb_spec()
+    results = {}
+    for bname in _backends():
+        eng = ExpertEngine.from_dict(merged_7kb, backend = bname)
+        try:
+            profile = dict(age_years = 58, sex = 'female', baselines = dict(serum_creatinine = 1.0))
+            meas_t1 = dict(
+                bilirubin = 6.5, inr = 2.0, serum_creatinine = 2.2, sodium = 126.0, albumin = 2.6,
+                ascitic_albumin = 0.9, bun = 36.0, hemoglobin = 7.8, sbp = 86.0, heart_rate = 116.0,
+                pt_seconds = 21.0, pt_control_seconds = 12.0,
+            )
+            rf_t1 = [
+                'condition:alcoholic_liver_cirrhosis', 'condition:upper_gi_bleed',
+                'condition:spontaneous_bacterial_peritonitis', 'condition:hepatic_encephalopathy',
+                'gastro_state:hbsag_positive', 'gbs_flag:melena', 'gbs_flag:syncope',
+                'home_med:voltaren', 'home_med:plavix', 'drug:apixaban', 'drug:rituxan',
+                'drug:vancomycin', 'drug:zosyn',
+            ]
+
+            # 6a. Variceal bleed prophylaxis: Baveno VII window closed (SBP + SBP<90 + Na<130) -> EVL!
+            var = eng.run(
+                patient_profile = profile, measurements = meas_t1, reactive_facts = rf_t1,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.variceal_prophylaxis': True},
+            )
+            dm = var['reactive']['derived_measurements']
+            alerts = set(var['reactive']['alerts'])
+            assert dm['meld3_score'] >= 30.0
+            assert dm['gbs_score'] >= 16.0
+            assert dm['kdigo_aki_stage'] == pytest.approx(2.0)
+            assert dm['maddrey_df'] >= 32.0
+            assert dm['saag_g_dl'] == pytest.approx(1.7, abs = 0.05)
+            assert {
+                'gastro_alert:meld3:critical_gte_30:emergent_transplant_priority_icu',
+                'gastro_alert:ugib:gbs_gte_7:high_risk_emergent_resuscitation_and_egd',
+                'gastro_alert:maddrey_df:gte_32:severe_alcoholic_hepatitis_steroid_eval',
+                'gastro_avoid:apixaban:fatal_gi_hemorrhage:active_gi_bleeding',
+                'gastro_avoid:diclofenac:gi_hemorrhage_perforation_and_hrs:active_gib_pud_or_cirrhosis',
+                'gastro_suspect_gib_culprit:diclofenac:fda_boxed_warning_gi_bleed',
+                'gastro_caution:rituximab:fulminant_hbv_reactivation:hbsag_or_anti_hbc_positive_without_antiviral',
+                'nephro_alert:kdigo_aki:stage_2:active',
+                'nephro_caution:vancomycin:vancomycin_piptazo_aki_synergy:concurrent_piperacillin_tazobactam',
+            } <= alerts
+            assert var['safety_backtrack']['selected_regimen'] == 'evl_endoscopic_band_ligation'
+
+            # 6b. Cirrhosis + HE analgesia backtrack -> acetaminophen_low_dose; GERD PPI on clopidogrel -> pantoprazole
+            analg = eng.run(
+                patient_profile = profile, measurements = meas_t1, reactive_facts = rf_t1,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.cirrhosis_analgesia': True},
+            )
+            ppi = eng.run(
+                patient_profile = profile, measurements = meas_t1, reactive_facts = rf_t1,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.gerd_ppi_on_clopidogrel': True},
+            )
+            assert analg['safety_backtrack']['selected_regimen'] == 'acetaminophen_low_dose'
+            assert ppi['safety_backtrack']['selected_regimen'] == 'pantoprazole'
+
+            # 6c. Live ICU TMS recovery: hold NSAID/apixaban/vanc/piptazo, start entecavir, stabilize BP/Hb/SCr!
+            sess = eng.start_session(patient_profile = profile)
+            s1 = sess.update(reactive_facts = rf_t1, measurements = meas_t1)['reactive']
+            assert 'gastro_caution:rituximab:fulminant_hbv_reactivation:hbsag_or_anti_hbc_positive_without_antiviral' in s1['alerts']
+            s2 = sess.update(
+                reactive_facts = ['gastro_state:hbv_antiviral_prophylaxis'],
+                retract_reactive_facts = ['condition:upper_gi_bleed', 'gbs_flag:melena', 'gbs_flag:syncope', 'home_med:voltaren', 'drug:apixaban', 'drug:vancomycin', 'drug:zosyn'],
+                measurements = dict(serum_creatinine = 1.05, bun = 16.0, hemoglobin = 11.8, sbp = 118.0, heart_rate = 82.0),
+            )['reactive']
+            assert s2['derived_measurements']['kdigo_aki_stage'] == pytest.approx(0.0)
+            assert s2['derived_measurements']['gbs_score'] == pytest.approx(0.0)
+            assert not any('hbv_reactivation' in a for a in s2['alerts'])
+            assert not any('gib_culprit' in a for a in s2['alerts'])
+
+            results[bname] = dict(
+                meld3 = round(dm['meld3_score'], 3),
+                gbs = round(dm['gbs_score'], 1),
+                aki_t1 = round(dm['kdigo_aki_stage'], 1),
+                aki_t2 = round(s2['derived_measurements']['kdigo_aki_stage'], 1),
+                backtracks = (
+                    var['safety_backtrack']['selected_regimen'],
+                    analg['safety_backtrack']['selected_regimen'],
+                    ppi['safety_backtrack']['selected_regimen'],
+                ),
+            )
+        finally:
+            if hasattr(eng, 'rdbms') and eng.rdbms is not None:
+                eng.rdbms.close()
+
+    if 'postgresql' in results:
+        assert results['nim'] == results['postgresql']
+
+
+# E2E Case 7: Ophthy + ENT + Pulm + ID + Derm Multi-Organ Consult
+#             (3-hop DOID Birdshot->Uveitis + Asthma + Linezolid MAOI -> Dorzolamide;
+#              DOID HSV Keratitis -> Ganciclovir; Smoker AREDS=3 -> AREDS2; HCQ >5mg/kg + CKD;
+#              HINTS Central Stroke + STOP-BANG=7 + ACR TI-RADS TR5 + ACEi Angioedema + TM Perforation)
+
+def test_e2e_7_ophthy_ent_pulm_id_multihop_ontology_vestibular_stroke_nim_postgres_parity():
+    merged_7kb = _build_unified_7kb_spec()
+    results = {}
+    for bname in _backends():
+        eng = ExpertEngine.from_dict(merged_7kb, backend = bname)
+        try:
+            # 7a. Complex Ophthy + Pulm + Nephro + ID patient
+            prof_o = dict(age_years = 68, sex = 'female', weight_kg = 58.0)
+            meas_o = dict(hcq_daily_mg = 400.0, serum_creatinine = 1.25)
+            rf_o = [
+                'condition:birdshot_chorioretinopathy', 'condition:herpes_simplex_virus_keratitis',
+                'condition:asthma', 'condition:cataract', 'patient_state:current_smoker',
+                'areds_flag:od_large_drusen', 'areds_flag:od_pigment', 'areds_flag:os_large_drusen',
+                'home_med:plaquenil', 'home_med:linezolid', 'home_med:flomax',
+            ]
+            gl = eng.run(
+                patient_profile = prof_o, measurements = meas_o, reactive_facts = rf_o,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.glaucoma_first_line_tx': True},
+            )
+            ker = eng.run(
+                patient_profile = prof_o, measurements = meas_o, reactive_facts = rf_o,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.keratitis_empiric_tx': True},
+            )
+            amd = eng.run(
+                patient_profile = prof_o, measurements = meas_o, reactive_facts = rf_o,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.amd_supplementation': True},
+            )
+            assert gl['safety_backtrack']['selected_regimen'] == 'dorzolamide'
+            assert ker['safety_backtrack']['selected_regimen'] == 'ganciclovir_ophthalmic'
+            assert amd['safety_backtrack']['selected_regimen'] == 'areds2_lutein_zeaxanthin'
+            assert {
+                'ophthy_alert:hcq:dose_gt_5mg_kg:reduce_dose_and_urgent_sd_oct_10_2_vf',
+                'ophthy_alert:areds:score_gte_2:initiate_areds2_supplementation',
+                'ophthy_caution:tamsulosin:intraoperative_floppy_iris_syndrome:planned_cataract_surgery',
+            } <= set(gl['reactive']['alerts'])
+
+            # 7b. Complex ENT / Neurotology / Airway / Thyroid patient
+            prof_e = dict(age_years = 64, sex = 'male')
+            meas_e = dict(bmi = 37.5, neck_cm = 43.0, thyroid_nodule_cm = 1.4)
+            rf_e = [
+                'hnc_state:acute_vestibular_syndrome', 'hints_flag:skew_deviation',
+                'condition:prior_acei_angioedema', 'condition:tm_perforation', 'condition:toxic_diffuse_goiter',
+                'stop_bang_flag:snoring', 'stop_bang_flag:tired', 'stop_bang_flag:observed_apnea', 'stop_bang_flag:hypertension',
+                'tirads_flag:solid', 'tirads_flag:hypoechoic', 'tirads_flag:taller_than_wide', 'tirads_flag:punctate_echogenic_foci',
+                'drug:morphine', 'drug:cordarone',
+            ]
+            htn = eng.run(
+                patient_profile = prof_e, measurements = meas_e, reactive_facts = rf_e,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.htn_airway_safe_tx': True},
+            )
+            oe = eng.run(
+                patient_profile = prof_e, measurements = meas_e, reactive_facts = rf_e,
+                backward_goals = ('therapy.regimen',), backward_facts = {'patient.otitis_externa_drops': True},
+            )
+            assert htn['safety_backtrack']['selected_regimen'] == 'losartan'
+            assert oe['safety_backtrack']['selected_regimen'] == 'ciprofloxacin_dexamethasone_otic'
+            assert {
+                'hnc_alert:hints:central_posterior_circulation_stroke:emergent_mri_stroke_protocol',
+                'hnc_alert:stop_bang:score_gte_5:high_risk_osa_avoid_sedatives_opioids',
+                'hnc_avoid:morphine:upper_airway_collapse_and_respiratory_arrest:severe_osa_stop_bang_gte_5_or_acute_stridor',
+                'hnc_alert:tirads:tr5_gte_1_0cm:fna_biopsy_indicated',
+                'hnc_avoid:amiodarone:amiodarone_induced_thyrotoxicosis_and_thyroid_storm:hyperthyroidism_or_graves_disease',
+            } <= set(htn['reactive']['alerts'])
+
+            results[bname] = dict(
+                hcq = round(gl['reactive']['derived_measurements']['hcq_mg_kg_day'], 3),
+                sb = round(htn['reactive']['derived_measurements']['stop_bang_score'], 1),
+                tirads = round(htn['reactive']['derived_measurements']['tirads_points'], 1),
+                backtracks = (
+                    gl['safety_backtrack']['selected_regimen'],
+                    ker['safety_backtrack']['selected_regimen'],
+                    amd['safety_backtrack']['selected_regimen'],
+                    htn['safety_backtrack']['selected_regimen'],
+                    oe['safety_backtrack']['selected_regimen'],
+                ),
+            )
+        finally:
+            if hasattr(eng, 'rdbms') and eng.rdbms is not None:
+                eng.rdbms.close()
+
+    if 'postgresql' in results:
+        assert results['nim'] == results['postgresql']
+
+
+# E2E Case 8: HNC Oncology Platinum-Ineligible / MRONJ + Pediatric Genetic Airway/Ophthy Cascade
+#             (Severe SNHL PTA=67.5 + CKD + Platelets=42k -> Cetuximab; MRONJ -> Zometa veto;
+#              18mo Infant Westley Croup=10 + Brimonidine <2y Veto + RPE65/ABCA4/SLC26A4/MT-RNR1 + EBV/PCN Pharyngitis -> Azithromycin)
+
+def test_e2e_8_hnc_oncology_mronj_and_pediatric_genetic_airway_ophthy_nim_postgres_parity():
+    merged_7kb = _build_unified_7kb_spec()
+    results = {}
+    for bname in _backends():
+        eng = ExpertEngine.from_dict(merged_7kb, backend = bname)
+        try:
+            # 8a. Locally advanced HNC chemoradiation with severe SNHL + CKD + thrombocytopenia + mandibular ORN
+            crt = eng.run(
+                patient_profile = dict(age_years = 66, sex = 'male'),
+                measurements = dict(
+                    air_500_hz = 60.0, air_1000_hz = 65.0, air_2000_hz = 70.0, air_4000_hz = 75.0,
+                    bone_500_hz = 55.0, bone_1000_hz = 60.0, bone_2000_hz = 65.0, bone_4000_hz = 70.0,
+                    egfr = 46.0, platelets = 42.0,
+                ),
+                reactive_facts = ['condition:osteoradionecrosis', 'home_med:furosemide', 'drug:gentamicin', 'drug:zometa'],
+                backward_goals = ('therapy.regimen',),
+                backward_facts = {'patient.hnc_chemoradiation_radiosensitizer': True},
+            )
+            assert crt['safety_backtrack']['selected_regimen'] == 'cetuximab'
+            assert [v['regimen'] for v in crt['safety_backtrack']['vetoed_candidates']] == ['cisplatin', 'carboplatin']
+            assert {
+                'hnc_alert:who_hearing:severe_profound_gte_65db:avoid_ototoxins_eval_ci',
+                'hnc_avoid:gentamicin:profound_irreversible_sensorineural_deafness:mt_rnr1_variant_or_severe_snhl',
+                'hnc_caution:furosemide:synergistic_stria_vascularis_ototoxicity:concurrent_aminoglycoside_or_platinum',
+                'hnc_avoid:zoledronic_acid:medication_related_osteonecrosis_of_jaw:active_onj_or_unhealed_irradiated_mandible',
+            } <= set(crt['reactive']['alerts'])
+
+            # 8b. 18-month-old infant with Westley Severe Croup + Infantile Glaucoma + Genetic Panel (RPE65/ABCA4/SLC26A4/MT-RNR1) + EBV/PCN Pharyngitis
+            inf_rf = [
+                'westley_flag:stridor_at_rest', 'westley_flag:retractions_severe', 'westley_flag:air_entry_decreased', 'westley_flag:cyanosis_at_rest',
+                'condition:ebv_mononucleosis', 'allergy:penicillin_anaphylaxis',
+                'gene:rpe65', 'gene:abca4', 'gene:slc26a4', 'gene:mt_rnr1',
+                'drug:morphine', 'drug:alphagan', 'drug:vitamin_a',
+            ]
+            ph = eng.run(
+                patient_profile = dict(age_years = 1.5, sex = 'female'),
+                reactive_facts = inf_rf,
+                backward_goals = ('therapy.regimen',),
+                backward_facts = {'patient.pharyngitis_tx': True},
+            )
+            assert ph['safety_backtrack']['selected_regimen'] == 'azithromycin'
+            assert [v['regimen'] for v in ph['safety_backtrack']['vetoed_candidates']] == ['amoxicillin', 'cephalexin']
+            assert ph['reactive']['derived_measurements']['westley_croup_score'] == pytest.approx(11.0)
+            assert {
+                'hnc_alert:westley_croup:score_gte_8:emergent_racemic_epi_dexamethasone_airway',
+                'hnc_avoid:morphine:upper_airway_collapse_and_respiratory_arrest:severe_osa_stop_bang_gte_5_or_acute_stridor',
+                'ophthy_avoid:brimonidine:severe_cns_depression_apnea_or_hypertensive_crisis:age_lt_2y_or_concurrent_maoi',
+                'ophthy_avoid:vitamin_a:accelerated_a2e_lipofuscin_retinal_degeneration:abca4_stargardt_disease',
+                'ophthy_alert:eyeg2p:rpe65_biallelic_eval_voretigene_neparvovec',
+                'hnc_alert:earg2p:slc26a4_pendred_eva_avoid_head_trauma_check_thyroid',
+                'hnc_alert:cpic:mt_rnr1_high_risk:lifelong_aminoglycoside_contraindication',
+            } <= set(ph['reactive']['alerts'])
+
+            results[bname] = dict(
+                pta = round(crt['reactive']['derived_measurements']['hnc_pta_db'], 1),
+                westley = round(ph['reactive']['derived_measurements']['westley_croup_score'], 1),
+                crt_sel = crt['safety_backtrack']['selected_regimen'],
+                ph_sel = ph['safety_backtrack']['selected_regimen'],
+            )
+        finally:
+            if hasattr(eng, 'rdbms') and eng.rdbms is not None:
+                eng.rdbms.close()
+
+    if 'postgresql' in results:
+        assert results['nim'] == results['postgresql']

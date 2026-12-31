@@ -582,7 +582,6 @@ def compile_derm_kb(
                 'condition:sjs_ten',
                 'condition:stevens_johnson_syndrome_ten',
                 'hypothesis:stevens_johnson_syndrome_ten',
-                'derm_state:sjs_ten',
             ],
             assert_facts = [
                 'derm_state:sjs_ten',
@@ -600,7 +599,6 @@ def compile_derm_kb(
                 'condition:dress_syndrome',
                 'condition:suspected_dress',
                 'hypothesis:dress_syndrome',
-                'derm_state:suspected_dress',
             ],
             assert_facts = [
                 'derm_state:suspected_dress',
@@ -627,7 +625,6 @@ def compile_derm_kb(
                 'condition:suspected_cellulitis',
                 'condition:bacterial_cellulitis',
                 'hypothesis:bacterial_cellulitis',
-                'derm_state:suspected_cellulitis',
             ],
             assert_facts = [
                 'derm_state:suspected_cellulitis',

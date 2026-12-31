@@ -12,13 +12,19 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from clinical_calculator_tooluse.calculators import (
-    aa_gradient, alt70_cellulitis, anion_gap, ardsnet_tidal_volume, bedside_schwartz_egfr,
+    aa_gradient, acr_tirads, ajcc8_oropharynx_stage, alt70_cellulitis, alvarado_score,
+    anion_gap, ardsnet_tidal_volume, areds_amd_score, bedside_schwartz_egfr, bisap_score,
     bode_index, calcium_correction, cdai, centor_mcisaac, chads2_vasc, child_pugh,
     ckd_epi_cr_cysc_egfr, ckd_epi_egfr, cockcroft_gault, curb65, das28_crp, das28_esr,
-    duke_iscvid_2023, easi, fena, fib4, ihs4, kdigo_aki_stage, kfre, lights_criteria,
-    lrinec_score, mascc_febrile_neutropenia, pasi, phoenix_sepsis_score, pitt_bacteremia_score,
-    qsofa, regiscar_dress, salt_alopecia, scorad, scorten, sodium_correction, sofa_score,
-    vancomycin_auc_pk, wells_criteria_dvt, wells_criteria_pe,
+    duke_iscvid_2023, easi, epworth_sleepiness, fena, fib4, glasgow_blatchford,
+    harvey_bradshaw_index, house_brackmann, hydroxychloroquine_toxicity_risk, ihs4,
+    kdigo_aki_stage, kfre, lights_criteria, lille_model, lrinec_score, maddrey_df,
+    mascc_febrile_neutropenia, meld_3_0, ocular_trauma_score, ohts_poag_risk, osdi_score,
+    pasi, phoenix_sepsis_score, pitt_bacteremia_score, pure_tone_average, qsofa,
+    r_factor_dili, regiscar_dress, rockall_score, roper_hall_chemical_burn, saag,
+    salt_alopecia, scorad, scorten, snot_22, sodium_correction, sofa_score, stop_bang,
+    vancomycin_auc_pk, visual_acuity_convert, wells_criteria_dvt, wells_criteria_pe,
+    westley_croup_score,
 )
 from clinical_calculator_tooluse.expert_engine import (
     ExpertEngine, _iter_keyed, default, engine_backend_cache_key, exists,
@@ -316,6 +322,116 @@ from clinical_calculator_tooluse.id_kb import (
     parse_eucast_breakpoints_csv,
     parse_who_aware_xlsx,
 )
+from clinical_calculator_tooluse.gastro_kb import (
+    AASLD_AH_CITATION,
+    ACG_DILI_CITATION,
+    ACG_PANCREATITIS_CITATION,
+    ACG_UGIB_CITATION,
+    BAVENO_VII_CITATION,
+    DEFAULT_GASTRO_KB_PATH,
+    DOID_GASTRO_CITATION,
+    FDA_DILIRANK_2_CITATION,
+    FDA_DILIRANK_2_XLSX_URL,
+    FDA_DILIST_CITATION,
+    FDA_DILIST_XLSX_URL,
+    GASTRO_DOID_ROOTS,
+    GASTRO_SPECS_PATH,
+    MELD3_CITATION,
+    ONSIDES_GI_CITATION,
+    SAAG_CITATION,
+    UNITOX_LIVER_CITATION,
+    UNITOX_LIVER_CSV_URL,
+    DILIrank2Record,
+    DILIstRecord,
+    DOIDSubtreeData,
+    GastroReferenceData,
+    OnSIDESSpecialtyRecord,
+    attach_gastro,
+    build_and_save_gastro_kb,
+    build_gastro_engine,
+    check_gastro_safety,
+    compile_gastro_kb,
+    compose_with_gastro,
+    download_fda_dilist_xlsx,
+    load_gastro_kb,
+    parse_doid_subtrees_obo,
+    parse_fda_dilirank2_xlsx,
+    parse_fda_dilist_xlsx,
+    parse_onsides_specialty_ades,
+)
+from clinical_calculator_tooluse.ophthy_kb import (
+    AAO_GLAUCOMA_CITATION,
+    AAO_HCQ_CITATION,
+    AAO_KERATITIS_CITATION,
+    AREDS_CITATION,
+    DEFAULT_OPHTHY_KB_PATH,
+    DOID_OPHTHY_CITATION,
+    EYEG2P_CITATION,
+    EYEG2P_CSV_URL,
+    OCDO_CITATION,
+    OCDO_OWL_URL,
+    ONSIDES_OCULAR_CITATION,
+    OPENFDA_OPHTHY_CITATION,
+    OPHTHY_DOID_ROOTS,
+    OPHTHY_SPECS_PATH,
+    OTS_CITATION,
+    G2PRecord,
+    OCDOData,
+    OphthyReferenceData,
+    attach_ophthy,
+    build_and_save_ophthy_kb,
+    build_ophthy_engine,
+    check_ophthy_safety,
+    compile_ophthy_kb,
+    compose_with_ophthy,
+    download_eyeg2p_csv,
+    download_ocdo_owl,
+    load_ophthy_kb,
+    parse_g2p_csv,
+    parse_ndc_route_ingredients,
+    parse_ocdo_owl,
+)
+from clinical_calculator_tooluse.head_and_neck_kb import (
+    AAOHNS_CITATION,
+    ACR_TIRADS_CITATION,
+    CPIC_MTRNR1_CITATION,
+    DEFAULT_HEAD_AND_NECK_KB_PATH,
+    DOID_HNC_CITATION,
+    EARG2P_CITATION,
+    EARG2P_CSV_URL,
+    HEAD_AND_NECK_SPECS_PATH,
+    HINTS_CITATION,
+    HNC_DOID_ROOTS,
+    NCCN_HNC_CITATION,
+    ONSIDES_HNC_CITATION,
+    OPENFDA_HNC_CITATION,
+    STOP_BANG_CITATION,
+    UCI_AUDIOLOGY_CITATION,
+    UCI_AUDIOLOGY_CLASSES,
+    UCI_AUDIOLOGY_DATA_URL,
+    UCI_AUDIOLOGY_TEST_URL,
+    UCI_THYROID_CITATION,
+    UCI_THYROID_RECURRENCE_ZIP_URL,
+    UNITOX_OTO_CITATION,
+    UNITOX_OTO_CSV_URL,
+    WESTLEY_CROUP_CITATION,
+    WHO_HEARING_CITATION,
+    HeadAndNeckReferenceData,
+    UCIAudiologyData,
+    UCIThyroidRecurrenceData,
+    attach_head_and_neck,
+    build_and_save_head_and_neck_kb,
+    build_head_and_neck_engine,
+    check_head_and_neck_safety,
+    compile_head_and_neck_kb,
+    compose_with_head_and_neck,
+    download_earg2p_csv,
+    download_uci_audiology,
+    download_uci_thyroid_recurrence,
+    load_head_and_neck_kb,
+    parse_uci_audiology,
+    parse_uci_thyroid_recurrence_zip,
+)
 
 # constants & declarative contraindication mappings (loaded from kbs/contraindications_mappings.yml)
 
@@ -379,6 +495,31 @@ CLINICAL_CALCULATOR_FNS = dict(
     mascc_febrile_neutropenia = mascc_febrile_neutropenia,
     pitt_bacteremia_score = pitt_bacteremia_score,
     vancomycin_auc_pk = vancomycin_auc_pk,
+    meld_3_0 = meld_3_0,
+    glasgow_blatchford = glasgow_blatchford,
+    rockall_score = rockall_score,
+    bisap_score = bisap_score,
+    maddrey_df = maddrey_df,
+    lille_model = lille_model,
+    r_factor_dili = r_factor_dili,
+    saag = saag,
+    alvarado_score = alvarado_score,
+    harvey_bradshaw_index = harvey_bradshaw_index,
+    visual_acuity_convert = visual_acuity_convert,
+    ocular_trauma_score = ocular_trauma_score,
+    hydroxychloroquine_toxicity_risk = hydroxychloroquine_toxicity_risk,
+    ohts_poag_risk = ohts_poag_risk,
+    areds_amd_score = areds_amd_score,
+    osdi_score = osdi_score,
+    roper_hall_chemical_burn = roper_hall_chemical_burn,
+    pure_tone_average = pure_tone_average,
+    stop_bang = stop_bang,
+    epworth_sleepiness = epworth_sleepiness,
+    acr_tirads = acr_tirads,
+    ajcc8_oropharynx_stage = ajcc8_oropharynx_stage,
+    house_brackmann = house_brackmann,
+    snot_22 = snot_22,
+    westley_croup_score = westley_croup_score,
 )
 
 CLINICAL_LABEL_ATTRS = (
@@ -1989,6 +2130,9 @@ def compose_with_clinical_safety(
     pulm_kb = None,
     derm_kb = None,
     id_kb = None,
+    gastro_kb = None,
+    ophthy_kb = None,
+    head_and_neck_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -2002,6 +2146,9 @@ def compose_with_clinical_safety(
     include_pulm: bool = False,
     include_derm: bool = False,
     include_id: bool = False,
+    include_gastro: bool = False,
+    include_ophthy: bool = False,
+    include_head_and_neck: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -2024,6 +2171,12 @@ def compose_with_clinical_safety(
         merged = compose_with_derm(merged, derm_kb = derm_kb)
     if include_id:
         merged = compose_with_id(merged, id_kb = id_kb)
+    if include_gastro:
+        merged = compose_with_gastro(merged, gastro_kb = gastro_kb)
+    if include_ophthy:
+        merged = compose_with_ophthy(merged, ophthy_kb = ophthy_kb)
+    if include_head_and_neck:
+        merged = compose_with_head_and_neck(merged, head_and_neck_kb = head_and_neck_kb)
     if include_contraindications:
         merged = compose_with_contraindications(
             merged, contraindications_kb = contraindications_kb, drug_filter = drug_filter,
@@ -2095,6 +2248,8 @@ def compose_with_clinical_safety(
 def attach_clinical_safety(
     base_kb: dict[str, Any] | str | Path | ExpertEngine,
     *,
+    kbs: str | Iterable[str] | None = None,
+    disable_kbs: Iterable[str] | str = (),
     contraindications_kb = None,
     ades_kb = None,
     pgx_kb = None,
@@ -2107,6 +2262,9 @@ def attach_clinical_safety(
     pulm_kb = None,
     derm_kb = None,
     id_kb = None,
+    gastro_kb = None,
+    ophthy_kb = None,
+    head_and_neck_kb = None,
     drug_filter: Iterable[str] | None = None,
     include_contraindications: bool = True,
     include_ades: bool = True,
@@ -2120,6 +2278,9 @@ def attach_clinical_safety(
     include_pulm: bool = False,
     include_derm: bool = False,
     include_id: bool = False,
+    include_gastro: bool = False,
+    include_ophthy: bool = False,
+    include_head_and_neck: bool = False,
     include_ddinter_major: bool = True,
     include_lab_contraindications: bool = True,
     include_wp: bool = True,
@@ -2132,6 +2293,53 @@ def attach_clinical_safety(
     label_attrs: tuple[str, ...] = (),
     backend: Any = None,
 ) -> ExpertEngine:
+    extra_custom_slugs: list[str] = []
+    if exists(kbs) or disable_kbs:
+        from clinical_calculator_tooluse.kb_registry import resolve_kb_slugs
+        flag_map = dict(
+            contraindications = include_contraindications,
+            ades = include_ades,
+            pharmacogenomics = include_pharmacogenomics,
+            organ_dosing = include_organ_dosing,
+            pk_ddi = include_pk_ddi,
+            amr = include_amr,
+            neuro = include_neuro,
+            peds = include_peds,
+            nephro = include_nephro,
+            pulm = include_pulm,
+            derm = include_derm,
+            id = include_id,
+            gastro = include_gastro,
+            ophthy = include_ophthy,
+            head_and_neck = include_head_and_neck,
+        )
+        excl = [x.strip() for x in disable_kbs.split(',') if x.strip()] if isinstance(disable_kbs, str) else list(disable_kbs)
+        if exists(kbs):
+            selected = set(resolve_kb_slugs(kbs, exclude = excl))
+            for sk in flag_map:
+                flag_map[sk] = sk in selected
+            extra_custom_slugs = [s for s in resolve_kb_slugs(kbs, exclude = excl) if s not in flag_map]
+        else:
+            disabled_set = set(resolve_kb_slugs(excl)) if excl else set()
+            for sk in disabled_set:
+                if sk in flag_map:
+                    flag_map[sk] = False
+        include_contraindications = flag_map['contraindications']
+        include_ades = flag_map['ades']
+        include_pharmacogenomics = flag_map['pharmacogenomics']
+        include_organ_dosing = flag_map['organ_dosing']
+        include_pk_ddi = flag_map['pk_ddi']
+        include_amr = flag_map['amr']
+        include_neuro = flag_map['neuro']
+        include_peds = flag_map['peds']
+        include_nephro = flag_map['nephro']
+        include_pulm = flag_map['pulm']
+        include_derm = flag_map['derm']
+        include_id = flag_map['id']
+        include_gastro = flag_map['gastro']
+        include_ophthy = flag_map['ophthy']
+        include_head_and_neck = flag_map['head_and_neck']
+
     merged = compose_with_clinical_safety(
         base_kb,
         contraindications_kb = contraindications_kb,
@@ -2146,6 +2354,9 @@ def attach_clinical_safety(
         pulm_kb = pulm_kb,
         derm_kb = derm_kb,
         id_kb = id_kb,
+        gastro_kb = gastro_kb,
+        ophthy_kb = ophthy_kb,
+        head_and_neck_kb = head_and_neck_kb,
         drug_filter = drug_filter,
         include_contraindications = include_contraindications,
         include_ades = include_ades,
@@ -2159,6 +2370,9 @@ def attach_clinical_safety(
         include_pulm = include_pulm,
         include_derm = include_derm,
         include_id = include_id,
+        include_gastro = include_gastro,
+        include_ophthy = include_ophthy,
+        include_head_and_neck = include_head_and_neck,
         include_ddinter_major = include_ddinter_major,
         include_lab_contraindications = include_lab_contraindications,
         include_wp = include_wp,
@@ -2168,6 +2382,9 @@ def attach_clinical_safety(
         include_pd_burden = include_pd_burden,
         reconcile_home_meds = reconcile_home_meds,
     )
+    if extra_custom_slugs:
+        from clinical_calculator_tooluse.kb_registry import load_kb_by_slug
+        merged = compose_expert_kbs(merged, *((s, load_kb_by_slug(s)) for s in extra_custom_slugs))
     if isinstance(base_kb, ExpertEngine):
         calculators = default(calculators, base_kb.calculators)
         label_attrs = label_attrs or base_kb.label_attrs
@@ -2257,6 +2474,8 @@ def _merge_phenoconversion_pgx(
 def screen_clinical_medications(
     drugs: str | Iterable[str] = (),
     *,
+    kbs: str | Iterable[str] | None = None,
+    disable_kbs: Iterable[str] | str = (),
     home_medications: Iterable[str] = (),
     active_medications: Iterable[str] = (),
     conditions: Iterable[str] = (),
@@ -2283,6 +2502,9 @@ def screen_clinical_medications(
     include_pulm: bool = False,
     include_derm: bool = False,
     include_id: bool = False,
+    include_gastro: bool = False,
+    include_ophthy: bool = False,
+    include_head_and_neck: bool = False,
     reconcile_home_meds: bool = False,
     ci_engine: ExpertEngine | None = None,
     ade_engine: ExpertEngine | None = None,
@@ -2295,7 +2517,58 @@ def screen_clinical_medications(
     pulm_engine: ExpertEngine | None = None,
     derm_engine: ExpertEngine | None = None,
     id_engine: ExpertEngine | None = None,
+    gastro_engine: ExpertEngine | None = None,
+    ophthy_engine: ExpertEngine | None = None,
+    head_and_neck_engine: ExpertEngine | None = None,
+    genes: Iterable[str] = (),
 ) -> dict[str, Any]:
+    include_ci = True
+    include_ades = True
+    include_pgx = True
+    include_organ = True
+    if exists(kbs) or disable_kbs:
+        from clinical_calculator_tooluse.kb_registry import resolve_kb_slugs
+        scr_map = dict(
+            contraindications = include_ci,
+            ades = include_ades,
+            pharmacogenomics = include_pgx,
+            organ_dosing = include_organ,
+            pk_ddi = include_pk_ddi,
+            amr = include_amr,
+            peds = include_peds,
+            nephro = include_nephro,
+            pulm = include_pulm,
+            derm = include_derm,
+            id = include_id,
+            gastro = include_gastro,
+            ophthy = include_ophthy,
+            head_and_neck = include_head_and_neck,
+        )
+        excl = [x.strip() for x in disable_kbs.split(',') if x.strip()] if isinstance(disable_kbs, str) else list(disable_kbs)
+        if exists(kbs):
+            sel = set(resolve_kb_slugs(kbs, exclude = excl))
+            for sk in scr_map:
+                scr_map[sk] = sk in sel
+        else:
+            dis = set(resolve_kb_slugs(excl)) if excl else set()
+            for sk in dis:
+                if sk in scr_map:
+                    scr_map[sk] = False
+        include_ci = scr_map['contraindications']
+        include_ades = scr_map['ades']
+        include_pgx = scr_map['pharmacogenomics']
+        include_organ = scr_map['organ_dosing']
+        include_pk_ddi = scr_map['pk_ddi']
+        include_amr = scr_map['amr']
+        include_peds = scr_map['peds']
+        include_nephro = scr_map['nephro']
+        include_pulm = scr_map['pulm']
+        include_derm = scr_map['derm']
+        include_id = scr_map['id']
+        include_gastro = scr_map['gastro']
+        include_ophthy = scr_map['ophthy']
+        include_head_and_neck = scr_map['head_and_neck']
+
     cand_list = [drugs] if isinstance(drugs, str) else list(drugs)
     home_list = list(home_medications)
     active_list = list(active_medications)
@@ -2326,7 +2599,7 @@ def screen_clinical_medications(
         measurements = meas_all or None,
         include_major_ddi = include_major_ddi,
         engine = ci_engine,
-    ) if ci_drugs else dict(contraindicated = False, contraindicated_drugs = [], contraindications = [], alerts = [])
+    ) if (include_ci and ci_drugs) else dict(contraindicated = False, contraindicated_drugs = [], contraindications = [], alerts = [])
 
     pk_drugs = all_meds if (reconcile_home_meds or not cand_list) else cand_list
     pk_home = () if (reconcile_home_meds or not cand_list) else list(dict.fromkeys([*home_list, *active_list]))
@@ -2349,9 +2622,9 @@ def screen_clinical_medications(
         patient_profile = patient_profile,
         include_dose_adjust = include_dose_adjust,
         engine = pgx_engine,
-    ) if all_meds else dict(actionable = False, avoid_drugs = [], dose_adjust_drugs = [], recommendations = [], alerts = [], fired_pgx_rules = [])
+    ) if (include_pgx and all_meds) else dict(actionable = False, avoid_drugs = [], dose_adjust_drugs = [], recommendations = [], alerts = [], fired_pgx_rules = [])
 
-    if all_meds and pk_res.get('phenoconversions'):
+    if include_pgx and all_meds and pk_res.get('phenoconversions'):
         pgx_res = _merge_phenoconversion_pgx(
             pgx_res,
             pk_res['phenoconversions'],
@@ -2369,7 +2642,7 @@ def screen_clinical_medications(
         patient_profile = patient_profile,
         include_wp = include_wp,
         engine = ade_engine,
-    ) if exposed_meds else dict(suspected_ade = False, suspected_drugs = [], suspected_syndromes = [], suspected_ades = [], alerts = [])
+    ) if (include_ades and exposed_meds) else dict(suspected_ade = False, suspected_drugs = [], suspected_syndromes = [], suspected_ades = [], alerts = [])
 
     organ_res = check_organ_dosing(
         all_meds,
@@ -2382,7 +2655,7 @@ def screen_clinical_medications(
         patient_profile = patient_profile,
         include_dilirank = include_dilirank,
         engine = organ_engine,
-    ) if all_meds else dict(
+    ) if (include_organ and all_meds) else dict(
         actionable = False, avoid_drugs = [], dose_adjust_drugs = [],
         dili_risk_drugs = [], recommendations = [], outputs = {}, alerts = [],
     )
@@ -2495,13 +2768,56 @@ def screen_clinical_medications(
         stewardship_alerts = [], hiv_oi_gaps = [], alerts = [], outputs = {},
     )
 
+    gastro_res = check_gastro_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        conditions = conditions,
+        home_medications = exposed_meds,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        present = findings,
+        engine = gastro_engine,
+    ) if (include_gastro or exists(gastro_engine)) else dict(
+        queried_drugs = [], contraindicated = False, avoid_alerts = [], caution_alerts = [],
+        dili_suspect_alerts = [], gi_suspect_alerts = [], alerts = [], outputs = {},
+    )
+
+    ophthy_res = check_ophthy_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        conditions = conditions,
+        genes = genes,
+        home_medications = exposed_meds,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        present = findings,
+        engine = ophthy_engine,
+    ) if (include_ophthy or exists(ophthy_engine)) else dict(
+        queried_drugs = [], contraindicated = False, avoid_alerts = [], caution_alerts = [],
+        ocular_suspect_alerts = [], g2p_diseases = [], alerts = [], outputs = {},
+    )
+
+    hnc_res = check_head_and_neck_safety(
+        all_meds if reconcile_home_meds else cand_list,
+        conditions = conditions,
+        genes = genes,
+        allergies = allergies,
+        home_medications = exposed_meds,
+        patient_profile = patient_profile,
+        measurements = meas_all or None,
+        present = findings,
+        engine = head_and_neck_engine,
+    ) if (include_head_and_neck or exists(head_and_neck_engine)) else dict(
+        queried_drugs = [], contraindicated = False, avoid_alerts = [], caution_alerts = [],
+        ototoxin_suspect_alerts = [], g2p_diseases = [], alerts = [], outputs = {},
+    )
+
     all_alerts = sorted(
         set(ci_res['alerts']) | set(pgx_res['alerts']) | set(ade_res['alerts'])
         | set(organ_res['alerts']) | set(pk_res['alerts']) | set(amr_res['alerts'])
         | set(peds_res['alerts']) | set(nephro_res['alerts']) | set(pulm_res['alerts'])
-        | set(derm_res['alerts']) | set(id_res['alerts'])
+        | set(derm_res['alerts']) | set(id_res['alerts']) | set(gastro_res['alerts'])
+        | set(ophthy_res['alerts']) | set(hnc_res['alerts'])
     )
-    return dict(
+    payload = dict(
         queried_drugs = cand_list,
         home_medications = home_list,
         active_medications = active_list,
@@ -2511,7 +2827,8 @@ def screen_clinical_medications(
             or organ_res['avoid_drugs'] or pk_res['avoid_drugs'] or amr_res['any_resistant']
             or peds_res['avoid_drugs'] or nephro_res['contraindicated']
             or pulm_res['contraindicated'] or derm_res['contraindicated']
-            or id_res['contraindicated']
+            or id_res['contraindicated'] or gastro_res['contraindicated']
+            or ophthy_res['contraindicated'] or hnc_res['contraindicated']
         ),
         contraindications = ci_res,
         pharmacogenomics = pgx_res,
@@ -2524,8 +2841,18 @@ def screen_clinical_medications(
         pulmonology_safety = pulm_res,
         dermatology_safety = derm_res,
         infectious_diseases_safety = id_res,
+        gastroenterology_safety = gastro_res,
+        ophthalmology_safety = ophthy_res,
+        head_and_neck_safety = hnc_res,
         alerts = all_alerts,
     )
+    from clinical_calculator_tooluse.clinical_ux import build_clinical_triage
+    payload['triage'] = build_clinical_triage(
+        payload,
+        home_medications = exposed_meds,
+        candidate_drugs = cand_list,
+    )
+    return payload
 
 def antimicrobial_expert(
     age: int = 55, temperature_c: float = 37., heart_rate: float = 80., resp_rate: float = 16.,

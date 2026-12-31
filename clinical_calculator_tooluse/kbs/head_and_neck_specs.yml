@@ -1,0 +1,318 @@
+# Declarative Head and Neck (Otolaryngology / ENT & HNC Oncology) Clinical Safety & Drug Rules
+# Citations:
+#   - Silberg J et al., Stanford UniTox Ototoxicity Dataset (FDA DailyMed SPL-derived)
+#   - Baylor College of Medicine / UCI Standardized Audiology Database (Bareiss & Porter 1987; Quinlan 1992, n=226)
+#   - Borzooei S et al., Eur Arch Otorhinolaryngol 2024 (UCI Differentiated Thyroid Cancer Recurrence, n=383)
+#   - EMBL-EBI Gene2Phenotype Ear/Hearing Disorders Panel (EarG2P; 98 curated genetic hearing loss records)
+#   - Human Disease Ontology (DOID:2742 Auditory, DOID:974 Upper Resp, DOID:403 Mouth, DOID:10854 Salivary, DOID:50 Thyroid, HNC)
+#   - OnSIDES v3.1.1 US FDA SPL Boxed Warnings & Warnings/Precautions (Ototoxicity, Angioedema, Laryngeal Edema, ONJ)
+#   - OpenFDA NDC Directory (Otic & Nasal Route Formulations + Brand-to-Generic Mapping)
+#   - CPIC Guideline for Aminoglycosides and MT-RNR1 (McDermott JH et al., Clin Pharmacol Ther 2022)
+#   - AAO-HNS Clinical Practice Guidelines (Acute Otitis Externa 2014, Sudden Hearing Loss 2019, Epistaxis 2020, Thyroid/OSA)
+#   - WHO World Report on Hearing 2021 & NCCN Head and Neck Cancers Guidelines (AJCC 8th Ed)
+#   - Kattah JC et al., Stroke 2009;40(11):3504-3510 (HINTS Exam for Acute Vestibular Syndrome)
+
+drug_classes:
+  ototoxic_aminoglycoside_otic_drop:
+    - neomycin_polymyxin_b_hydrocortisone_otic
+    - neomycin_otic
+    - gentamicin_otic
+    - tobramycin_otic
+    - polymyxin_b_neomycin_otic
+    - cortisporin_otic
+  systemic_aminoglycoside:
+    - gentamicin
+    - tobramycin
+    - amikacin
+    - streptomycin
+    - kanamycin
+    - plazomicin
+  ace_inhibitor:
+    - lisinopril
+    - enalapril
+    - ramipril
+    - benazepril
+    - captopril
+    - fosinopril
+    - quinapril
+    - perindopril
+    - trandolapril
+    - moexipril
+  antiresorptive_onj_high_risk:
+    - zoledronic_acid
+    - pamidronate
+    - denosumab
+    - alendronate
+    - risedronate
+    - ibandronate
+  aminopenicillin_ebv:
+    - amoxicillin
+    - ampicillin
+    - amoxicillin_clavulanate
+    - ampicillin_sulbactam
+  topical_nasal_decongestant:
+    - oxymetazoline
+    - phenylephrine_nasal
+    - xylometazoline
+    - naphazoline
+  airway_respiratory_depressant:
+    - morphine
+    - hydromorphone
+    - oxycodone
+    - fentanyl
+    - codeine
+    - methadone
+    - lorazepam
+    - alprazolam
+    - diazepam
+    - clonazepam
+    - midazolam
+    - zolpidem
+  bleeding_nsaid_or_aspirin:
+    - ketorolac
+    - aspirin
+    - ibuprofen
+    - naproxen
+    - indomethacin
+    - diclofenac
+  loop_diuretic:
+    - furosemide
+    - bumetanide
+    - torsemide
+    - ethacrynic_acid
+  platinum_ototoxin:
+    - cisplatin
+    - carboplatin
+
+drug_aliases:
+  neomycin_polymyxin_b_hydrocortisone_otic: [cortisporin_otic, cortisporin_ear_drops, neo_poly_hc_otic]
+  ciprofloxacin_dexamethasone_otic: [ciprodex]
+  ofloxacin_otic: [floxin_otic]
+  ciprofloxacin_otic: [cetraxal]
+  gentamicin: [garamycin]
+  tobramycin: [nebcin, tobi]
+  amikacin: [amikin]
+  cisplatin: [platinol]
+  carboplatin: [paraplatin]
+  cetuximab: [erbitux]
+  pembrolizumab: [keytruda]
+  nivolumab: [opdivo]
+  lisinopril: [prinivil, zestril]
+  enalapril: [vasotec]
+  ramipril: [altace]
+  losartan: [cozaar]
+  icatibant: [firazyr]
+  zoledronic_acid: [zometa, reclast]
+  pamidronate: [aredia]
+  denosumab: [xgeva, prolia]
+  amoxicillin: [amoxil]
+  amoxicillin_clavulanate: [augmentin]
+  cephalexin: [keflex]
+  azithromycin: [zithromax, zpak]
+  oxymetazoline: [afrin, sinex]
+  fluticasone_nasal: [flonase]
+  mometasone_nasal: [nasonex]
+  azelastine_nasal: [astepro, astelin]
+  dupilumab: [dupixent]
+  amiodarone: [cordarone, pacerone]
+  methimazole: [tapazole]
+  propylthiouracil: [ptu]
+  levothyroxine: [synthroid, levoxyl]
+  furosemide: [lasix]
+  ethacrynic_acid: [edecrin]
+  ketorolac: [toradol]
+  morphine: [ms_contin]
+  lorazepam: [ativan]
+  racemic_epinephrine: [micronefrin, s2_inhalant]
+  dexamethasone: [decadron]
+
+regimen_components:
+  ciprofloxacin_dexamethasone_otic: [ciprofloxacin_dexamethasone_otic]
+  neomycin_polymyxin_b_hydrocortisone_otic: [neomycin_polymyxin_b_hydrocortisone_otic]
+  cisplatin: [cisplatin]
+  carboplatin: [carboplatin]
+  cetuximab: [cetuximab]
+  lisinopril: [lisinopril]
+  losartan: [losartan]
+  amoxicillin: [amoxicillin]
+  cephalexin: [cephalexin]
+  azithromycin: [azithromycin]
+
+# High-salience clinical head and neck (ENT & HNC oncology) medication safety rules
+safety_rules:
+  - id: HNC_AVOID_OTOTOXIC_DROPS_TM_PERFORATION
+    severity: avoid
+    class: ototoxic_aminoglycoside_otic_drop
+    hazard: irreversible_cochlear_vestibular_ototoxicity
+    gate: tympanic_membrane_perforation_or_tube
+    any_conditions:
+      - {key: condition:tympanic_membrane_perforation, op: present}
+      - {key: condition:tm_perforation, op: present}
+      - {key: hnc_cond:tympanic_membrane_perforation, op: present}
+      - {key: condition:tympanostomy_tube, op: present}
+      - {key: hnc_state:non_intact_tympanic_membrane, op: present}
+    citation: "AAO-HNS Acute Otitis Externa Clinical Practice Guideline (Rosenfeld et al., Otolaryngol Head Neck Surg 2014)"
+    quote: "Ototoxic aminoglycoside otic drops (neomycin/polymyxin B/hydrocortisone, gentamicin) are strictly contraindicated with a perforated tympanic membrane or tympanostomy tube; use non-ototoxic fluoroquinolone drops (ciprofloxacin/dexamethasone or ofloxacin)."
+
+  - id: HNC_AVOID_AMINOGLYCOSIDE_MTRNR1_OR_SEVERE_SNHL
+    severity: avoid
+    class: systemic_aminoglycoside
+    hazard: profound_irreversible_sensorineural_deafness
+    gate: mt_rnr1_variant_or_severe_snhl
+    any_conditions:
+      - {key: gene:mt_rnr1, op: present}
+      - {key: pgx:mt_rnr1:high_risk, op: present}
+      - {key: condition:severe_snhl, op: present}
+      - {key: condition:sudden_sensorineural_hearing_loss, op: present}
+      - {key: hnc_pta_db, op: gte, value: 65.0}
+      - {key: hnc_drug:cisplatin, op: present}
+    citation: "CPIC Guideline for Aminoglycosides and MT-RNR1 (Clin Pharmacol Ther 2022) & WHO Hearing Safety"
+    quote: "Systemic aminoglycosides cause irreversible profound bilateral deafness in MT-RNR1 (m.1555A>G, m.1494C>T) carriers even after a single dose and carry prohibitive cochlear toxicity in severe SNHL or concurrent cisplatin."
+
+  - id: HNC_AVOID_ACEI_ANGIOEDEMA_OR_HAE
+    severity: avoid
+    class: ace_inhibitor
+    hazard: fatal_laryngeal_oropharyngeal_angioedema
+    gate: prior_angioedema_or_hereditary_angioedema
+    any_conditions:
+      - {key: condition:prior_acei_angioedema, op: present}
+      - {key: chronic:prior_acei_angioedema, op: present}
+      - {key: condition:angioedema, op: present}
+      - {key: condition:hereditary_angioedema, op: present}
+      - {key: chronic:hereditary_angioedema, op: present}
+      - {key: allergy:ace_inhibitor_angioedema, op: present}
+      - {key: hypothesis:angioedema_upper_airway, op: present}
+    citation: "FDA ACE Inhibitor Boxed Contraindication & WAO/EAACI Hereditary Angioedema Guideline"
+    quote: "ACE inhibitors inhibit bradykinin degradation and are strictly contraindicated in patients with prior ACEi-induced angioedema, hereditary angioedema (HAE), or idiopathic airway angioedema due to life-threatening laryngeal obstruction."
+
+  - id: HNC_AVOID_CISPLATIN_SEVERE_SNHL_OR_CKD
+    severity: avoid
+    drugs: [cisplatin]
+    hazard: permanent_bilateral_ototoxicity_and_nephrotoxicity
+    gate: severe_snhl_or_egfr_lt_60
+    any_conditions:
+      - {key: hnc_pta_db, op: gte, value: 65.0}
+      - {key: condition:severe_snhl, op: present}
+      - {key: condition:baseline_hearing_loss_severe, op: present}
+      - {key: egfr, op: lt, value: 60.0}
+      - {key: condition:cisplatin_ineligible, op: present}
+    citation: "NCCN Head and Neck Cancers Guideline & ASCO/Szturz Platinum-Ineligibility Consensus (JCO)"
+    quote: "High-dose cisplatin is contraindicated in HNC patients with severe baseline sensorineural hearing loss (PTA >= 65 dB / CTCAE >= G2) or renal impairment (eGFR < 60); substitute carboplatin or cetuximab."
+
+  - id: HNC_AVOID_CARBOPLATIN_SEVERE_CYTOPENIA_OR_ALLERGY
+    severity: avoid
+    drugs: [carboplatin]
+    hazard: fatal_platinum_anaphylaxis_or_marrow_aplasia
+    gate: platinum_allergy_or_severe_thrombocytopenia
+    any_conditions:
+      - {key: allergy:platinum, op: present}
+      - {key: allergy:carboplatin, op: present}
+      - {key: condition:severe_thrombocytopenia, op: present}
+      - {key: platelets, op: lt, value: 50.0}
+    citation: "FDA Carboplatin Boxed Warning (Myelosuppression & Anaphylaxis) & NCCN HNC Guideline"
+    quote: "Avoid carboplatin in severe platinum hypersensitivity or severe thrombocytopenia (platelets < 50k/uL); consider cetuximab."
+
+  - id: HNC_AVOID_ANTIRESORPTIVE_ONJ_OR_IRRADIATED_JAW
+    severity: avoid
+    class: antiresorptive_onj_high_risk
+    hazard: medication_related_osteonecrosis_of_jaw
+    gate: active_onj_or_unhealed_irradiated_mandible
+    any_conditions:
+      - {key: condition:osteonecrosis_of_jaw, op: present}
+      - {key: condition:mronj, op: present}
+      - {key: condition:osteoradionecrosis, op: present}
+      - {key: hnc_state:recent_dental_extraction_hnc_rt, op: present}
+    citation: "AAOMS 2022 Position Paper on Medication-Related Osteonecrosis of the Jaw (MRONJ) & NCCN HNC"
+    quote: "Avoid IV bisphosphonates and denosumab in active MRONJ, mandibular osteoradionecrosis, or unhealed dentoalveolar surgery after head and neck radiation."
+
+  - id: HNC_AVOID_AMINOPENICILLIN_EBV_MONONUCLEOSIS
+    severity: avoid
+    class: aminopenicillin_ebv
+    hazard: severe_morbilliform_ebv_drug_eruption
+    gate: ebv_infectious_mononucleosis
+    any_conditions:
+      - {key: condition:infectious_mononucleosis, op: present}
+      - {key: condition:ebv_mononucleosis, op: present}
+      - {key: hnc_cond:infectious_mononucleosis, op: present}
+      - {key: hnc_state:ebv_positive, op: present}
+    citation: "IDSA Group A Streptococcal Pharyngitis Guideline & FDA Amoxicillin Warning"
+    quote: "Aminopenicillins (amoxicillin, ampicillin) precipitate a diffuse pruritic morbilliform rash in 80-90% of patients with EBV infectious mononucleosis; avoid."
+
+  - id: HNC_AVOID_CEPHALEXIN_PENICILLIN_ANAPHYLAXIS
+    severity: avoid
+    drugs: [cephalexin]
+    hazard: igE_beta_lactam_anaphylaxis
+    gate: severe_penicillin_anaphylaxis
+    any_conditions:
+      - {key: allergy:penicillin_anaphylaxis, op: present}
+      - {key: allergy:amoxicillin_anaphylaxis, op: present}
+      - {key: allergy:cephalosporin, op: present}
+    citation: "IDSA Pharyngitis Guideline (Avoid 1st-Gen Cephalosporin in Immediate IgE Penicillin Anaphylaxis)"
+    quote: "Avoid first-generation cephalosporins (cephalexin) in patients with severe immediate-type penicillin anaphylaxis; use azithromycin or clindamycin."
+
+  - id: HNC_AVOID_NASAL_DECONGESTANT_PROLONGED
+    severity: avoid
+    class: topical_nasal_decongestant
+    hazard: rhinitis_medicamentosa_rebound_congestion
+    gate: duration_gt_3_days_or_rhinitis_medicamentosa
+    any_conditions:
+      - {key: condition:rhinitis_medicamentosa, op: present}
+      - {key: hnc_state:topical_decongestant_gt_3d, op: present}
+      - {key: nasal_decongestant_days, op: gt, value: 3.0}
+    citation: "AAO-HNS Allergic Rhinitis & Adult Sinusitis Clinical Practice Guidelines"
+    quote: "Limit topical alpha-adrenergic nasal decongestants (oxymetazoline, phenylephrine) to <= 3 days to prevent rebound rhinitis medicamentosa; transition to intranasal corticosteroids."
+
+  - id: HNC_AVOID_RESP_DEPRESSANT_SEVERE_OSA_OR_STRIDOR
+    severity: avoid
+    class: airway_respiratory_depressant
+    hazard: upper_airway_collapse_and_respiratory_arrest
+    gate: severe_osa_stop_bang_gte_5_or_acute_stridor
+    any_conditions:
+      - {key: condition:severe_osa, op: present}
+      - {key: chronic:severe_osa, op: present}
+      - {key: condition:acute_epiglottitis, op: present}
+      - {key: condition:upper_airway_stridor, op: present}
+      - {key: hnc_state:acute_stridor, op: present}
+      - {key: stop_bang_score, op: gte, value: 5.0}
+      - {key: westley_croup_score, op: gte, value: 8.0}
+      - {key: hypothesis:acute_epiglottitis_supraglottitis, op: present}
+    citation: "ASA Perioperative OSA Guideline & AAO-HNS Airway/Tonsillectomy Safety Consensus"
+    quote: "Opioids and benzodiazepines suppress pharyngeal dilator tone and central ventilatory drive; strictly avoid in acute stridor/epiglottitis and severe OSA (STOP-BANG >= 5)."
+
+  - id: HNC_AVOID_NSAID_POST_TONSILLECTOMY_KETOROLAC_OR_EPISTAXIS
+    severity: avoid
+    class: bleeding_nsaid_or_aspirin
+    hazard: catastrophic_post_tonsillectomy_or_epistaxis_hemorrhage
+    gate: active_epistaxis_or_post_tonsillectomy_bleed
+    any_conditions:
+      - {key: condition:severe_epistaxis, op: present}
+      - {key: condition:active_epistaxis, op: present}
+      - {key: condition:post_tonsillectomy_hemorrhage, op: present}
+      - {key: hnc_state:active_ent_bleeding, op: present}
+    citation: "AAO-HNS Epistaxis Clinical Practice Guideline (Tunkel et al., 2020) & FDA Ketorolac Bleeding Warning"
+    quote: "Avoid ketorolac, aspirin, and antiplatelet NSAIDs during active severe epistaxis or post-tonsillectomy hemorrhage."
+
+  - id: HNC_AVOID_AMIODARONE_HYPERTHYROIDISM_GRAVES
+    severity: avoid
+    drugs: [amiodarone]
+    hazard: amiodarone_induced_thyrotoxicosis_and_thyroid_storm
+    gate: hyperthyroidism_or_graves_disease
+    any_conditions:
+      - {key: condition:hyperthyroidism, op: present}
+      - {key: chronic:hyperthyroidism, op: present}
+      - {key: condition:graves_disease, op: present}
+      - {key: hnc_cond:hyperthyroidism, op: present}
+      - {key: condition:thyroid_storm, op: present}
+    citation: "ATA 2016 Hyperthyroidism Guideline & FDA Amiodarone Thyroid Toxicity Warning"
+    quote: "Amiodarone delivers a massive iodine load (37% iodine by weight) precipitating refractory amiodarone-induced thyrotoxicosis (AIT) and thyroid storm in pre-existing hyperthyroidism/Graves disease."
+
+  - id: HNC_CAUTION_LOOP_DIURETIC_SYNERGISTIC_OTOTOXICITY
+    severity: caution
+    class: loop_diuretic
+    hazard: synergistic_stria_vascularis_ototoxicity
+    gate: concurrent_aminoglycoside_or_platinum
+    any_conditions:
+      - {key: hnc_class_active:systemic_aminoglycoside, op: present}
+      - {key: hnc_class_active:platinum_ototoxin, op: present}
+    citation: "FDA Loop Diuretic / Aminoglycoside Ototoxicity Interaction & Stanford UniTox Ototoxicity"
+    quote: "Loop diuretics (especially ethacrynic acid and high-dose IV furosemide) synergistically potentiate irreversible aminoglycoside and cisplatin ototoxicity; monitor audiometry and avoid co-administration."

@@ -1,0 +1,379 @@
+# Declarative Ophthalmology Clinical Safety, Drug Classes, Genetic Contraindications & Emergency Rules
+# Citations:
+#   - Human Disease Ontology (DOID:5614 Eye Disease & DOID:2174 Ocular Cancer — OBO Foundry)
+#   - Buffalo Ocular Disease Ontology (OCDO — Buffalo-Ontology-Group/Ocular-Disease-Ontology)
+#   - EMBL-EBI Gene2Phenotype Eye Disorders Panel (EyeG2P; 789 curated gene-disease-mechanism records)
+#   - OnSIDES v3.1.1 US FDA SPL Boxed Warnings & Warnings/Precautions (Ocular & Visual Toxicities)
+#   - OpenFDA NDC Directory (Ophthalmic Route Active Ingredients & Brand-to-Generic Mapping)
+#   - Marmor MF et al., Ophthalmology 2016;123(6):1386-1394 (AAO 2016 Hydroxychloroquine Retinal Toxicity Guideline)
+#   - AAO Preferred Practice Patterns (POAG 2020, Primary Angle-Closure 2020, Bacterial/HSV Keratitis 2024, AMD 2024)
+#   - Kuhn F et al., Ophthalmol Clin North Am 2002 (Ocular Trauma Score)
+#   - Gordon MO et al., Arch Ophthalmol 2007 (OHTS-EGPS 5-Year POAG Risk Model)
+#   - Ferris FL et al., Arch Ophthalmol 2005 & AREDS2 JAMA 2013 (AMD Supplementation & Beta-Carotene Smoker Warning)
+
+drug_classes:
+  topical_ocular_steroid:
+    - prednisolone_acetate_ophthalmic
+    - prednisolone_ophthalmic
+    - dexamethasone_ophthalmic
+    - difluprednate
+    - loteprednol
+    - fluorometholone
+    - rimexolone
+    - triamcinolone_intravitreal
+    - fluocinolone_ophthalmic
+  topical_ocular_anesthetic:
+    - proparacaine
+    - tetracaine_ophthalmic
+    - oxybuprocaine
+    - lidocaine_ophthalmic
+  mydriatic_or_anticholinergic:
+    - atropine
+    - atropine_ophthalmic
+    - cyclopentolate
+    - tropicamide
+    - homatropine
+    - phenylephrine_ophthalmic
+    - scopolamine
+    - ipratropium
+    - tiotropium
+    - benztropine
+    - oxybutynin
+    - tolterodine
+    - diphenhydramine
+    - amitriptyline
+    - nortriptyline
+  ophthalmic_beta_blocker:
+    - timolol_ophthalmic
+    - timolol
+    - betaxolol_ophthalmic
+    - levobunolol
+    - carteolol_ophthalmic
+    - metipranolol
+    - timolol_dorzolamide
+    - timolol_brimonidine
+  prostaglandin_analog:
+    - latanoprost
+    - bimatoprost
+    - travoprost
+    - tafluprost
+    - latanoprostene_bunod
+  carbonic_anhydrase_inhibitor_systemic:
+    - acetazolamide
+    - methazolamide
+  alpha1a_ifis_blocker:
+    - tamsulosin
+    - silodosin
+    - alfuzosin
+    - terazosin
+    - doxazosin
+  naion_associated_drug:
+    - sildenafil
+    - tadalafil
+    - vardenafil
+    - avanafil
+    - amiodarone
+  optic_neurotoxin:
+    - ethambutol
+    - linezolid
+    - amiodarone
+    - isoniazid
+    - vigabatrin
+    - methanol
+
+drug_aliases:
+  prednisolone_acetate_ophthalmic: [pred_forte, omnipred, pred_mild]
+  difluprednate: [durezol]
+  loteprednol: [lotemax, alrex, inveltys]
+  fluorometholone: [fml, flarex]
+  proparacaine: [alcaine, ophthetic]
+  latanoprost: [xalatan, iyuzeh]
+  bimatoprost: [lumigan, durysta]
+  travoprost: [travatan, travatan_z]
+  tafluprost: [zioptan]
+  latanoprostene_bunod: [vyzulta]
+  timolol_ophthalmic: [timoptic, istalol, betimol]
+  timolol_dorzolamide: [cosopt]
+  timolol_brimonidine: [combigan]
+  brimonidine: [alphagan, alphagan_p]
+  dorzolamide: [trusopt]
+  brinzolamide: [azopt]
+  netarsudil: [rhopressa]
+  pilocarpine: [isopto_carpine, vuity]
+  acetazolamide: [diamox]
+  methazolamide: [neptazane]
+  moxifloxacin_ophthalmic: [vigamox]
+  ganciclovir_ophthalmic: [zirgan]
+  trifluridine: [viroptic]
+  hydroxychloroquine: [plaquenil]
+  chloroquine: [aralen]
+  ethambutol: [myambutol]
+  topiramate: [topamax, qudexy, trokendi]
+  vigabatrin: [sabril]
+  pentosan_polysulfate: [elmiron]
+  tamsulosin: [flomax]
+  silodosin: [rapaflo]
+  sildenafil: [viagra, revatio]
+  tadalafil: [cialis, adcirca]
+  amiodarone: [cordarone, pacerone]
+  aflibercept: [eylea]
+  ranibizumab: [lucentis]
+  faricimab: [vabysmo]
+  bevacizumab: [avastin]
+  voretigene_neparvovec: [luxturna]
+  areds1_beta_carotene: [areds_original]
+  areds2_lutein_zeaxanthin: [preservision_areds2, areds2]
+  vitamin_a: [retinol, vitamin_a_high_dose]
+
+regimen_components:
+  timolol_plus_brimonidine: [timolol_ophthalmic, brimonidine]
+  dorzolamide: [dorzolamide]
+  ganciclovir_ophthalmic: [ganciclovir_ophthalmic]
+  areds2_lutein_zeaxanthin: [areds2_lutein_zeaxanthin]
+  mannitol_iv: [mannitol_iv]
+
+# High-salience clinical ophthalmology medication safety rules
+safety_rules:
+  - id: OPHTHY_AVOID_TOPICAL_STEROID_HSV_OR_FUNGAL_KERATITIS
+    severity: avoid
+    class: topical_ocular_steroid
+    hazard: geographic_corneal_ulcer_and_perforation
+    gate: hsv_epithelial_or_fungal_keratitis
+    any_conditions:
+      - {key: condition:hsv_epithelial_keratitis, op: present}
+      - {key: condition:hsv_keratitis, op: present}
+      - {key: condition:dendritic_keratitis, op: present}
+      - {key: ophthy_cond:herpes_simplex_keratitis, op: present}
+      - {key: ophthy_cond:herpes_simplex_virus_keratitis, op: present}
+      - {key: condition:fungal_keratitis, op: present}
+      - {key: ophthy_cond:fungal_keratitis, op: present}
+      - {key: condition:acanthamoeba_keratitis, op: present}
+      - {key: hypothesis:hsv_epithelial_keratitis, op: present}
+    citation: "AAO 2024 Herpes Simplex Virus Keratitis & Bacterial/Fungal Keratitis Preferred Practice Pattern"
+    quote: "Topical corticosteroids are strictly contraindicated in active HSV epithelial (dendritic) keratitis and fungal keratitis due to uncontrolled viral/fungal replication, geographic ulceration, and corneal perforation."
+
+  - id: OPHTHY_AVOID_TOPICAL_ANESTHETIC_OUTPATIENT
+    severity: avoid
+    class: topical_ocular_anesthetic
+    hazard: toxic_keratopathy_and_corneal_melt
+    gate: outpatient_analgesia_dispensing
+    any_conditions:
+      - {key: condition:corneal_abrasion, op: present}
+      - {key: ophthy_state:outpatient_prescription, op: present}
+      - {key: condition:keratitis, op: present}
+      - {key: ophthy_cond:keratitis, op: present}
+    citation: "AAO Corneal Abrasion / Toxic Keratopathy Clinical Statement"
+    quote: "Never prescribe or dispense topical ophthalmic anesthetics (proparacaine, tetracaine) for outpatient pain relief: repeated use inhibits corneal epithelial healing and causes ring infiltrates, neurotrophic melt, and perforation."
+
+  - id: OPHTHY_AVOID_MYDRIATIC_ANTICHOLINERGIC_NARROW_ANGLE
+    severity: avoid
+    class: mydriatic_or_anticholinergic
+    hazard: acute_angle_closure_glaucoma_crisis
+    gate: narrow_angle_or_untreated_angle_closure
+    any_conditions:
+      - {key: condition:narrow_angle_glaucoma, op: present}
+      - {key: chronic:narrow_angle_glaucoma, op: present}
+      - {key: condition:acute_angle_closure_glaucoma, op: present}
+      - {key: ophthy_cond:angle_closure_glaucoma, op: present}
+      - {key: ophthy_cond:closed_angle_glaucoma, op: present}
+      - {key: ophthy_state:narrow_anterior_chamber_angle, op: present}
+      - {key: hypothesis:acute_angle_closure_glaucoma, op: present}
+    citation: "AAO Primary Angle-Closure Disease Preferred Practice Pattern (2020)"
+    quote: "Pupillary dilation from mydriatics or systemic anticholinergics precipitates pupillary block and acute angle-closure glaucoma crisis in anatomically narrow angles without patent iridotomy."
+
+  - id: OPHTHY_AVOID_TOPIRAMATE_ANGLE_CLOSURE
+    severity: avoid
+    drugs: [topiramate]
+    hazard: bilateral_ciliochoroidal_effusion_angle_closure
+    gate: angle_closure_or_acute_myopia
+    any_conditions:
+      - {key: condition:acute_angle_closure_glaucoma, op: present}
+      - {key: condition:narrow_angle_glaucoma, op: present}
+      - {key: ophthy_cond:angle_closure_glaucoma, op: present}
+      - {key: ophthy_cond:closed_angle_glaucoma, op: present}
+      - {key: ophthy_state:topiramate_induced_angle_closure, op: present}
+      - {key: iop_mmhg, op: gte, value: 30.0}
+    citation: "FDA Topiramate Boxed/Warning Section (Acute Myopia & Secondary Angle Closure Glaucoma)"
+    quote: "Topiramate induces idiosyncratic ciliochoroidal effusion with forward lens-iris shift causing bilateral acute angle-closure glaucoma; discontinue topiramate immediately."
+
+  - id: OPHTHY_AVOID_PILOCARPINE_TOPIRAMATE_OR_UVEITIC_GLAUCOMA
+    severity: avoid
+    drugs: [pilocarpine]
+    hazard: paradoxical_angle_narrowing_or_synechiae
+    gate: topiramate_angle_closure_or_uveitic_glaucoma
+    any_conditions:
+      - {key: ophthy_state:topiramate_induced_angle_closure, op: present}
+      - {key: ophthy_drug:topiramate, op: present}
+      - {key: condition:uveitic_glaucoma, op: present}
+      - {key: condition:acute_anterior_uveitis, op: present}
+      - {key: ophthy_cond:uveitis, op: present}
+      - {key: hypothesis:acute_anterior_uveitis, op: present}
+    citation: "AAO Angle-Closure & Uveitic Glaucoma Clinical Guidelines"
+    quote: "Pilocarpine is contraindicated in topiramate-induced angle-closure (worsens forward lens-iris displacement) and in uveitic glaucoma (promotes posterior synechiae and blood-aqueous breakdown)."
+
+  - id: OPHTHY_AVOID_TIMOLOL_OPHTHALMIC_ASTHMA_BRADYCARDIA
+    severity: avoid
+    class: ophthalmic_beta_blocker
+    hazard: systemic_bronchospasm_or_av_block
+    gate: asthma_severe_copd_or_heart_block
+    any_conditions:
+      - {key: condition:asthma, op: present}
+      - {key: chronic:asthma, op: present}
+      - {key: condition:severe_copd, op: present}
+      - {key: condition:sinus_bradycardia, op: present}
+      - {key: condition:av_block, op: present}
+      - {key: chronic:av_block, op: present}
+      - {key: condition:decompensated_heart_failure, op: present}
+    citation: "FDA Timolol Ophthalmic Contraindications & AAO POAG Preferred Practice Pattern"
+    quote: "Topical ophthalmic beta-blockers undergo direct nasolacrimal mucosal absorption bypassing first-pass metabolism; contraindicated in asthma, severe COPD, bradycardia, and 2nd/3rd-degree AV block."
+
+  - id: OPHTHY_AVOID_PROSTAGLANDIN_ANALOG_UVEITIS_CME_HSV
+    severity: avoid
+    class: prostaglandin_analog
+    hazard: blood_aqueous_breakdown_cme_or_hsv_reactivation
+    gate: active_uveitis_cme_or_hsv_keratitis
+    any_conditions:
+      - {key: condition:uveitis, op: present}
+      - {key: condition:acute_anterior_uveitis, op: present}
+      - {key: condition:uveitic_glaucoma, op: present}
+      - {key: ophthy_cond:uveitis, op: present}
+      - {key: condition:cystoid_macular_edema, op: present}
+      - {key: condition:hsv_keratitis, op: present}
+      - {key: ophthy_cond:herpes_simplex_keratitis, op: present}
+      - {key: ophthy_cond:herpes_simplex_virus_keratitis, op: present}
+      - {key: hypothesis:acute_anterior_uveitis, op: present}
+    citation: "AAO POAG & Uveitis Preferred Practice Patterns"
+    quote: "Avoid prostaglandin analogs (latanoprost, bimatoprost, travoprost) in active uveitis, cystoid macular edema, or active HSV keratitis as they exacerbate inflammation and CME."
+
+  - id: OPHTHY_AVOID_BRIMONIDINE_INFANT_OR_MAOI
+    severity: avoid
+    drugs: [brimonidine]
+    hazard: severe_cns_depression_apnea_or_hypertensive_crisis
+    gate: age_lt_2y_or_concurrent_maoi
+    any_conditions:
+      - {key: age_years, op: lt, value: 2.0}
+      - {key: ophthy_state:concurrent_maoi, op: present}
+      - {key: ophthy_drug:phenelzine, op: present}
+      - {key: ophthy_drug:tranylcypromine, op: present}
+      - {key: ophthy_drug:linezolid, op: present}
+    citation: "FDA Brimonidine Ophthalmic Contraindication (Pediatric < 2 Years & MAO Inhibitors)"
+    quote: "Brimonidine crosses the immature blood-brain barrier causing life-threatening somnolence, hypotension, bradycardia, and apnea in children < 2 years, and is contraindicated with MAO inhibitors."
+
+  - id: OPHTHY_AVOID_SYSTEMIC_CAI_SULFA_CKD_CIRRHOSIS
+    severity: avoid
+    class: carbonic_anhydrase_inhibitor_systemic
+    hazard: anaphylaxis_metabolic_acidosis_or_hepatic_coma
+    gate: sulfa_anaphylaxis_severe_ckd_or_cirrhosis
+    any_conditions:
+      - {key: allergy:sulfonamide, op: present}
+      - {key: allergy:sulfa_anaphylaxis, op: present}
+      - {key: condition:cirrhosis, op: present}
+      - {key: condition:hepatic_encephalopathy, op: present}
+      - {key: condition:severe_metabolic_acidosis, op: present}
+      - {key: egfr, op: lt, value: 15.0}
+    citation: "FDA Acetazolamide Contraindications & AAO Angle-Closure Glaucoma Guidance"
+    quote: "Avoid systemic carbonic anhydrase inhibitors (acetazolamide, methazolamide) in severe sulfonamide allergy, cirrhosis/hepatic encephalopathy (hyperammonemia), or severe CKD (eGFR < 15)."
+
+  - id: OPHTHY_AVOID_HCQ_OVERDOSE_OR_MACULOPATHY
+    severity: avoid
+    drugs: [hydroxychloroquine]
+    hazard: irreversible_bullseye_maculopathy
+    gate: dose_gt_5mg_kg_or_maculopathy
+    any_conditions:
+      - {key: hcq_mg_kg_day, op: gt, value: 5.0}
+      - {key: condition:hcq_maculopathy, op: present}
+      - {key: condition:bulls_eye_maculopathy, op: present}
+      - {key: condition:retinal_toxicity, op: present}
+    citation: "Marmor MF et al., Ophthalmology 2016;123(6):1386-1394 (AAO Revised HCQ Screening Recommendations)"
+    quote: "Hydroxychloroquine daily doses > 5.0 mg/kg actual body weight sharply elevate risk of irreversible bull's-eye maculopathy; reduce dose to <= 5.0 mg/kg/day and discontinue immediately if maculopathy develops."
+
+  - id: OPHTHY_AVOID_ETHAMBUTOL_OPTIC_NEUROPATHY
+    severity: avoid
+    drugs: [ethambutol]
+    hazard: irreversible_toxic_optic_neuropathy
+    gate: optic_neuritis_or_neuropathy
+    any_conditions:
+      - {key: condition:optic_neuritis, op: present}
+      - {key: condition:optic_neuropathy, op: present}
+      - {key: ophthy_cond:optic_neuropathy, op: present}
+      - {key: ophthy_cond:optic_neuritis, op: present}
+      - {key: ophthy_state:active_optic_neuropathy, op: present}
+    citation: "FDA Ethambutol Contraindication & ATS/CDC/IDSA TB Guideline"
+    quote: "Ethambutol is contraindicated in known optic neuritis/neuropathy unless clinical judgment determines it is essential; immediately discontinue if visual acuity or red-green color vision declines."
+
+  - id: OPHTHY_AVOID_VIGABATRIN_VISUAL_FIELD_LOSS
+    severity: avoid
+    drugs: [vigabatrin]
+    hazard: permanent_bilateral_concentric_vision_loss
+    gate: preexisting_visual_field_defect_or_retinopathy
+    any_conditions:
+      - {key: condition:visual_field_defect, op: present}
+      - {key: condition:retinopathy, op: present}
+      - {key: ophthy_cond:retinal_disease, op: present}
+      - {key: ophthy_state:vigabatrin_vision_loss, op: present}
+    citation: "FDA Vigabatrin (Sabril) Boxed Warning & REMS Program"
+    quote: "Vigabatrin causes permanent bilateral concentric visual field constriction in >= 30% of patients; avoid in pre-existing retinopathy/visual field loss and enforce mandatory REMS visual monitoring."
+
+  - id: OPHTHY_AVOID_PENTOSAN_PIGMENTARY_MACULOPATHY
+    severity: avoid
+    drugs: [pentosan_polysulfate]
+    hazard: progressive_pigmentary_maculopathy
+    gate: maculopathy_or_macular_degeneration
+    any_conditions:
+      - {key: condition:pigmentary_maculopathy, op: present}
+      - {key: condition:macular_degeneration, op: present}
+      - {key: ophthy_cond:macular_degeneration, op: present}
+      - {key: condition:retinal_toxicity, op: present}
+    citation: "FDA Pentosan Polysulfate Sodium (Elmiron) Warning (2020) & AAO Maculopathy Advisory"
+    quote: "Chronic pentosan polysulfate sodium causes progressive pigmentary maculopathy that may continue advancing after cessation; discontinue and avoid in patients with macular pathology."
+
+  - id: OPHTHY_AVOID_AREDS1_BETA_CAROTENE_SMOKER
+    severity: avoid
+    drugs: [areds1_beta_carotene]
+    hazard: increased_lung_cancer_incidence
+    gate: current_or_former_smoker
+    any_conditions:
+      - {key: patient_state:current_smoker, op: present}
+      - {key: patient_state:former_smoker, op: present}
+      - {key: condition:smoking_history, op: present}
+      - {key: chronic:smoking_history, op: present}
+    citation: "AREDS2 Research Group, JAMA 2013;309(19):2005-2015 & AAO AMD Preferred Practice Pattern"
+    quote: "Beta-carotene in the original AREDS1 formula significantly increases lung cancer risk in current and former smokers; substitute AREDS2 (lutein 10 mg + zeaxanthin 2 mg)."
+
+  - id: OPHTHY_AVOID_VITAMIN_A_ABCA4_STARGARDT
+    severity: avoid
+    drugs: [vitamin_a]
+    hazard: accelerated_a2e_lipofuscin_retinal_degeneration
+    gate: abca4_stargardt_disease
+    any_conditions:
+      - {key: gene:abca4, op: present}
+      - {key: condition:stargardt_disease, op: present}
+      - {key: ophthy_cond:stargardt_disease, op: present}
+      - {key: ophthy_g2p_gene_hit:abca4, op: present}
+    citation: "AAO Inherited Retinal Disease Guidance & EMBL-EBI EyeG2P (ABCA4)"
+    quote: "High-dose vitamin A accelerates toxic A2E bisretinoid/lipofuscin accumulation in RPE cells of ABCA4-related Stargardt disease; strictly avoid vitamin A supplementation."
+
+  - id: OPHTHY_CAUTION_TAMSULOSIN_IFIS_CATARACT
+    severity: caution
+    class: alpha1a_ifis_blocker
+    hazard: intraoperative_floppy_iris_syndrome
+    gate: planned_cataract_surgery
+    any_conditions:
+      - {key: condition:cataract, op: present}
+      - {key: ophthy_cond:cataract, op: present}
+      - {key: ophthy_state:planned_cataract_surgery, op: present}
+    citation: "AAO/ASCRS Cataract Preferred Practice Pattern & Chang DF et al., J Cataract Refract Surg 2005"
+    quote: "Alpha-1A antagonists (especially tamsulosin) cause Intraoperative Floppy Iris Syndrome (IFIS) even years after cessation; alert cataract surgeon for intracameral phenylephrine/iris hooks."
+
+  - id: OPHTHY_CAUTION_NAION_DRUGS_PRIOR_NAION
+    severity: caution
+    class: naion_associated_drug
+    hazard: nonarteritic_anterior_ischemic_optic_neuropathy
+    gate: prior_naion_or_crowded_disc
+    any_conditions:
+      - {key: condition:prior_naion, op: present}
+      - {key: chronic:prior_naion, op: present}
+      - {key: condition:ischemic_optic_neuropathy, op: present}
+      - {key: ophthy_cond:optic_neuropathy, op: present}
+    citation: "FDA PDE5 Inhibitor & Amiodarone NAION Warnings & NANOS Advisory"
+    quote: "PDE5 inhibitors (sildenafil, tadalafil) and amiodarone are associated with non-arteritic anterior ischemic optic neuropathy (NAION); use extreme caution or avoid after prior NAION."

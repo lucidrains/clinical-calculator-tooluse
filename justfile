@@ -19,15 +19,23 @@ build:
     mkdir -p build
     {{nim}} c -d:release --opt:speed --hints:off -o:{{kb_bin}} {{kb_src}}
 
-# download upstream public clinical databases into /tmp cache, compile all 13 public kbs, and load them in nim
+# download upstream public clinical databases into /tmp cache, compile all 16 public kbs, and load them in nim
 kb-fetch out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}}
 
-# force re-download upstream public databases into /tmp cache, recompile all 13 public kbs, and load them in nim
+# force re-download upstream public databases into /tmp cache, recompile all 16 public kbs, and load them in nim
 kb-refresh out=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} fetch --cache-dir={{cache_dir}} --out={{out}} --force
 
-# pure-python downloader/compiler for all 13 public kbs (no nim build required)
+# list all registered clinical KB slugs, categories, aliases, and compiled status
+kb-list category="":
+    {{python}} scripts/fetch_kbs.py --list {{ if category != "" { "--category=" + category } else { "" } }}
+
+# ingest selected KBs into PostgreSQL or SQLite (`kb_registry` catalog)
+kb-load-db only="specialty" db="postgresql" cache_dir=kb_cache:
+    {{python}} scripts/fetch_kbs.py --only={{only}} --load-db={{db}} --cache-dir={{cache_dir}}
+
+# pure-python downloader/compiler for all 16 public kbs (no nim build required)
 kb-fetch-py only="" cache_dir=kb_cache:
     {{python}} scripts/fetch_kbs.py --cache-dir={{cache_dir}} {{ if only != "" { "--only=" + only } else { "" } }}
 
@@ -39,9 +47,13 @@ kb-load kb="all" cache_dir=kb_cache: build
 kb-check drugs conditions="" allergies="" meas="" kb=ci_kb cache_dir=kb_cache: build
     ./{{kb_bin}} check --kb={{kb}} --cache-dir={{cache_dir}} --drugs={{drugs}} --conditions={{conditions}} --allergies={{allergies}} --meas={{meas}}
 
-# consult any kb directly in nim given a json case payload
-kb-consult kb case="{}": build
-    ./{{kb_bin}} consult {{kb}} --case='{{case}}'
+# consult any kb directly in nim given a json case payload (add --summary for tiered clinical UX)
+kb-consult kb case="{}" flags="": build
+    ./{{kb_bin}} consult {{kb}} --case='{{case}}' {{flags}}
+
+# showcase 7-specialty Burn/Medical ICU clinical triage UX, longitudinal TMS diff, and LLM brief
+demo-ux disable="":
+    PYTHONPATH=. {{python}} scripts/demo_clinical_ux.py {{ if disable != "" { "--disable-kbs=" + disable } else { "" } }}
 
 # benchmark pure-nim gzip load, rete compile, and incremental queries on the 55k contraindications kb
 kb-bench kb=ci_kb cache_dir=kb_cache: build

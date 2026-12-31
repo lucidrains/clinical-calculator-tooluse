@@ -1,6 +1,6 @@
 # native nim kb loader, contraindication screener, and benchmark cli
 
-import std/[algorithm, json, monotimes, os, osproc, sequtils, strformat, strutils, times]
+import std/[algorithm, json, monotimes, os, osproc, sequtils, strformat, strutils, tables, times]
 import zippy
 import expert_engine
 
@@ -19,13 +19,49 @@ const
   default_pulm_kb = "clinical_calculator_tooluse/kbs/pulm_clinical.json.gz"
   default_derm_kb = "clinical_calculator_tooluse/kbs/derm_clinical.json.gz"
   default_id_kb = "clinical_calculator_tooluse/kbs/id_clinical.json.gz"
+  default_gastro_kb = "clinical_calculator_tooluse/kbs/gastro_clinical.json.gz"
+  default_ophthy_kb = "clinical_calculator_tooluse/kbs/ophthy_clinical.json.gz"
+  default_hnc_kb = "clinical_calculator_tooluse/kbs/head_and_neck_clinical.json.gz"
   default_public_kbs = [
     default_ci_kb, default_ades_kb, default_pgx_kb, default_organ_kb,
     default_pk_kb, default_amr_kb, default_rare_dx_kb, default_neuro_kb,
     default_peds_kb, default_nephro_kb, default_pulm_kb, default_derm_kb,
-    default_id_kb,
+    default_id_kb, default_gastro_kb, default_ophthy_kb, default_hnc_kb,
   ]
   default_cache_dir = "/tmp/clinical-kb-cache"
+  slug_to_kb_path = [
+    ("contraindications", default_ci_kb),
+    ("ci", default_ci_kb),
+    ("medrt", default_ci_kb),
+    ("ades", default_ades_kb),
+    ("onsides", default_ades_kb),
+    ("pharmacogenomics", default_pgx_kb),
+    ("pgx", default_pgx_kb),
+    ("cpic", default_pgx_kb),
+    ("organ_dosing", default_organ_kb),
+    ("organ", default_organ_kb),
+    ("pk_ddi", default_pk_kb),
+    ("pk", default_pk_kb),
+    ("ddi", default_pk_kb),
+    ("amr", default_amr_kb),
+    ("eucast", default_amr_kb),
+    ("rare_dx", default_rare_dx_kb),
+    ("rare", default_rare_dx_kb),
+    ("neuro", default_neuro_kb),
+    ("peds", default_peds_kb),
+    ("nephro", default_nephro_kb),
+    ("renal", default_nephro_kb),
+    ("pulm", default_pulm_kb),
+    ("derm", default_derm_kb),
+    ("id", default_id_kb),
+    ("gastro", default_gastro_kb),
+    ("gi", default_gastro_kb),
+    ("ophthy", default_ophthy_kb),
+    ("eye", default_ophthy_kb),
+    ("head_and_neck", default_hnc_kb),
+    ("hnc", default_hnc_kb),
+    ("ent", default_hnc_kb),
+  ]
 
 # timing & io helpers
 
@@ -44,6 +80,47 @@ func norm_slug(raw: string): string =
       prev_sep = true
 
   result.removeSuffix('_')
+
+proc resolve_kb_arg(raw: string): string =
+  if raw.len == 0 or fileExists(raw):
+    return raw
+  let key = norm_slug(raw)
+  for (slug, path) in slug_to_kb_path:
+    if key == slug:
+      return path
+  for ext in ["_clinical.json.gz", ".json.gz", ".yml", ".yaml", ".json"]:
+    let cand = default_kbs_dir / (key & ext)
+    if fileExists(cand):
+      return cand
+  return raw
+
+proc cmd_list() =
+  const canonical_slugs = [
+    ("contraindications", "safety", default_ci_kb),
+    ("ades", "safety", default_ades_kb),
+    ("pharmacogenomics", "safety", default_pgx_kb),
+    ("organ_dosing", "safety", default_organ_kb),
+    ("pk_ddi", "safety", default_pk_kb),
+    ("amr", "safety", default_amr_kb),
+    ("rare_dx", "diagnostic", default_rare_dx_kb),
+    ("neuro", "specialty", default_neuro_kb),
+    ("peds", "specialty", default_peds_kb),
+    ("nephro", "specialty", default_nephro_kb),
+    ("pulm", "specialty", default_pulm_kb),
+    ("derm", "specialty", default_derm_kb),
+    ("id", "specialty", default_id_kb),
+    ("gastro", "specialty", default_gastro_kb),
+    ("ophthy", "specialty", default_ophthy_kb),
+    ("head_and_neck", "specialty", default_hnc_kb),
+  ]
+  echo &"{\"SLUG\":<19} {\"CATEGORY\":<12} {\"READY\":<6} {\"SIZE\":>8}  PATH"
+  echo repeat('-', 86)
+  for (slug, cat, path) in canonical_slugs:
+    let ready = fileExists(path)
+    let sz = if ready: $(getFileSize(path) div 1024) & " KB" else: "-"
+    echo &"{slug:<19} {cat:<12} {(if ready: \"yes\" else: \"no\"):<6} {sz:>8}  {extractFilename(path)}"
+  echo repeat('-', 86)
+  echo "Use any slug directly with: kb_cli consult <slug> --case='...' --summary"
 
 proc read_kb_json(path: string): tuple[node: JsonNode, read_ms: float64] =
   let t0 = getMonoTime()
@@ -152,12 +229,12 @@ proc load_and_compile_kb(path: string): LoadSummary =
 
   result.compile_ms = elapsed_ms(t0)
 
-# download public databases into /tmp cache, compile all 13 kbs via scripts/fetch_kbs.py, and load in nim
+# download public databases into /tmp cache, compile all 16 kbs via scripts/fetch_kbs.py, and load in nim
 
 proc fetch_and_compile_ci_kb(cache_dir, out_path: string, force: bool, skip_existing: bool = false) =
   let t_all = getMonoTime()
   let out_dir = parentDir(out_path)
-  echo &"Fetching & compiling all 13 public clinical KBs (cache={cache_dir}) ..."
+  echo &"Fetching & compiling all 16 public clinical KBs (cache={cache_dir}) ..."
 
   var cmd_parts = @[
     "PYTHONPATH=.", "python3", "scripts/fetch_kbs.py",
@@ -205,9 +282,10 @@ proc cmd_load(target, cache_dir: string) =
         paths.add(path)
     paths.sort()
   else:
-    if target in default_public_kbs:
+    let resolved = resolve_kb_arg(target)
+    if resolved in default_public_kbs:
       ensure_public_kbs(cache_dir)
-    paths.add(target)
+    paths.add(resolved)
 
   echo &"{\"KB FILE\":<34} {\"KIND\":<12} {\"B-RULE\":>6} {\"HYP\":>5} {\"H-RULE\":>6} {\"R-RULE\":>7} {\"READms\":>8} {\"COMPms\":>8}"
   echo repeat('-', 94)
@@ -315,10 +393,154 @@ proc cmd_check(kb_path, cache_dir: string, drugs, conditions, allergies: seq[str
     return
 
   echo &"  status: CONTRAINDICATED ({alerts.len} alert(s))"
+  var by_drug = initOrderedTable[string, seq[string]]()
+  var other: seq[string] = @[]
   for a in alerts:
+    let parts = a.split(':')
+    if parts.len >= 3 and (
+      parts[0] in ["contraindication", "lab_contraindication", "major_ddi", "ddi_major", "amr_resistant"] or
+      parts[0].endsWith("_avoid") or parts[0].endsWith("_caution") or parts[0].endsWith("_contraindication")
+    ):
+      by_drug.mgetOrPut(parts[1], @[]).add(a)
+    else:
+      other.add(a)
+  if by_drug.len > 0:
+    for drug, items in by_drug.pairs:
+      echo &"    [{drug.toUpperAscii()}] ({items.len})"
+      for item in items:
+        echo "      - " & item
+  for a in other:
     echo "    - " & a
 
-proc cmd_consult(kb_path, case_json_str: string) =
+func is_veto_prefix(pfx: string): bool =
+  pfx in ["contraindication", "lab_contraindication", "major_ddi", "ddi_major", "amr_resistant"] or
+    pfx.endsWith("_avoid") or pfx.endsWith("_contraindicated") or pfx.endsWith("_veto") or pfx.endsWith("_contraindication")
+
+func is_caution_prefix(pfx: string): bool =
+  pfx.endsWith("_caution") or pfx.endsWith("_dose_adjust") or pfx.endsWith("_warning") or
+    pfx.endsWith("_dili_risk") or pfx in ["pgx_dose_adjust", "organ_dose_adjust", "pk_dose_adjust", "pk_phenoconversion"]
+
+func is_stat_alert(low: string): bool =
+  for sub in [
+    "hints:central_posterior_circulation_stroke", "ards:severe_berlin", "scorten_critical_risk",
+    "iop:gte_40_mmhg", "ugib:gbs_gte_7", "meld3:critical_gte_30", "westley_croup:score_gte_8",
+    "open_globe", "dili:hys_law_positive", "qsofa_high_risk", "kdigo_aki:stage_3",
+    "bisap:score_gte_3", "curb65:severe_cap", "phoenix_septic_shock", "lrinec:high_risk",
+  ]:
+    if sub in low:
+      return true
+  return false
+
+proc render_consult_summary(kb_path: string, output: JsonNode, read_ms, infer_ms: float64) =
+  var
+    vetoes = initOrderedTable[string, seq[string]]()
+    stat_alerts: seq[string] = @[]
+    urgent_alerts: seq[string] = @[]
+    gaps_cautions: seq[string] = @[]
+    primary_culprits: seq[string] = @[]
+    bg_culprits: seq[string] = @[]
+    raw_count = 0
+
+  if output.hasKey("reactive") and output["reactive"].hasKey("alerts"):
+    for a_node in output["reactive"]["alerts"].items:
+      let a = a_node.getStr()
+      inc raw_count
+      let parts = a.split(':')
+      let pfx = if parts.len > 0: parts[0] else: ""
+      let low = a.toLowerAscii()
+      if is_veto_prefix(pfx):
+        let drug = if parts.len > 1: parts[1] else: "unknown"
+        vetoes.mgetOrPut(drug, @[]).add(a)
+      elif "_suspect_" in pfx or pfx.startsWith("ade_suspect"):
+        if "unitox_" in low:
+          bg_culprits.add(a)
+        else:
+          primary_culprits.add(a)
+      elif is_caution_prefix(pfx) or pfx in ["id_oi_prophylaxis_gap", "id_stewardship"] or
+          ("eyeg2p:rpe65" in low or "earg2p:slc26a4" in low or "tirads:" in low or "areds:" in low):
+        gaps_cautions.add(a)
+      elif is_stat_alert(low):
+        stat_alerts.add(a)
+      else:
+        urgent_alerts.add(a)
+
+  let status =
+    if vetoes.len > 0 or stat_alerts.len > 0: "CRITICAL"
+    elif urgent_alerts.len > 0 or gaps_cautions.len > 0 or primary_culprits.len > 0: "ACTION_REQUIRED"
+    else: "CLEAR"
+
+  echo repeat('=', 88)
+  echo &" NIM CONSULT BRIEF — {extractFilename(kb_path)}   [{status}]"
+  echo &"   raw_alerts={raw_count} -> {vetoes.len} vetoed drug(s) | {stat_alerts.len} STAT / {urgent_alerts.len} URGENT | {gaps_cautions.len} gaps/cautions | {primary_culprits.len} primary culprits (+{bg_culprits.len} UniTox bg)"
+  echo &"   timing: read={read_ms:.1f}ms | compile_and_infer={infer_ms:.3f}ms"
+  echo repeat('=', 88)
+
+  const clinical_score_keys = [
+    "nephro_egfr", "kdigo_aki_stage", "kfre_5yr_pct", "ninja_nephrotoxin_count",
+    "meld3_score", "gbs_score", "bisap_score", "maddrey_df", "dili_r_factor", "saag_g_dl",
+    "gli_fev1_z", "pf_ratio", "curb65_score", "scorten_score", "scorten_mortality_pct",
+    "regiscar_dress_score", "qsofa_score", "lrinec_score", "hcq_mg_kg_day", "ots_raw_score",
+    "areds_score", "hnc_pta_db", "hnc_abg_db", "stop_bang_score", "tirads_points", "westley_croup_score",
+  ]
+  if output.hasKey("reactive") and output["reactive"].hasKey("derived_measurements"):
+    let dm = output["reactive"]["derived_measurements"]
+    if dm.kind == JObject and dm.len > 0:
+      var score_items: seq[string] = @[]
+      for k in clinical_score_keys:
+        if dm.hasKey(k) and dm[k].kind in {JFloat, JInt}:
+          let fv = dm[k].getFloat()
+          if fv != 0.0:
+            score_items.add(&"{k}={fv:.2f}")
+      if score_items.len > 0:
+        echo "\n[DERIVED SCORES]"
+        echo "  " & score_items.join("  |  ")
+
+  if vetoes.len > 0:
+    echo &"\n[TIER 1: HARD MEDICATION VETOES — {vetoes.len} DRUG(S)]"
+    for drug, items in vetoes.pairs:
+      echo &"  [AVOID] {drug.toUpperAscii()} ({items.len} rule(s))"
+      for item in items:
+        echo "    * " & item
+
+  if stat_alerts.len > 0 or urgent_alerts.len > 0:
+    echo &"\n[TIER 2: EMERGENT ALERTS — {stat_alerts.len + urgent_alerts.len}]"
+    for a in stat_alerts:
+      echo "  [STAT]   " & a
+    for a in urgent_alerts:
+      echo "  [URGENT] " & a
+
+  if gaps_cautions.len > 0:
+    echo &"\n[TIER 3: CARE GAPS & CAUTIONS — {gaps_cautions.len}]"
+    for a in gaps_cautions:
+      echo "  [GAP/CAUTION] " & a
+
+  if primary_culprits.len > 0 or bg_culprits.len > 0:
+    echo "\n[TIER 4: IATROGENIC CULPRIT ATTRIBUTION]"
+    for a in primary_culprits:
+      echo "  [PRIMARY] " & a
+    if bg_culprits.len > 0:
+      echo &"  [COLLAPSED] +{bg_culprits.len} UniTox SPL background signal(s) (omit --summary for full JSON)"
+
+  if output.hasKey("hypotheses") and output["hypotheses"].hasKey("concluded_hypotheses"):
+    let ch = output["hypotheses"]["concluded_hypotheses"]
+    if ch.kind == JArray and ch.len > 0:
+      echo &"\n[DIAGNOSES (INTERNIST-1) — {ch.len}]"
+      for h in ch.items:
+        let nm = if h.hasKey("name"): h["name"].getStr() else: h["hypothesis_id"].getStr()
+        let sc = if h.hasKey("total_score"): $h["total_score"] else: "?"
+        echo &"  * {nm} (score={sc})"
+
+  if output.hasKey("backward") and output["backward"].hasKey("conclusions"):
+    let bc = output["backward"]["conclusions"]
+    if bc.kind == JObject and bc.len > 0:
+      echo "\n[BACKWARD CONCLUSIONS (MYCIN)]"
+      for k, v in bc.pairs:
+        echo &"  * {k} = {$v}"
+
+  echo repeat('-', 88)
+
+proc cmd_consult(kb_path_or_slug, case_json_str: string, summary_mode: bool = false) =
+  let kb_path = resolve_kb_arg(kb_path_or_slug)
   let (node, read_ms) = read_kb_json(kb_path)
   let case_node = parseJson(if case_json_str.len > 0: case_json_str else: "{}")
   let output = newJObject()
@@ -344,8 +566,12 @@ proc cmd_consult(kb_path, case_json_str: string) =
     let ms = if case_node.hasKey("measurements"): $case_node["measurements"] else: "{}"
     output["reactive"] = reactive_update_impl(sess, af, "[]", ms, "[]")
 
-  output["timing_ms"] = %*{"read": read_ms, "compile_and_infer": elapsed_ms(t0)}
-  echo pretty(output)
+  let infer_ms = elapsed_ms(t0)
+  output["timing_ms"] = %*{"read": read_ms, "compile_and_infer": infer_ms}
+  if summary_mode:
+    render_consult_summary(kb_path, output, read_ms, infer_ms)
+  else:
+    echo pretty(output)
 
 proc cmd_bench(kb_path, cache_dir: string) =
   ensure_ci_kb(kb_path, cache_dir)
@@ -390,10 +616,11 @@ proc cmd_bench(kb_path, cache_dir: string) =
 
 proc usage() =
   echo """Usage:
+  kb_cli list
   kb_cli fetch [--cache-dir=/tmp/clinical-kb-cache] [--out=<kb_path>] [--force]
-  kb_cli load [all | <kb_path>] [--cache-dir=/tmp/clinical-kb-cache]
+  kb_cli load [all | <slug_or_path>] [--cache-dir=/tmp/clinical-kb-cache]
   kb_cli check --drugs=a,b [--conditions=c,d] [--allergies=e] [--meas=egfr:22] [--kb=<path>] [--cache-dir=<dir>]
-  kb_cli consult <kb_path> [--case=<json>]
+  kb_cli consult <slug_or_path> [--case=<json>] [--summary]
   kb_cli bench [--kb=<path>] [--cache-dir=<dir>]"""
 
 when isMainModule:
@@ -403,6 +630,7 @@ when isMainModule:
     out_path = default_ci_kb
     cache_dir = getEnv("KB_CACHE_DIR", default_cache_dir)
     force_fetch = false
+    summary_mode = false
     drugs_raw = ""
     conds_raw = ""
     allergies_raw = ""
@@ -415,6 +643,8 @@ when isMainModule:
       quit(0)
     elif raw_arg == "--force":
       force_fetch = true
+    elif raw_arg in ["--summary", "--pretty"]:
+      summary_mode = true
     elif raw_arg.startsWith("--"):
       let eq = raw_arg.find('=')
       if eq < 0:
@@ -442,6 +672,8 @@ when isMainModule:
     quit(0)
 
   case pos_args[0].toLowerAscii()
+  of "list":
+    cmd_list()
   of "fetch":
     fetch_and_compile_ci_kb(cache_dir, out_path, force_fetch)
   of "load":
@@ -459,7 +691,7 @@ when isMainModule:
     if pos_args.len < 2:
       stderr.writeLine("consult requires <kb_path>")
       quit(2)
-    cmd_consult(pos_args[1], case_raw)
+    cmd_consult(pos_args[1], case_raw, summary_mode)
   of "bench":
     cmd_bench(kb_path, cache_dir)
   else:

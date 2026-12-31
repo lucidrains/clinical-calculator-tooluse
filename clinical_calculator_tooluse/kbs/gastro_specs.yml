@@ -1,0 +1,368 @@
+# Declarative Gastroenterology & Hepatology Clinical Safety, Drug Classes & GI/DILI Rules
+# Citations:
+#   - FDA NCTR DILIrank 2.0 Dataset (1,336 FDA-approved drugs; Chen M et al., Drug Discov Today / FDA LTKB)
+#   - FDA NCTR DILIst Dataset (1,279 drugs binary human DILI classification; Thakkar S et al., Chem Res Toxicol 2020)
+#   - Silberg J et al., Stanford UniTox Liver Toxicity Dataset (FDA DailyMed SPL-derived)
+#   - OnSIDES v3.1.1 US FDA Structured Product Label Boxed Warnings & Warnings/Precautions (Columbia/Tatonetti Lab)
+#   - Human Disease Ontology (DOID:77 GI, DOID:3118 Hepatobiliary, DOID:3119 GI Cancer, DOID:26 Pancreas)
+#   - Kim WR et al., Gastroenterology 2021;161(6):1887-1895 & OPTN Policy 9.1.D (MELD 3.0)
+#   - Laine L et al., Am J Gastroenterol 2021;116(5):899-917 (ACG Upper GI & Ulcer Bleeding Guideline)
+#   - Tenner S et al., Am J Gastroenterol 2024;119(3):419-437 (ACG 2024 Acute Pancreatitis Guideline)
+#   - Chalasani NP et al., Am J Gastroenterol 2021;116(5):878-898 (ACG 2021 Drug-Induced Liver Injury Guideline)
+#   - de Franchis R et al., J Hepatol 2022;76(4):959-974 (Baveno VII Portal Hypertension Consensus)
+#   - Kelly CR et al., Am J Gastroenterol 2021;116(6):1124-1147 (ACG C. difficile Infection Guideline)
+
+drug_classes:
+  nsaid:
+    - ibuprofen
+    - naproxen
+    - ketorolac
+    - indomethacin
+    - diclofenac
+    - meloxicam
+    - celecoxib
+    - piroxicam
+    - sulindac
+    - nabumetone
+    - ketoprofen
+    - flurbiprofen
+    - etodolac
+    - aspirin
+  anticoagulant:
+    - warfarin
+    - apixaban
+    - rivaroxaban
+    - dabigatran
+    - edoxaban
+    - enoxaparin
+    - heparin
+    - fondaparinux
+    - argatroban
+    - bivalirudin
+  nonselective_beta_blocker:
+    - propranolol
+    - nadolol
+    - carvedilol
+    - timolol
+    - sotalol
+  cyp2c19_inhibiting_ppi:
+    - omeprazole
+    - esomeprazole
+  ppi:
+    - omeprazole
+    - esomeprazole
+    - pantoprazole
+    - lansoprazole
+    - rabeprazole
+    - dexlansoprazole
+  antimotility_antidiarrheal:
+    - loperamide
+    - diphenoxylate
+    - diphenoxylate_atropine
+    - eluxadoline
+    - bismuth_subsalicylate
+  opioid_or_sedative_he:
+    - morphine
+    - hydromorphone
+    - oxycodone
+    - fentanyl
+    - methadone
+    - codeine
+    - tramadol
+    - lorazepam
+    - alprazolam
+    - diazepam
+    - clonazepam
+    - midazolam
+    - zolpidem
+  badalov_class1a_pancreatitis:
+    - valproic_acid
+    - valproate
+    - azathioprine
+    - mercaptopurine
+    - didanosine
+    - asparaginase
+    - pegaspargase
+    - mesalamine
+    - sulfasalazine
+    - simvastatin
+    - tetracycline
+    - metronidazole
+    - pentamidine
+    - codeine
+    - enalapril
+    - furosemide
+  statin:
+    - atorvastatin
+    - simvastatin
+    - rosuvastatin
+    - pravastatin
+    - lovastatin
+    - fluvastatin
+    - pitavastatin
+  hbv_reactivation_high_risk:
+    - rituximab
+    - obinutuzumab
+    - ofatumumab
+    - infliximab
+    - adalimumab
+    - etanercept
+    - certolizumab
+    - golimumab
+
+drug_aliases:
+  ibuprofen: [advil, motrin]
+  naproxen: [aleve, naprosyn]
+  ketorolac: [toradol]
+  indomethacin: [indocin]
+  diclofenac: [voltaren]
+  celecoxib: [celebrex]
+  aspirin: [ecotrin, bayer]
+  warfarin: [coumadin, jantoven]
+  apixaban: [eliquis]
+  rivaroxaban: [xarelto]
+  dabigatran: [pradaxa]
+  enoxaparin: [lovenox]
+  clopidogrel: [plavix]
+  omeprazole: [prilosec]
+  esomeprazole: [nexium]
+  pantoprazole: [protonix]
+  lansoprazole: [prevacid]
+  rabeprazole: [aciphex]
+  famotidine: [pepcid]
+  propranolol: [inderal]
+  nadolol: [corgard]
+  carvedilol: [coreg]
+  loperamide: [imodium]
+  diphenoxylate: [lomotil]
+  eluxadoline: [viberzi]
+  fidaxomicin: [dificid]
+  oral_vancomycin: [vancocin_oral, firvanq]
+  rifaximin: [xifaxan]
+  lactulose: [enulose, kristalos]
+  octreotide: [sandostatin]
+  terlipressin: [terlivaz]
+  valproic_acid: [depakote, depakene, divalproex, valproate]
+  azathioprine: [imuran]
+  mercaptopurine: [purinethol, 6_mp]
+  mesalamine: [lialda, asacol, pentasa, apriso]
+  infliximab: [remicade]
+  adalimumab: [humira]
+  vedolizumab: [entyvio]
+  ustekinumab: [stelara]
+  rituximab: [rituxan]
+  methotrexate: [trexall, otrexup]
+  acetaminophen: [tylenol, paracetamol]
+  acetaminophen_high_dose: [tylenol_4g]
+  acetaminophen_low_dose: [tylenol_2g]
+  morphine: [ms_contin]
+  lorazepam: [ativan]
+  amoxicillin_clavulanate: [augmentin]
+  isoniazid: [inh]
+  atorvastatin: [lipitor]
+  simvastatin: [zocor]
+
+regimen_components:
+  omeprazole_plus_clopidogrel: [omeprazole, clopidogrel]
+  pantoprazole_plus_clopidogrel: [pantoprazole, clopidogrel]
+  evl_endoscopic_band_ligation: [evl_endoscopic_band_ligation]
+  acetaminophen_low_dose: [acetaminophen_low_dose]
+  fidaxomicin: [fidaxomicin]
+
+# High-salience clinical gastroenterology & hepatology medication safety rules
+safety_rules:
+  - id: GASTRO_AVOID_NSAID_GI_BLEED_PUD_CIRRHOSIS
+    severity: avoid
+    class: nsaid
+    hazard: gi_hemorrhage_perforation_and_hrs
+    gate: active_gib_pud_or_cirrhosis
+    any_conditions:
+      - {key: gastro_state:active_gi_bleed, op: present}
+      - {key: gastro_ugib:active_bleed, op: present}
+      - {key: condition:upper_gi_bleed, op: present}
+      - {key: condition:gi_bleed, op: present}
+      - {key: condition:peptic_ulcer_disease, op: present}
+      - {key: chronic:peptic_ulcer_disease, op: present}
+      - {key: gastro_cond:peptic_ulcer_disease, op: present}
+      - {key: condition:cirrhosis, op: present}
+      - {key: chronic:cirrhosis, op: present}
+      - {key: gastro_cond:liver_cirrhosis, op: present}
+      - {key: hepatic:child_pugh_b, op: present}
+      - {key: hepatic:child_pugh_c, op: present}
+      - {key: gbs_score, op: gte, value: 2.0}
+    citation: "ACG 2021 Upper GI Bleeding Guideline & AASLD Cirrhosis/Ascites Guidance"
+    quote: "NSAIDs and aspirin cause mucosal prostaglandin depletion, recurrent peptic ulcer hemorrhage/perforation, and acute renal failure/HRS in cirrhosis; strictly avoid."
+
+  - id: GASTRO_AVOID_ANTICOAGULANT_ACTIVE_GIB
+    severity: avoid
+    class: anticoagulant
+    hazard: fatal_gi_hemorrhage
+    gate: active_gi_bleeding
+    any_conditions:
+      - {key: gastro_state:active_gi_bleed, op: present}
+      - {key: gastro_ugib:active_bleed, op: present}
+      - {key: condition:upper_gi_bleed, op: present}
+      - {key: condition:lower_gi_bleed, op: present}
+      - {key: condition:gi_bleed, op: present}
+      - {key: condition:variceal_hemorrhage, op: present}
+      - {key: gbs_score, op: gte, value: 7.0}
+    citation: "ACG-CAG 2022 Periendoscopic Anticoagulant Management Guideline"
+    quote: "Hold and avoid initiating anticoagulants during active gastrointestinal hemorrhage; evaluate reversal for life-threatening bleeding."
+
+  - id: GASTRO_AVOID_NSBB_DECOMPENSATED_WINDOW_CLOSED
+    severity: avoid
+    class: nonselective_beta_blocker
+    hazard: hypotension_hrs_mortality_window_closed
+    gate: sbp_hypotension_hyponatremia_or_hrs_aki
+    any_conditions:
+      - {key: condition:spontaneous_bacterial_peritonitis, op: present}
+      - {key: condition:sbp, op: present}
+      - {key: condition:hepatorenal_syndrome, op: present}
+      - {key: condition:refractory_ascites_hypotension, op: present}
+      - {key: sbp, op: lt, value: 90.0}
+      - {key: sodium, op: lt, value: 130.0}
+    citation: "Baveno VII Consensus (J Hepatol 2022) & AASLD Portal Hypertension Guideline"
+    quote: "Discontinue or reduce non-selective beta-blockers (propranolol, nadolol, carvedilol) in decompensated cirrhosis with SBP < 90 mmHg, serum sodium < 130 mEq/L, SBP infection, or AKI/HRS."
+
+  - id: GASTRO_AVOID_CYP2C19_PPI_CLOPIDOGREL
+    severity: avoid
+    class: cyp2c19_inhibiting_ppi
+    hazard: clopidogrel_cyp2c19_activation_blockade
+    gate: concurrent_clopidogrel
+    require_facts:
+      - gastro_drug:clopidogrel
+    citation: "FDA Clopidogrel / Omeprazole Boxed Interaction Warning & ACG GERD/UGIB Guidance"
+    quote: "Omeprazole and esomeprazole strongly inhibit CYP2C19 conversion of clopidogrel to its active antiplatelet metabolite; substitute pantoprazole."
+
+  - id: GASTRO_AVOID_OPIOID_SEDATIVE_HEPATIC_ENCEPHALOPATHY
+    severity: avoid
+    class: opioid_or_sedative_he
+    hazard: hepatic_coma_and_respiratory_arrest
+    gate: hepatic_encephalopathy_or_acute_liver_failure
+    any_conditions:
+      - {key: condition:hepatic_encephalopathy, op: present}
+      - {key: chronic:hepatic_encephalopathy, op: present}
+      - {key: gastro_cond:hepatic_encephalopathy, op: present}
+      - {key: condition:acute_liver_failure, op: present}
+      - {key: gastro_cond:acute_liver_failure, op: present}
+      - {key: hepatic:child_pugh_c, op: present}
+    citation: "AASLD/EASL Hepatic Encephalopathy Practice Guideline (Hepatology 2014/2022)"
+    quote: "Opioids and benzodiazepines precipitate severe hepatic encephalopathy and coma due to impaired hepatic clearance and increased CNS GABAergic sensitivity; avoid."
+
+  - id: GASTRO_AVOID_ANTIMOTILITY_CDIFF_OR_SEVERE_COLITIS
+    severity: avoid
+    class: antimotility_antidiarrheal
+    hazard: toxic_megacolon_and_colonic_perforation
+    gate: cdiff_asuc_or_dysentery
+    any_conditions:
+      - {key: condition:clostridioides_difficile_colitis, op: present}
+      - {key: condition:c_difficile, op: present}
+      - {key: condition:pseudomembranous_colitis, op: present}
+      - {key: gastro_cond:clostridioides_difficile_colitis, op: present}
+      - {key: condition:acute_severe_ulcerative_colitis, op: present}
+      - {key: condition:toxic_megacolon, op: present}
+      - {key: gastro_cond:ulcerative_colitis, op: present}
+      - {key: gastro_state:acute_severe_colitis, op: present}
+    citation: "ACG 2021 C. difficile Guideline & ACG 2019/2025 Acute Severe Ulcerative Colitis Guideline"
+    quote: "Avoid antimotility agents (loperamide, diphenoxylate) in C. difficile infection, acute severe ulcerative colitis, or febrile dysentery due to toxic megacolon and bowel perforation."
+
+  - id: GASTRO_AVOID_ELUXADOLINE_CHOLECYSTECTOMY_OR_ALCOHOL
+    severity: avoid
+    drugs: [eluxadoline]
+    hazard: sphincter_of_oddi_spasm_and_acute_pancreatitis
+    gate: absent_gallbladder_alcohol_or_pancreatitis_history
+    any_conditions:
+      - {key: condition:prior_cholecystectomy, op: present}
+      - {key: chronic:prior_cholecystectomy, op: present}
+      - {key: condition:alcohol_use_disorder, op: present}
+      - {key: condition:pancreatitis, op: present}
+      - {key: gastro_cond:pancreatitis, op: present}
+      - {key: condition:biliary_obstruction, op: present}
+    citation: "FDA Eluxadoline (Viberzi) Contraindication Safety Communication (2017)"
+    quote: "Eluxadoline is strictly contraindicated in patients without a gallbladder, with prior pancreatitis/biliary obstruction, or >3 alcoholic drinks/day due to fatal pancreatitis and sphincter of Oddi spasm."
+
+  - id: GASTRO_AVOID_ACETAMINOPHEN_HIGH_DOSE_CIRRHOSIS_ALF
+    severity: avoid
+    drugs: [acetaminophen_high_dose]
+    hazard: fulminant_hepatocellular_necrosis
+    gate: cirrhosis_alcoholic_hepatitis_or_alf
+    any_conditions:
+      - {key: condition:cirrhosis, op: present}
+      - {key: chronic:cirrhosis, op: present}
+      - {key: condition:acute_liver_failure, op: present}
+      - {key: condition:alcoholic_hepatitis, op: present}
+      - {key: condition:dili, op: present}
+      - {key: gastro_state:active_dili, op: present}
+      - {key: meld3_score, op: gte, value: 15.0}
+    citation: "AASLD Acetaminophen & Cirrhosis Analgesia Guidance"
+    quote: "Avoid high-dose acetaminophen (>2 g/day) in cirrhosis, heavy alcohol use, or acute liver injury; cap at <= 2 g/day in stable cirrhosis and avoid entirely in acute liver failure."
+
+  - id: GASTRO_AVOID_MTX_CIRRHOSIS_OR_HEPATITIS
+    severity: avoid
+    drugs: [methotrexate]
+    hazard: progressive_hepatic_fibrosis_and_liver_failure
+    gate: cirrhosis_chronic_hepatitis_or_alcoholism
+    any_conditions:
+      - {key: condition:cirrhosis, op: present}
+      - {key: chronic:cirrhosis, op: present}
+      - {key: gastro_cond:liver_cirrhosis, op: present}
+      - {key: condition:chronic_hepatitis, op: present}
+      - {key: condition:alcohol_use_disorder, op: present}
+      - {key: meld3_score, op: gte, value: 15.0}
+    citation: "FDA Methotrexate Boxed Warning (Hepatotoxicity) & ACG/AASLD Guidance"
+    quote: "Methotrexate is contraindicated in cirrhosis, chronic active liver disease, and alcoholism due to severe hepatic fibrosis and fatal liver failure."
+
+  - id: GASTRO_AVOID_BADALOV_CLASS1A_ACTIVE_PANCREATITIS
+    severity: avoid
+    class: badalov_class1a_pancreatitis
+    hazard: drug_induced_acute_pancreatitis
+    gate: active_or_recurrent_pancreatitis
+    any_conditions:
+      - {key: condition:acute_pancreatitis, op: present}
+      - {key: condition:pancreatitis, op: present}
+      - {key: condition:drug_induced_pancreatitis, op: present}
+      - {key: gastro_cond:pancreatitis, op: present}
+      - {key: bisap_score, op: gte, value: 2.0}
+    citation: "Badalov N et al., Clin Gastroenterol Hepatol 2007;5(6):648-661 & ACG 2024 Acute Pancreatitis Guideline"
+    quote: "Discontinue and avoid rechallenge with Badalov Class Ia definite pancreatitis-inducing drugs (valproate, azathioprine, 6-MP, mesalamine, asparaginase, didanosine) during acute or drug-induced pancreatitis."
+
+  - id: GASTRO_AVOID_STATIN_DECOMPENSATED_CIRRHOSIS_ALF
+    severity: avoid
+    class: statin
+    hazard: severe_hepatotoxicity_and_rhabdomyolysis
+    gate: child_pugh_c_or_acute_liver_failure
+    any_conditions:
+      - {key: condition:acute_liver_failure, op: present}
+      - {key: gastro_cond:acute_liver_failure, op: present}
+      - {key: hepatic:child_pugh_c, op: present}
+      - {key: condition:decompensated_cirrhosis, op: present}
+      - {key: gastro_state:active_dili, op: present}
+    citation: "FDA Statin Contraindications & AASLD Cirrhosis Dyslipidemia Guidance"
+    quote: "Statins are contraindicated in acute liver failure and decompensated cirrhosis (Child-Pugh C) due to impaired biliary clearance and severe myopathy/hepatotoxicity."
+
+  - id: GASTRO_CAUTION_HBV_REACTIVATION_IMMUNOSUPPRESSION
+    severity: caution
+    class: hbv_reactivation_high_risk
+    hazard: fulminant_hbv_reactivation
+    gate: hbsag_or_anti_hbc_positive_without_antiviral
+    require_not_facts:
+      - gastro_state:hbv_antiviral_prophylaxis
+    any_conditions:
+      - {key: condition:chronic_hepatitis_b, op: present}
+      - {key: chronic:chronic_hepatitis_b, op: present}
+      - {key: gastro_state:hbsag_positive, op: present}
+      - {key: gastro_state:anti_hbc_positive, op: present}
+    citation: "AGA 2025 Clinical Practice Guideline on Prevention of Hepatitis B Reactivation (Gastroenterology 2025)"
+    quote: "B-cell-depleting agents (rituximab) and anti-TNF biologics carry high risk of fatal HBV reactivation in HBsAg+ or anti-HBc+ patients; initiate entecavir/tenofovir prophylaxis prior to therapy."
+
+  - id: GASTRO_CAUTION_PPI_RECURRENT_CDIFF_OR_SBP
+    severity: caution
+    class: ppi
+    hazard: recurrent_cdiff_or_sbp_bacterial_translocation
+    gate: cdiff_or_cirrhosis_sbp
+    any_conditions:
+      - {key: condition:clostridioides_difficile_colitis, op: present}
+      - {key: condition:c_difficile, op: present}
+      - {key: condition:spontaneous_bacterial_peritonitis, op: present}
+    citation: "ACG 2021 C. difficile Guideline & AGA PPI Deprescribing Clinical Practice Update (2022)"
+    quote: "Unnecessary proton pump inhibitors increase risk of recurrent C. difficile infection and spontaneous bacterial peritonitis in cirrhosis; deprescribe unless a definitive indication exists."

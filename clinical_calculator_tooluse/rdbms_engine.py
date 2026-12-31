@@ -1181,6 +1181,19 @@ def _schema_ddl(dialect: SQLDialect = POSTGRES_DIALECT) -> list[str]:
         f'CREATE TABLE IF NOT EXISTS es_trace_edges (run_id {I}, edge_seq {I}, src_fact {T}, dst_fact {T}, rule_id {T}, hop {I}, event {T}, PRIMARY KEY (run_id, edge_seq))',
         'CREATE INDEX IF NOT EXISTS idx_es_trace_edges_dst ON es_trace_edges(run_id, dst_fact, src_fact, rule_id, hop, event)',
 
+        # standardized KB catalog & composition manifest (tracks loaded KBs by canonical slug)
+        f'CREATE TABLE IF NOT EXISTS kb_registry (slug {T} PRIMARY KEY, name {T}, version {T}, category {T}, tags_json {T}, kb_fingerprint {T}, source_path {T}, b_kb_id {I}, h_kb_id {I}, r_kb_id {I}, num_b_rules {I}, num_h_hyps {I}, num_r_rules {I}, num_r_facts {I}, provenance_json {T}, metadata_json {T})',
+        'CREATE INDEX IF NOT EXISTS idx_kb_registry_category ON kb_registry(category, slug)',
+        f'CREATE TABLE IF NOT EXISTS kb_bundle_members (bundle_slug {T}, bundle_fingerprint {T}, member_order {I}, member_slug {T}, member_fingerprint {T}, PRIMARY KEY (bundle_fingerprint, member_order))',
+        'CREATE INDEX IF NOT EXISTS idx_kb_bundle_members_slug ON kb_bundle_members(bundle_slug, member_order)',
+        *_view(
+            'v_kb_catalog',
+            "SELECT k.slug, k.name, k.version, k.category, k.kb_fingerprint, k.source_path, "
+            "  k.b_kb_id, k.h_kb_id, k.r_kb_id, k.num_b_rules, k.num_h_hyps, k.num_r_rules, k.num_r_facts, "
+            "  k.tags_json "
+            "FROM kb_registry k",
+        ),
+
         # read-only meta-query views (live session state + unified alerts + cross-engine thresholds + 1-step readiness)
         *_view(
             'v_r_live_facts',
@@ -1372,6 +1385,18 @@ class RDBMSCore:
         self._sql_ins_act = u('r_active_rules', ('handle_id', 'rule_idx'), ('handle_id', 'rule_idx'), ())
         self._sql_up_satom = u('r_session_atoms', ('handle_id', 'pred', 'a1', 'a2', 'a3', 'fact_key', 'fact_val'), ('handle_id', 'fact_key'), ('pred', 'a1', 'a2', 'a3', 'fact_val'))
         self._sql_up_gact = u('r_ground_active', ('handle_id', 'ground_id', 'rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'outputs_json', 'citation', 'quote'), ('handle_id', 'ground_id'), ('rule_idx', 'rule_id', 'salience', 'asserted_json', 'alerts_json', 'outputs_json', 'citation', 'quote'))
+        self._sql_up_kbreg = u(
+            'kb_registry',
+            ('slug', 'name', 'version', 'category', 'tags_json', 'kb_fingerprint', 'source_path', 'b_kb_id', 'h_kb_id', 'r_kb_id', 'num_b_rules', 'num_h_hyps', 'num_r_rules', 'num_r_facts', 'provenance_json', 'metadata_json'),
+            ('slug',),
+            ('name', 'version', 'category', 'tags_json', 'kb_fingerprint', 'source_path', 'b_kb_id', 'h_kb_id', 'r_kb_id', 'num_b_rules', 'num_h_hyps', 'num_r_rules', 'num_r_facts', 'provenance_json', 'metadata_json'),
+        )
+        self._sql_up_kbmem = u(
+            'kb_bundle_members',
+            ('bundle_slug', 'bundle_fingerprint', 'member_order', 'member_slug', 'member_fingerprint'),
+            ('bundle_fingerprint', 'member_order'),
+            ('bundle_slug', 'member_slug', 'member_fingerprint'),
+        )
         self.adapter.execute_ddl(_schema_ddl(self.dialect))
 
     @property
@@ -4551,8 +4576,173 @@ class RDBMSCore:
         )
         return [dict(dst_fact = r[0], src_fact = r[1], rule_id = r[2], hop = r[3], event = r[4], depth = r[5], run_id = r[6]) for r in rows]
 
+    def backward_kb_id(self, handle: int) -> int:
+        row = self.adapter.fetchone('SELECT kb_id FROM b_handles WHERE handle_id = ?', (int(handle),))
+        if not exists(row):
+            raise ValueError(f'invalid backward engine handle: {handle}')
+        return int(row[0])
+
+    def hypothesis_kb_id(self, handle: int) -> int:
+        kb_id = self._h_handle_kb.get(int(handle))
+        if exists(kb_id):
+            return int(kb_id)
+        row = self.adapter.fetchone('SELECT kb_id FROM h_handles WHERE handle_id = ?', (int(handle),))
+        if not exists(row):
+            raise ValueError(f'invalid hypothesis engine handle: {handle}')
+        self._h_handle_kb[int(handle)] = int(row[0])
+        return int(row[0])
+
+    def register_kb(
+        self,
+        slug: str,
+        kb_bundle: dict[str, Any],
+        *,
+        category: str = '',
+        tags: Sequence[str] = (),
+        source_path: str = '',
+        metadata: dict[str, Any] | None = None,
+        b_kb_id: int | None = None,
+        h_kb_id: int | None = None,
+        r_kb_id: int | None = None,
+        ingest_layers: bool = True,
+    ) -> dict[str, Any]:
+        """Standardized DB ingestion & catalog registration for a clinical KB bundle keyed by canonical slug."""
+        clean_slug = str(slug or '').strip()
+        if not clean_slug:
+            raise ValueError('register_kb requires a non-empty slug')
+
+        b_spec = kb_bundle.get('backward') if isinstance(kb_bundle.get('backward'), dict) else (
+            kb_bundle if ('parameters' in kb_bundle and 'contexts' in kb_bundle and 'reactive' not in kb_bundle) else None
+        )
+        h_spec = kb_bundle.get('hypotheses') if isinstance(kb_bundle.get('hypotheses'), dict) else (
+            kb_bundle if ('findings' in kb_bundle and 'hypotheses' in kb_bundle and 'reactive' not in kb_bundle) else None
+        )
+        r_spec = kb_bundle.get('reactive') if isinstance(kb_bundle.get('reactive'), dict) else (
+            kb_bundle if ('rules' in kb_bundle and not exists(b_spec) and not exists(h_spec)) else None
+        )
+
+        if ingest_layers:
+            if not exists(b_kb_id) and exists(b_spec):
+                b_kb_id = self._compile_backward_kb_to_db(json.dumps(b_spec))
+            if not exists(h_kb_id) and exists(h_spec):
+                h_kb_id = self._compile_hypothesis_kb_to_db(json.dumps(h_spec))
+            if not exists(r_kb_id) and exists(r_spec):
+                r_norm = r_spec
+                rules = r_spec.get('rules') or ()
+                if any(isinstance(r, dict) and r.get('supersedes_if_present') for r in rules):
+                    present_ids = {str(r['id']) for r in rules if isinstance(r, dict) and r.get('id')}
+                    compiled_rules = []
+                    for r in rules:
+                        if not isinstance(r, dict) or not r.get('supersedes_if_present'):
+                            compiled_rules.append(r)
+                            continue
+                        cr = {k: v for k, v in r.items() if k != 'supersedes_if_present'}
+                        ms = list(dict.fromkeys([
+                            *(str(s) for s in (r.get('supersedes') or ())),
+                            *(str(s) for s in (r.get('supersedes_if_present') or ()) if str(s) in present_ids),
+                        ]))
+                        if ms:
+                            cr['supersedes'] = ms
+                        compiled_rules.append(cr)
+                    r_norm = {**r_spec, 'rules': compiled_rules}
+                r_kb_id = self._compile_reactive_kb_to_db(json.dumps(r_norm))
+
+        num_b_rules = len((b_spec or {}).get('rules') or ())
+        h_hyps = (h_spec or {}).get('hypotheses') or {}
+        num_h_hyps = len(h_hyps) if isinstance(h_hyps, (dict, list)) else 0
+        num_r_rules = len((r_spec or {}).get('rules') or ())
+        num_r_facts = len((r_spec or {}).get('facts') or ())
+
+        fp_payload = dict(backward = b_spec, hypotheses = h_spec, reactive = r_spec)
+        kb_fp = canonical_fingerprint(fp_payload)
+        kb_name = str(kb_bundle.get('name') or clean_slug)
+        kb_ver = str(kb_bundle.get('version') or '1.0.0')
+        kb_meta_dict = dict(kb_bundle.get('kb_meta') or {})
+        if metadata:
+            kb_meta_dict.update(metadata)
+        cat = str(category or kb_meta_dict.get('category') or 'custom')
+        tag_list = list(dict.fromkeys(str(t) for t in (tags or kb_meta_dict.get('tags') or ())))
+        prov = kb_bundle.get('provenance') or {}
+
+        with self.adapter.transaction():
+            self.adapter.execute(
+                self._sql_up_kbreg,
+                (
+                    clean_slug, kb_name, kb_ver, cat, json.dumps(tag_list), kb_fp, str(source_path or ''),
+                    b_kb_id, h_kb_id, r_kb_id, num_b_rules, num_h_hyps, num_r_rules, num_r_facts,
+                    json.dumps(prov), json.dumps(kb_meta_dict),
+                ),
+            )
+            members = kb_bundle.get('kb_manifest')
+            if isinstance(members, dict) and members:
+                for order_idx, (mslug, minfo) in enumerate(members.items()):
+                    mfp = str((minfo or {}).get('fingerprint') or '')
+                    self.adapter.execute(
+                        self._sql_up_kbmem,
+                        (clean_slug, kb_fp, order_idx, str(mslug), mfp),
+                    )
+
+        return dict(
+            slug = clean_slug, name = kb_name, version = kb_ver, category = cat, tags = tag_list,
+            kb_fingerprint = kb_fp, source_path = str(source_path or ''),
+            b_kb_id = b_kb_id, h_kb_id = h_kb_id, r_kb_id = r_kb_id,
+            num_b_rules = num_b_rules, num_h_hyps = num_h_hyps,
+            num_r_rules = num_r_rules, num_r_facts = num_r_facts,
+        )
+
+    def get_registered_kb(self, slug: str) -> dict[str, Any] | None:
+        row = self.adapter.fetchone(
+            'SELECT slug, name, version, category, tags_json, kb_fingerprint, source_path, '
+            'b_kb_id, h_kb_id, r_kb_id, num_b_rules, num_h_hyps, num_r_rules, num_r_facts, '
+            'provenance_json, metadata_json FROM kb_registry WHERE slug = ?',
+            (str(slug),),
+        )
+        if not exists(row):
+            return None
+        return dict(
+            slug = row[0], name = row[1], version = row[2], category = row[3],
+            tags = json.loads(row[4] or '[]'), kb_fingerprint = row[5], source_path = row[6],
+            b_kb_id = row[7], h_kb_id = row[8], r_kb_id = row[9],
+            num_b_rules = row[10], num_h_hyps = row[11], num_r_rules = row[12], num_r_facts = row[13],
+            provenance = json.loads(row[14] or '{}'), metadata = json.loads(row[15] or '{}'),
+        )
+
+    def list_registered_kbs(self, *, category: str | None = None) -> list[dict[str, Any]]:
+        if exists(category):
+            rows = self.adapter.fetchall(
+                'SELECT slug, name, version, category, tags_json, kb_fingerprint, source_path, '
+                'b_kb_id, h_kb_id, r_kb_id, num_b_rules, num_h_hyps, num_r_rules, num_r_facts '
+                'FROM kb_registry WHERE category = ? ORDER BY slug ASC',
+                (str(category),),
+            )
+        else:
+            rows = self.adapter.fetchall(
+                'SELECT slug, name, version, category, tags_json, kb_fingerprint, source_path, '
+                'b_kb_id, h_kb_id, r_kb_id, num_b_rules, num_h_hyps, num_r_rules, num_r_facts '
+                'FROM kb_registry ORDER BY category ASC, slug ASC',
+            )
+        return [
+            dict(
+                slug = r[0], name = r[1], version = r[2], category = r[3],
+                tags = json.loads(r[4] or '[]'), kb_fingerprint = r[5], source_path = r[6],
+                b_kb_id = r[7], h_kb_id = r[8], r_kb_id = r[9],
+                num_b_rules = r[10], num_h_hyps = r[11], num_r_rules = r[12], num_r_facts = r[13],
+            )
+            for r in rows
+        ]
+
+    def delete_registered_kb(self, slug: str) -> bool:
+        existed = exists(self.adapter.fetchone('SELECT 1 FROM kb_registry WHERE slug = ?', (str(slug),)))
+        if not existed:
+            return False
+        with self.adapter.transaction():
+            self.adapter.execute('DELETE FROM kb_bundle_members WHERE bundle_slug = ?', (str(slug),))
+            self.adapter.execute('DELETE FROM kb_registry WHERE slug = ?', (str(slug),))
+        return True
+
     def table_counts(self) -> dict[str, int]:
         tables = (
+            'kb_registry', 'kb_bundle_members',
             'b_kbs', 'b_rules', 'b_premises', 'b_conclusions',
             'h_kbs', 'h_findings', 'h_finding_relations', 'h_finding_implies_closure', 'h_hypotheses', 'h_profiles', 'h_links', 'h_rules',
             'r_kbs', 'r_rules', 'r_conditions', 'r_alpha_fact', 'r_alpha_meas', 'r_asserts', 'r_alerts', 'r_outputs', 'r_supersedes',

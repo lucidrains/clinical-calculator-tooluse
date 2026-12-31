@@ -9,7 +9,7 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Any, Callable
+from typing import Any, Callable, Iterable, Sequence
 
 import yaml
 
@@ -3452,6 +3452,10 @@ class ExpertEngine:
         calculators: dict[str, Callable[..., Any]] | None = None, label_attrs: tuple[str, ...] = (),
         units: dict[str, Any] | None = None, temporal: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None, backend: Any = None,
+        kb_bundles: dict[str, dict[str, Any]] | None = None,
+        enabled_kbs: Iterable[str] | None = None,
+        compose_options: dict[str, Any] | None = None,
+        register_in_db: bool = True,
     ):
         self._shared_core, self.backend_name = resolve_engine_core(backend)
         self.backend = self._shared_core if isinstance(self._shared_core, RDBMSCore) else self.backend_name
@@ -3462,6 +3466,30 @@ class ExpertEngine:
         self.calculators = dict(default(calculators, {}))
         self.label_attrs = tuple(label_attrs)
         self.metadata = dict(default(metadata, {}))
+
+        # Standardized KB slug tracking & runtime toggle state
+        self._kb_bundles: dict[str, dict[str, Any]] = {}
+        if exists(kb_bundles):
+            for k, v in kb_bundles.items():
+                sk = slugify_label(k)
+                if sk:
+                    self._kb_bundles[sk] = v
+        if self._kb_bundles:
+            self._kb_slugs: tuple[str, ...] = tuple(self._kb_bundles.keys())
+        elif isinstance(self.metadata.get('kb_slugs'), (list, tuple)) and self.metadata['kb_slugs']:
+            self._kb_slugs = tuple(slugify_label(s) for s in self.metadata['kb_slugs'] if slugify_label(s))
+        elif self.metadata.get('slug'):
+            self._kb_slugs = (slugify_label(str(self.metadata['slug'])),)
+        else:
+            self._kb_slugs = ()
+
+        self._compose_options: dict[str, Any] = dict(default(compose_options, {}))
+        self._compiled_kbs: tuple[str, ...] = self._kb_slugs
+        self._subset_engine_cache: dict[tuple[str, ...], ExpertEngine] = {}
+        if exists(enabled_kbs):
+            self._enabled_kbs: tuple[str, ...] = self._normalize_active_slugs(enable_kbs = enabled_kbs)
+        else:
+            self._enabled_kbs = self._kb_slugs
 
         sub_specs = [
             spec for spec in (
@@ -3504,6 +3532,254 @@ class ExpertEngine:
             self.hypotheses.kb if exists(self.hypotheses) else None,
         )
 
+        # Register this KB bundle in RDBMS kb_registry when running on PostgreSQL/SQLite
+        if register_in_db and isinstance(self._shared_core, RDBMSCore) and self._kb_slugs:
+            bundle_slug = str(self.metadata.get('slug') or '+'.join(self._kb_slugs))
+            cat = str((self.metadata.get('kb_meta') or {}).get('category') or ('composed' if len(self._kb_slugs) > 1 else 'custom'))
+            tags = tuple((self.metadata.get('kb_meta') or {}).get('tags') or ())
+            src_path = str((self.metadata.get('kb_meta') or {}).get('source_path') or '')
+            b_id = self._shared_core.backward_kb_id(self.backward._handle) if exists(self.backward) else None
+            h_id = self._shared_core.hypothesis_kb_id(self.hypotheses._handle) if exists(self.hypotheses) else None
+            r_id = self._shared_core.reactive_kb_id(self.reactive._handle) if exists(self.reactive) else None
+            self._shared_core.register_kb(
+                bundle_slug,
+                self._as_bundle_dict(),
+                category = cat,
+                tags = tags,
+                source_path = src_path,
+                b_kb_id = b_id,
+                h_kb_id = h_id,
+                r_kb_id = r_id,
+                ingest_layers = False,
+            )
+
+    def _as_bundle_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = dict(self.metadata)
+        if exists(self.backward):
+            out['backward'] = self.backward.kb
+        if exists(self.hypotheses):
+            out['hypotheses'] = self.hypotheses.kb
+        if exists(self.reactive):
+            out['reactive'] = self.reactive.spec
+        if self.units:
+            out['units'] = self.units
+        if self.temporal:
+            out['temporal'] = self.temporal
+        return out
+
+    def __enter__(self) -> 'ExpertEngine':
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    @property
+    def kb_slugs(self) -> tuple[str, ...]:
+        """All tracked component KB slugs loaded into this engine."""
+        return self._kb_slugs
+
+    @property
+    def active_kbs(self) -> tuple[str, ...]:
+        """Currently enabled KB slugs."""
+        return self._enabled_kbs
+
+    @property
+    def disabled_kbs(self) -> tuple[str, ...]:
+        """Currently disabled KB slugs."""
+        en = set(self._enabled_kbs)
+        return tuple(s for s in self._kb_slugs if s not in en)
+
+    def _resolve_local_slug(self, name: str) -> str:
+        tok = slugify_label(name)
+        if tok in self._kb_slugs:
+            return tok
+        try:
+            from clinical_calculator_tooluse.kb_registry import KB_REGISTRY
+            if tok in KB_REGISTRY:
+                resolved = KB_REGISTRY.resolve_slug(tok)
+                if resolved in self._kb_slugs:
+                    return resolved
+        except Exception:
+            pass
+        raise ValueError(
+            f'Unknown KB slug {name!r} for this engine. Available slugs: {", ".join(self._kb_slugs) or "(none)"}'
+        )
+
+    def _normalize_active_slugs(
+        self,
+        *,
+        base: tuple[str, ...] | None = None,
+        enable_kbs: Iterable[str] | str | None = None,
+        disable_kbs: Iterable[str] | str = (),
+    ) -> tuple[str, ...]:
+        if not self._kb_slugs:
+            if enable_kbs or disable_kbs:
+                raise ValueError('This ExpertEngine has no tracked KB slugs to toggle; construct with ExpertEngine.from_kbs(...) or compose_expert_kbs(...)')
+            return ()
+
+        def _expand_arg(val: Iterable[str] | str) -> list[str]:
+            items = [x.strip() for x in val.split(',') if x.strip()] if isinstance(val, str) else [str(x) for x in val if x]
+            out: list[str] = []
+            try:
+                from clinical_calculator_tooluse.kb_registry import KB_REGISTRY
+                presets = KB_REGISTRY.presets()
+            except Exception:
+                presets = {}
+            for it in items:
+                tk = slugify_label(it)
+                if tk in presets:
+                    for ps in presets[tk]:
+                        if ps in self._kb_slugs and ps not in out:
+                            out.append(ps)
+                else:
+                    rs = self._resolve_local_slug(it)
+                    if rs not in out:
+                        out.append(rs)
+            return out
+
+        if exists(enable_kbs):
+            active_set = set(_expand_arg(enable_kbs))
+        else:
+            active_set = set(default(base, self._kb_slugs))
+
+        if disable_kbs:
+            active_set -= set(_expand_arg(disable_kbs))
+
+        return tuple(s for s in self._kb_slugs if s in active_set)
+
+    def kb_info(self) -> list[dict[str, Any]]:
+        """Inspect every KB slug loaded in this engine along with enabled state and rule/fact/hyp counts."""
+        en = set(self._enabled_kbs)
+        manifest = self.metadata.get('kb_manifest') or {}
+        rows: list[dict[str, Any]] = []
+        for s in self._kb_slugs:
+            if s in self._kb_bundles:
+                b = self._kb_bundles[s]
+                r = b.get('reactive') or {}
+                h = b.get('hypotheses') or {}
+                bk = b.get('backward') or {}
+                rows.append(dict(
+                    slug = s,
+                    enabled = s in en,
+                    name = str(b.get('name') or s),
+                    version = str(b.get('version') or '1.0.0'),
+                    category = str((b.get('kb_meta') or {}).get('category') or 'custom'),
+                    num_r_rules = len(r.get('rules') or ()),
+                    num_r_facts = len(r.get('facts') or ()),
+                    num_h_hyps = len(h.get('hypotheses') or ()),
+                    num_b_rules = len(bk.get('rules') or ()),
+                ))
+            elif s in manifest:
+                m = manifest[s]
+                rows.append(dict(
+                    slug = s,
+                    enabled = s in en,
+                    name = str(m.get('name') or s),
+                    version = str(m.get('version') or '1.0.0'),
+                    category = str(m.get('category') or 'custom'),
+                    num_r_rules = int(m.get('num_r_rules', 0)),
+                    num_r_facts = int(m.get('num_r_facts', 0)),
+                    num_h_hyps = int(m.get('num_h_hyps', 0)),
+                    num_b_rules = int(m.get('num_b_rules', 0)),
+                ))
+            else:
+                rows.append(dict(
+                    slug = s,
+                    enabled = s in en,
+                    name = str(self.metadata.get('name') or s),
+                    version = str(self.metadata.get('version') or '1.0.0'),
+                    category = str((self.metadata.get('kb_meta') or {}).get('category') or 'custom'),
+                    num_r_rules = len((self.reactive.spec.get('rules') or ()) if exists(self.reactive) else ()),
+                    num_r_facts = len((self.reactive.spec.get('facts') or ()) if exists(self.reactive) else ()),
+                    num_h_hyps = len((self.hypotheses.kb.get('hypotheses') or ()) if exists(self.hypotheses) else ()),
+                    num_b_rules = len((self.backward.kb.get('rules') or ()) if exists(self.backward) else ()),
+                ))
+        return rows
+
+    def disable_kb(self, *slugs: str) -> 'ExpertEngine':
+        """Disable one or more loaded KBs by slug (or alias/preset) on this engine."""
+        self._enabled_kbs = self._normalize_active_slugs(base = self._enabled_kbs, disable_kbs = slugs)
+        return self
+
+    def enable_kb(self, *slugs: str) -> 'ExpertEngine':
+        """Re-enable one or more previously disabled KBs by slug (or alias/preset) on this engine."""
+        add = self._normalize_active_slugs(enable_kbs = slugs)
+        en_set = set(self._enabled_kbs) | set(add)
+        self._enabled_kbs = tuple(s for s in self._kb_slugs if s in en_set)
+        return self
+
+    def set_active_kbs(self, slugs: Iterable[str] | str) -> 'ExpertEngine':
+        """Set the exact active KB subset on this engine."""
+        self._enabled_kbs = self._normalize_active_slugs(enable_kbs = slugs)
+        return self
+
+    def reset_kbs(self) -> 'ExpertEngine':
+        """Re-enable all KBs loaded in this engine."""
+        self._enabled_kbs = self._kb_slugs
+        return self
+
+    def _get_subset_engine(self, active_slugs: tuple[str, ...]) -> 'ExpertEngine':
+        if active_slugs == self._compiled_kbs:
+            return self
+        cached = self._subset_engine_cache.get(active_slugs)
+        if exists(cached):
+            return cached
+        if not active_slugs:
+            empty_eng = ExpertEngine(
+                calculators = self.calculators,
+                label_attrs = self.label_attrs,
+                units = copy.deepcopy(self.units) if self.units else None,
+                temporal = copy.deepcopy(self.temporal) if self.temporal else None,
+                metadata = dict(name = f"{self.metadata.get('name', 'clinical_kb')}[empty]", slug = 'empty', kb_slugs = []),
+                backend = self.backend,
+                register_in_db = False,
+            )
+            self._subset_engine_cache[active_slugs] = empty_eng
+            return empty_eng
+
+        if self._kb_bundles:
+            selected_sources = [(s, self._kb_bundles[s]) for s in active_slugs]
+            sub_bundle = compose_expert_kbs(
+                *selected_sources,
+                merge_hypotheses = self._compose_options.get('merge_hypotheses', True),
+                merge_backward = self._compose_options.get('merge_backward', True),
+                merge_reactive = self._compose_options.get('merge_reactive', True),
+            )
+            sub_bundles = {s: self._kb_bundles[s] for s in active_slugs}
+        else:
+            sub_bundle = filter_composed_kb(self._as_bundle_dict(), active_slugs)
+            sub_bundles = None
+
+        sub_eng = ExpertEngine.from_dict(
+            sub_bundle,
+            calculators = self.calculators or None,
+            label_attrs = self.label_attrs,
+            backend = self.backend,
+            kb_bundles = sub_bundles,
+            compose_options = self._compose_options,
+            register_in_db = False,
+        )
+        self._subset_engine_cache[active_slugs] = sub_eng
+        return sub_eng
+
+    def select_kbs(
+        self,
+        *,
+        enable_kbs: Iterable[str] | str | None = None,
+        disable_kbs: Iterable[str] | str = (),
+    ) -> 'ExpertEngine':
+        """Return a cached ExpertEngine view over the selected active KB subset (does not mutate self)."""
+        target = self._normalize_active_slugs(base = self._enabled_kbs, enable_kbs = enable_kbs, disable_kbs = disable_kbs)
+        return self._get_subset_engine(target)
+
+    def with_kbs(self, *slugs: str) -> 'ExpertEngine':
+        """Return a cached ExpertEngine view restricted to the specified KB slugs."""
+        return self.select_kbs(enable_kbs = slugs)
+
+    def without_kbs(self, *slugs: str) -> 'ExpertEngine':
+        """Return a cached ExpertEngine view with the specified KB slugs turned off."""
+        return self.select_kbs(disable_kbs = slugs)
+
     @property
     def rdbms(self) -> RDBMSCore | None:
         return self._shared_core if isinstance(self._shared_core, RDBMSCore) else None
@@ -3520,6 +3796,9 @@ class ExpertEngine:
             temporal = copy.deepcopy(self.temporal) if self.temporal else None,
             metadata = copy.deepcopy(self.metadata),
             backend = backend,
+            kb_bundles = dict(self._kb_bundles) if self._kb_bundles else None,
+            enabled_kbs = self._enabled_kbs if self._kb_slugs else None,
+            compose_options = dict(self._compose_options),
         )
 
     def compose(
@@ -3541,14 +3820,35 @@ class ExpertEngine:
             name = name, version = version,
         )
         merged_calcs = dict(self.calculators)
-        for src in others:
-            if isinstance(src, ExpertEngine) and src.calculators:
-                merged_calcs.update(src.calculators)
+        merged_bundles: dict[str, dict[str, Any]] = {}
+        for idx, src in enumerate((self, *others)):
+            if isinstance(src, ExpertEngine):
+                if src.calculators:
+                    merged_calcs.update(src.calculators)
+                if src._kb_bundles:
+                    merged_bundles.update(src._kb_bundles)
+                else:
+                    s = _infer_kb_slug(src, idx)
+                    merged_bundles[s] = src._as_bundle_dict()
+            elif isinstance(src, tuple) and len(src) == 2 and isinstance(src[0], str):
+                sk = slugify_label(src[0])
+                val = src[1]
+                merged_bundles[sk] = val._as_bundle_dict() if isinstance(val, ExpertEngine) else (load_kb(val) if isinstance(val, (str, Path)) else val)
+            else:
+                s = _infer_kb_slug(src, idx)
+                merged_bundles[s] = load_kb(src) if isinstance(src, (str, Path)) else src
+
         return ExpertEngine.from_dict(
             bundle,
             calculators = merged_calcs or None,
             label_attrs = self.label_attrs,
             backend = default(backend, self.backend),
+            kb_bundles = merged_bundles,
+            compose_options = dict(
+                merge_hypotheses = merge_hypotheses,
+                merge_backward = merge_backward,
+                merge_reactive = merge_reactive,
+            ),
         )
 
     def explain_trace(
@@ -3563,19 +3863,101 @@ class ExpertEngine:
         trace = build_reasoning_trace(result, engine = self, title = title, max_alert_proofs = max_alerts)
         return format_reasoning_trace(trace, max_alerts = max_alerts, include_quotes = include_quotes) if format_text else trace
 
+    def summarize(self, result: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        """Build a 4-tier clinical triage brief with consolidated per-drug vetoes and evidence-ranked culprits."""
+        from clinical_calculator_tooluse.clinical_ux import build_clinical_triage
+        if 'reactive_spec' not in kwargs and exists(self.reactive):
+            kwargs['reactive_spec'] = self.reactive.spec
+        return build_clinical_triage(result, **kwargs)
+
+    def render(self, result: dict[str, Any], **kwargs: Any) -> str:
+        """Render a tiered, ANSI-colored terminal clinical consult card."""
+        from clinical_calculator_tooluse.clinical_ux import render_clinical_report
+        if 'reactive_spec' not in kwargs and exists(self.reactive):
+            kwargs['reactive_spec'] = self.reactive.spec
+        return render_clinical_report(result, **kwargs)
+
+    def llm_brief(self, result: dict[str, Any], **kwargs: Any) -> str:
+        """Render a compact, token-efficient markdown clinical brief for LLM tool-use loops."""
+        from clinical_calculator_tooluse.clinical_ux import format_llm_clinical_brief
+        if 'reactive_spec' not in kwargs and exists(self.reactive):
+            kwargs['reactive_spec'] = self.reactive.spec
+        return format_llm_clinical_brief(result, **kwargs)
+
+    def diff(self, before: dict[str, Any], after: dict[str, Any], **kwargs: Any) -> str:
+        """Render a longitudinal TMS clinical diff between two consult results or triage summaries."""
+        from clinical_calculator_tooluse.clinical_ux import diff_clinical_triage
+        tb = before if ('hard_vetoes' in before and 'metrics' in before) else self.summarize(before)
+        ta = after if ('hard_vetoes' in after and 'metrics' in after) else self.summarize(after)
+        return diff_clinical_triage(tb, ta, **kwargs)
+
     @classmethod
     def from_dict(
         cls, cfg: dict[str, Any], *, calculators = None, label_attrs: tuple[str, ...] = (),
-        backend: Any = None,
+        backend: Any = None, kb_bundles: dict[str, dict[str, Any]] | None = None,
+        enabled_kbs: Iterable[str] | None = None, compose_options: dict[str, Any] | None = None,
+        register_in_db: bool = True,
     ) -> 'ExpertEngine':
-        meta_keys = ('name', 'version', 'source', 'guideline', 'provenance')
+        meta_keys = ('slug', 'kb_slugs', 'kb_manifest', 'kb_meta', 'name', 'version', 'source', 'guideline', 'provenance')
         return cls(
             backward_kb = cfg.get('backward'), hypothesis_kb = cfg.get('hypotheses'),
             reactive_spec = cfg.get('reactive'), calculators = calculators, label_attrs = label_attrs,
             units = cfg.get('units'), temporal = cfg.get('temporal'),
             metadata = {k: cfg[k] for k in meta_keys if k in cfg},
             backend = backend,
+            kb_bundles = kb_bundles,
+            enabled_kbs = enabled_kbs,
+            compose_options = compose_options,
+            register_in_db = register_in_db,
         )
+
+    @classmethod
+    def from_kbs(
+        cls,
+        kbs: str | Iterable[str] = 'specialty',
+        *,
+        include: Iterable[str] = (),
+        exclude: Iterable[str] = (),
+        enable_kbs: Iterable[str] | str | None = None,
+        disable_kbs: Iterable[str] | str = (),
+        paths: dict[str, str | Path] | None = None,
+        merge_hypotheses: bool = True,
+        merge_backward: bool = True,
+        merge_reactive: bool = True,
+        name: str | None = None,
+        version: str | None = None,
+        calculators = None,
+        label_attrs: tuple[str, ...] = (),
+        backend: Any = None,
+    ) -> 'ExpertEngine':
+        """Load and compose registered KBs by slug/preset with full slug tracking and runtime toggling."""
+        from clinical_calculator_tooluse.kb_registry import load_kbs
+        bundles = load_kbs(kbs, include = include, exclude = exclude, paths = paths)
+        if not bundles:
+            raise ValueError('ExpertEngine.from_kbs resolved to an empty KB set')
+        composed = compose_expert_kbs(
+            *bundles.items(),
+            merge_hypotheses = merge_hypotheses,
+            merge_backward = merge_backward,
+            merge_reactive = merge_reactive,
+            name = name,
+            version = version,
+        )
+        eng = cls.from_dict(
+            composed,
+            calculators = calculators,
+            label_attrs = label_attrs,
+            backend = backend,
+            kb_bundles = bundles,
+            compose_options = dict(
+                merge_hypotheses = merge_hypotheses,
+                merge_backward = merge_backward,
+                merge_reactive = merge_reactive,
+            ),
+        )
+        if exists(enable_kbs) or disable_kbs:
+            eng._enabled_kbs = eng._normalize_active_slugs(enable_kbs = enable_kbs, disable_kbs = disable_kbs)
+        return eng
 
     @classmethod
     def from_file(
@@ -3585,6 +3967,8 @@ class ExpertEngine:
         p = Path(path)
         cfg = load_kb(p)
         resolved = dict(cfg)
+        if not resolved.get('slug'):
+            resolved['slug'] = _infer_kb_slug(p, 0)
         for key in ('backward', 'hypotheses', 'reactive'):
             if isinstance(cfg.get(key), str):
                 target = Path(cfg[key])
@@ -3596,7 +3980,38 @@ class ExpertEngine:
         absent = (), present_cfs = None, measurements = None, measurement_units = None, series = None,
         events = None, interventions = None, now = None, reactive_facts = None, patient_profile = None,
         config = None, top_k_questions: int = DEFAULT_TOP_K_QUESTIONS, max_cost: int = DEFAULT_MAX_COST,
+        enable_kbs: Iterable[str] | str | None = None, disable_kbs: Iterable[str] | str = (),
     ) -> dict[str, Any]:
+        # Runtime KB toggle routing: resolve effective active slugs (per-call overrides engine state without mutating self)
+        if self._kb_slugs or exists(enable_kbs) or disable_kbs:
+            effective = self._normalize_active_slugs(
+                base = self._enabled_kbs,
+                enable_kbs = enable_kbs,
+                disable_kbs = disable_kbs,
+            )
+            if effective != self._compiled_kbs:
+                sub = self._get_subset_engine(effective)
+                if not effective:
+                    return dict(
+                        calculators = run_calculators(calculators, self.calculators, label_attrs = self.label_attrs) if exists(calculators) else {},
+                        backward = None, hypotheses = None,
+                        reactive = dict(alerts = [], facts = [], outputs = {}, derived_measurements = {}, active_rule_provenance = {}),
+                        safety_backtrack = None, unit_conversions = [], temporal = {},
+                        profile_metrics = {}, invalid_measurements = [],
+                        active_kbs = [], disabled_kbs = list(self._kb_slugs),
+                    )
+                res = sub.run(
+                    calculators = calculators, backward_facts = backward_facts, backward_goals = backward_goals,
+                    present = present, absent = absent, present_cfs = present_cfs, measurements = measurements,
+                    measurement_units = measurement_units, series = series, events = events,
+                    interventions = interventions, now = now, reactive_facts = reactive_facts,
+                    patient_profile = patient_profile, config = config,
+                    top_k_questions = top_k_questions, max_cost = max_cost,
+                )
+                eff_set = set(effective)
+                res['active_kbs'] = list(effective)
+                res['disabled_kbs'] = [s for s in self._kb_slugs if s not in eff_set]
+                return res
         invalid_meas: list[dict[str, Any]] = []
         meas, conv_log = normalize_measurements(
             measurements, unit_specs = self.units, measurement_units = measurement_units,
@@ -3693,12 +4108,17 @@ class ExpertEngine:
                 initial_reactive_out = reactive_out,
             )
 
-        return dict(
+        out_res = dict(
             calculators = calc_out, backward = backward_out, hypotheses = hyp_out,
             reactive = reactive_out, safety_backtrack = safety_backtrack,
             unit_conversions = conv_log, temporal = t_sum,
             profile_metrics = p_meas, invalid_measurements = invalid_meas,
         )
+        if self._kb_slugs:
+            en_set = set(self._compiled_kbs)
+            out_res['active_kbs'] = list(self._compiled_kbs)
+            out_res['disabled_kbs'] = [s for s in self._kb_slugs if s not in en_set]
+        return out_res
 
     def kb_fingerprint(self) -> str:
         return kb_fingerprint(dict(
@@ -3708,8 +4128,19 @@ class ExpertEngine:
             units = self.units, temporal = self.temporal,
         ))
 
-    def start_session(self, **kwargs) -> 'ExpertSession':
-        return ExpertSession(self, **kwargs)
+    def start_session(
+        self,
+        *,
+        enable_kbs: Iterable[str] | str | None = None,
+        disable_kbs: Iterable[str] | str = (),
+        **kwargs,
+    ) -> 'ExpertSession':
+        target = (
+            self.select_kbs(enable_kbs = enable_kbs, disable_kbs = disable_kbs)
+            if (self._kb_slugs and (exists(enable_kbs) or disable_kbs or self._enabled_kbs != self._compiled_kbs))
+            else self
+        )
+        return ExpertSession(target, **kwargs)
 
     def restore_session(
         self, state: dict[str, Any], *, strict: bool = True, recompute: bool = False,
@@ -4740,6 +5171,15 @@ class ExpertSession:
     ) -> 'ExpertSession':
         return cls.from_dict(engine, load_state_file(path), strict = strict, recompute = recompute)
 
+    def summarize(self, result: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        return self.engine.summarize(default(result, self.last_result) or {}, **kwargs)
+
+    def render(self, result: dict[str, Any] | None = None, **kwargs: Any) -> str:
+        return self.engine.render(default(result, self.last_result) or {}, **kwargs)
+
+    def llm_brief(self, result: dict[str, Any] | None = None, **kwargs: Any) -> str:
+        return self.engine.llm_brief(default(result, self.last_result) or {}, **kwargs)
+
 # static audit, calibration & verification suite
 
 @dataclass(frozen = True)
@@ -5123,13 +5563,92 @@ def analyze_hypothesis_calibration(kb: dict[str, Any], *, backend: Any = None) -
         )
     return per_hyp
 
+def _infer_kb_slug(src: Any, idx: int = 0) -> str:
+    """Derive a canonical slug from a KB dict, ExpertEngine, (slug, kb) tuple, or file path."""
+    if isinstance(src, tuple) and len(src) == 2 and isinstance(src[0], str):
+        return slugify_label(src[0]) or f'kb_{idx}'
+    if isinstance(src, ExpertEngine):
+        if src.metadata.get('slug'):
+            return slugify_label(str(src.metadata['slug']))
+        if src.metadata.get('name'):
+            return slugify_label(str(src.metadata['name']))
+        return f'kb_{idx}'
+    if isinstance(src, (str, Path)):
+        name = Path(src).name
+        for suf in ('.json.gz', '.json', '.yaml', '.yml'):
+            if name.endswith(suf):
+                name = name[:-len(suf)]
+                break
+        if name.endswith('_clinical'):
+            name = name[:-len('_clinical')]
+        return slugify_label(name) or f'kb_{idx}'
+    if isinstance(src, dict):
+        if src.get('slug'):
+            return slugify_label(str(src['slug']))
+        if isinstance(src.get('kb_meta'), dict) and src['kb_meta'].get('slug'):
+            return slugify_label(str(src['kb_meta']['slug']))
+        if src.get('name'):
+            return slugify_label(str(src['name']))
+    return f'kb_{idx}'
+
+
+def filter_composed_kb(bundle: dict[str, Any], active_slugs: Sequence[str]) -> dict[str, Any]:
+    """Filter a flat composed KB bundle down to `active_slugs` using its embedded `kb_manifest`."""
+    manifest = bundle.get('kb_manifest')
+    if not isinstance(manifest, dict) or not manifest:
+        raise ValueError('Cannot filter flat bundle without kb_manifest; compose with compose_expert_kbs(...) or ExpertEngine.from_kbs(...)')
+
+    keep = [slugify_label(s) for s in active_slugs if slugify_label(s) in manifest]
+    out: dict[str, Any] = dict(
+        slug = '+'.join(keep) if keep else 'empty',
+        kb_slugs = keep,
+        kb_manifest = {s: copy.deepcopy(manifest[s]) for s in keep},
+        name = '+'.join(str(manifest[s].get('name') or s) for s in keep) or 'empty_clinical_kb',
+        version = str(bundle.get('version') or '1.0.0'),
+    )
+    if bundle.get('units'):
+        out['units'] = copy.deepcopy(bundle['units'])
+    if bundle.get('temporal'):
+        out['temporal'] = copy.deepcopy(bundle['temporal'])
+
+    keep_b_rules = {rid for s in keep for rid in (manifest[s].get('b_rule_ids') or ())}
+    keep_h_hyps = {hid for s in keep for hid in (manifest[s].get('h_hyp_ids') or ())}
+    keep_h_rules = {rid for s in keep for rid in (manifest[s].get('h_rule_ids') or ())}
+    keep_r_rules = {rid for s in keep for rid in (manifest[s].get('r_rule_ids') or ())}
+    keep_r_binds = {bn for s in keep for bn in (manifest[s].get('r_bind_names') or ())}
+
+    if isinstance(bundle.get('backward'), dict) and keep_b_rules:
+        bk = copy.deepcopy(bundle['backward'])
+        bk['rules'] = [r for r in (bk.get('rules') or ()) if str(r.get('id', '')) in keep_b_rules]
+        if bk['rules']:
+            out['backward'] = bk
+    if isinstance(bundle.get('hypotheses'), dict) and (keep_h_hyps or keep_h_rules):
+        hk = copy.deepcopy(bundle['hypotheses'])
+        if isinstance(hk.get('hypotheses'), dict):
+            hk['hypotheses'] = {k: v for k, v in hk['hypotheses'].items() if k in keep_h_hyps}
+        elif isinstance(hk.get('hypotheses'), list):
+            hk['hypotheses'] = [h for h in hk['hypotheses'] if str(h.get('id', '')) in keep_h_hyps]
+        hk['rules'] = [r for r in (hk.get('rules') or ()) if str(r.get('id', '')) in keep_h_rules]
+        if hk.get('hypotheses') or hk.get('rules'):
+            out['hypotheses'] = hk
+    if isinstance(bundle.get('reactive'), dict) and (keep_r_rules or keep_r_binds):
+        rk = copy.deepcopy(bundle['reactive'])
+        rk['rules'] = [r for r in (rk.get('rules') or ()) if str(r.get('id', '')) in keep_r_rules]
+        if rk.get('binds'):
+            rk['binds'] = [b for b in rk['binds'] if str(b.get('name', '')) in keep_r_binds]
+        if rk['rules'] or rk.get('binds'):
+            out['reactive'] = rk
+    return out
+
+
 def compose_expert_kbs(
-    *sources: ExpertEngine | dict[str, Any] | str | Path,
+    *sources: ExpertEngine | dict[str, Any] | str | Path | tuple[str, Any],
     merge_hypotheses: bool = True,
     merge_backward: bool = True,
     merge_reactive: bool = True,
     name: str | None = None,
     version: str | None = None,
+    slug: str | None = None,
 ) -> dict[str, Any]:
     """Losslessly compose multiple clinical KBs/engines across backward, hypothesis, reactive, units, and temporal layers."""
     if not sources:
@@ -5165,19 +5684,49 @@ def compose_expert_kbs(
 
     names: list[str] = []
     prov_list: list[Any] = []
+    kb_manifest: dict[str, dict[str, Any]] = {}
 
-    for idx, src in enumerate(sources):
+    for idx, raw_src in enumerate(sources):
+        explicit_slug: str | None = None
+        if isinstance(raw_src, tuple) and len(raw_src) == 2 and isinstance(raw_src[0], str):
+            explicit_slug, src = slugify_label(raw_src[0]), raw_src[1]
+        else:
+            src = raw_src
+
         bkb, hkb, rspec, u, t = _extract_bundle_parts(src)
+        src_slug = explicit_slug or _infer_kb_slug(src, idx)
+        if src_slug in kb_manifest:
+            n = 2
+            while f'{src_slug}_{n}' in kb_manifest:
+                n += 1
+            src_slug = f'{src_slug}_{n}'
+
+        src_name = src_slug
+        src_ver = '1.0.0'
+        src_cat = 'custom'
         if isinstance(src, ExpertEngine):
+            src_name = str(src.metadata.get('name') or src_slug)
+            src_ver = str(src.metadata.get('version') or '1.0.0')
+            src_cat = str((src.metadata.get('kb_meta') or {}).get('category') or 'custom')
             if src.metadata.get('name'):
                 names.append(str(src.metadata['name']))
             if src.metadata.get('provenance'):
                 prov_list.append(copy.deepcopy(src.metadata['provenance']))
         elif isinstance(src, dict):
+            src_name = str(src.get('name') or src_slug)
+            src_ver = str(src.get('version') or '1.0.0')
+            src_cat = str((src.get('kb_meta') or {}).get('category') or 'custom')
             if src.get('name'):
                 names.append(str(src['name']))
             if src.get('provenance'):
                 prov_list.append(copy.deepcopy(src['provenance']))
+
+        src_b_ids: list[str] = []
+        src_h_hyps: list[str] = []
+        src_h_rules: list[str] = []
+        src_r_binds: list[str] = []
+        src_r_rules: list[str] = []
+        src_r_facts_n = 0
 
         for u_src in (
             u,
@@ -5225,6 +5774,7 @@ def compose_expert_kbs(
                         b_params[pk]['valid'] = list(dict.fromkeys([*prev_v, *new_v]))
             for r in bkb.get('rules') or ():
                 rid = str(r.get('id', f'B_{len(b_rules)}'))
+                src_b_ids.append(rid)
                 if rid not in b_rule_ids:
                     b_rule_ids.add(rid)
                     b_rules.append(copy.deepcopy(r))
@@ -5250,10 +5800,12 @@ def compose_expert_kbs(
                     h_metric_ids.add(mid)
                     h_metrics.append(copy.deepcopy(m))
             for hid, hdef in _iter_keyed(hkb.get('hypotheses') or {}):
+                src_h_hyps.append(hid)
                 if hid not in h_hyps:
                     h_hyps[hid] = copy.deepcopy(hdef)
             for r in hkb.get('rules') or ():
                 rid = str(r['id'])
+                src_h_rules.append(rid)
                 if rid not in h_rule_ids:
                     h_rule_ids.add(rid)
                     h_rules.append(copy.deepcopy(r))
@@ -5262,10 +5814,12 @@ def compose_expert_kbs(
             has_r = True
             for b in rspec.get('binds') or ():
                 bn = str(b['name'])
+                src_r_binds.append(bn)
                 if bn not in r_bind_names:
                     r_bind_names.add(bn)
                     r_binds.append(copy.deepcopy(b))
             for item in rspec.get('facts') or ():
+                src_r_facts_n += 1
                 if isinstance(item, str):
                     fk, fobj = item, dict(key = item, value = 'true')
                 else:
@@ -5278,11 +5832,43 @@ def compose_expert_kbs(
                             r_facts[fk][pk] = fobj[pk]
             for r in rspec.get('rules') or ():
                 rid = str(r['id'])
+                src_r_rules.append(rid)
                 if rid not in r_rule_ids:
                     r_rule_ids.add(rid)
                     r_rules.append(copy.deepcopy(r))
 
+        # Preserve nested manifest entries when composing an already-composed bundle
+        if isinstance(src, dict) and isinstance(src.get('kb_manifest'), dict) and src['kb_manifest']:
+            for mslug, mval in src['kb_manifest'].items():
+                if mslug not in kb_manifest:
+                    kb_manifest[mslug] = copy.deepcopy(mval)
+        elif isinstance(src, ExpertEngine) and isinstance(src.metadata.get('kb_manifest'), dict) and src.metadata['kb_manifest']:
+            for mslug, mval in src.metadata['kb_manifest'].items():
+                if mslug not in kb_manifest:
+                    kb_manifest[mslug] = copy.deepcopy(mval)
+        else:
+            kb_manifest[src_slug] = dict(
+                slug = src_slug,
+                name = src_name,
+                version = src_ver,
+                category = src_cat,
+                fingerprint = kb_fingerprint(dict(backward = bkb, hypotheses = hkb, reactive = rspec)),
+                num_b_rules = len(src_b_ids),
+                num_h_hyps = len(src_h_hyps),
+                num_r_rules = len(src_r_rules),
+                num_r_facts = src_r_facts_n,
+                b_rule_ids = src_b_ids,
+                h_hyp_ids = src_h_hyps,
+                h_rule_ids = src_h_rules,
+                r_bind_names = src_r_binds,
+                r_rule_ids = src_r_rules,
+            )
+
+    manifest_slugs = list(kb_manifest.keys())
     out: dict[str, Any] = dict(
+        slug = slugify_label(slug) if exists(slug) else '+'.join(manifest_slugs),
+        kb_slugs = manifest_slugs,
+        kb_manifest = kb_manifest,
         name = name or ('+'.join(dict.fromkeys(names)) if names else 'composed_clinical_kb'),
         version = version or '1.0.0',
     )
