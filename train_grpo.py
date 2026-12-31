@@ -83,7 +83,11 @@ def set_model_mode(model, *, training, use_cache):
             continue
 
         if training:
-            fn(gradient_checkpointing_kwargs = dict(use_reentrant = False))
+            kw_name = 'activation_checkpointing_kwargs' if name.startswith('activation_') else 'gradient_checkpointing_kwargs'
+            try:
+                fn(**{kw_name: dict(use_reentrant = False)})
+            except TypeError:
+                fn()
         else:
             fn()
         break

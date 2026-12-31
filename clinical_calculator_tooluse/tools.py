@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from types import UnionType
-from typing import Any, Callable, Union, get_args, get_origin, get_type_hints
+from typing import Any, Callable, Iterable, Sequence, Union, get_args, get_origin, get_type_hints
 
 import torch
 
@@ -137,7 +137,8 @@ EXPERT_CALCULATOR_SYSTEM_PROMPT = (
     'instead of guessing diagnoses, certainty factors, or therapies manually. '
     'After receiving the tool response, concisely report EVERY returned symbolic conclusion verbatim '
     '(including exact organism, certainty factor, severity, recommended therapy, concluded diagnoses, '
-    'anticoagulation/management decisions, and acid-base/AKI labels).'
+    'anticoagulation/management decisions, and acid-base/AKI labels). '
+    'When calling multi-KB expert tools, pass therapy_query with include_trace=true to obtain succinct backward-chaining proof traces.'
 )
 
 # helpers
@@ -224,6 +225,9 @@ class ToolSpec:
     enums: dict[str, tuple[str, ...]] = field(default_factory = dict)
     required: tuple[str, ...] = field(default_factory = tuple)
     hidden: tuple[str, ...] = field(default_factory = tuple)
+    description: str = ''
+    param_descriptions: dict[str, str] = field(default_factory = dict)
+    item_types: dict[str, str] = field(default_factory = dict)
 
     @classmethod
     def from_fn(
@@ -231,11 +235,15 @@ class ToolSpec:
         fn,
         label,
         *,
+        name = None,
         unit = '',
         bool_keys = None,
         enums = None,
         extra_required = (),
-        hidden = ()
+        hidden = (),
+        description = '',
+        param_descriptions = None,
+        item_types = None
     ):
         if exists(bool_keys):
             params = {k: ('bool', False) for k in bool_keys}
@@ -245,9 +253,9 @@ class ToolSpec:
             params = {}
             required = []
 
-            for name, param in inspect.signature(fn).parameters.items():
+            for param_name, param in inspect.signature(fn).parameters.items():
                 has_default = param.default is not inspect.Parameter.empty
-                typ = hints.get(name, type(param.default) if has_default else float)
+                typ = hints.get(param_name, type(param.default) if has_default else float)
                 origin = get_origin(typ)
                 if origin in (Union, UnionType):
                     non_none = [t for t in get_args(typ) if t is not type(None)]
@@ -264,23 +272,26 @@ class ToolSpec:
                     type_name = 'float'
                 default_val = param.default if has_default else None
 
-                params[name] = (type_name, default_val)
+                params[param_name] = (type_name, default_val)
                 if not has_default:
-                    required.append(name)
+                    required.append(param_name)
 
         for key in extra_required:
             if key not in required:
                 required.append(key)
 
         return cls(
-            name = fn.__name__,
+            name = default(name, fn.__name__),
             label = label,
             fn = fn,
             params = params,
             unit = unit,
             enums = default(enums, {}),
             required = tuple(required),
-            hidden = hidden
+            hidden = hidden,
+            description = description,
+            param_descriptions = default(param_descriptions, {}),
+            item_types = default(item_types, {})
         )
 
     def to_openai_schema(self) -> dict[str, Any]:
@@ -291,8 +302,12 @@ class ToolSpec:
                 continue
 
             prop: dict[str, Any] = dict(type = JSON_TYPES[typ])
+            if name in self.item_types:
+                prop['items'] = dict(type = self.item_types[name])
             if name in self.enums:
                 prop['enum'] = list(self.enums[name])
+            if name in self.param_descriptions:
+                prop['description'] = self.param_descriptions[name]
 
             properties[name] = prop
 
@@ -304,7 +319,7 @@ class ToolSpec:
             type = 'function',
             function = dict(
                 name = self.name,
-                description = f'Compute {self.label}.',
+                description = self.description or f'Compute {self.label}.',
                 parameters = schema
             )
         )
@@ -756,6 +771,139 @@ EXPERT_SYSTEM_TOOL_REGISTRY: dict[str, ToolSpec] = {
     **CLINICAL_TOOL_REGISTRY,
     **EXPERT_CALCULATOR_REGISTRY,
 }
+
+EXPERT_TOOL_PARAM_DESCS = dict(
+    drugs = 'Candidate or newly ordered medication names to screen.',
+    home_medications = 'Active/home medications already taken by the patient.',
+    conditions = 'Active diagnoses or clinical conditions in snake_case.',
+    measurements = 'Mapping of numeric lab/vital names to float values.',
+    genes = 'Genetic or pharmacogenomic markers present in the patient.',
+    organisms = 'Identified pathogen names.',
+    age_years = 'Patient age in years.',
+    sex = 'Patient biological sex ("male" or "female").',
+    weight_kg = 'Patient weight in kg.',
+    height_cm = 'Patient height in cm.',
+    baseline_creatinine = 'Baseline serum creatinine in mg/dL.',
+    therapy_query = 'Therapy selection goal for backward chaining and safety backtracking.',
+    include_trace = 'Set true to return succinct backward-chaining proof steps (backward_trace).',
+    extra_facts = 'Optional prefixed reactive facts when needed.',
+)
+
+EXPERT_MEAS_ALIASES = dict(
+    creatinine = 'serum_creatinine', cr = 'serum_creatinine', k = 'potassium', na = 'sodium',
+    bili = 'bilirubin', hr = 'heart_rate', rr = 'respiratory_rate', systolic_bp = 'sbp',
+    cd4 = 'cd4_count', hgb = 'hemoglobin', hb = 'hemoglobin',
+)
+SEX_MAP = dict(m = 'male', male = 'male', f = 'female', female = 'female')
+
+def _clean_fact_slug(raw: str) -> str:
+    from clinical_calculator_tooluse.expert_engine import slugify_label
+    return slugify_label(re.sub(r"['’](?=s\b)", '', str(raw).strip()))
+
+def _prefixed_facts(items: Sequence[str] | None, prefix: str) -> list[str]:
+    out = []
+    for raw in items or ():
+        text = str(raw).strip()
+        if not text:
+            continue
+        pfx, val = text.split(':', 1) if ':' in text else (prefix, text)
+        ps, vs = _clean_fact_slug(pfx), _clean_fact_slug(val)
+        if ps and vs:
+            out.append(f'{ps}:{vs}')
+    return out
+
+def _parse_measurements(measurements: dict[str, Any] | None) -> dict[str, float]:
+    out = {}
+    for key, val in (measurements or {}).items():
+        if not exists(val) or isinstance(val, bool):
+            continue
+        slug = EXPERT_MEAS_ALIASES.get(s := _clean_fact_slug(key), s)
+        if not slug:
+            continue
+        match = None if isinstance(val, (int, float)) else re.search(r'-?\d+(?:\.\d+)?', str(val))
+        fval = float(val) if isinstance(val, (int, float)) else (float(match.group(0)) if exists(match) else math.nan)
+        if math.isfinite(fval):
+            out[slug] = fval
+    return out
+
+def make_expert_system_tool(
+    engine, name: str, *, label: str | None = None, description: str = '',
+    enable_kbs: Iterable[str] | str | None = None, disable_kbs: Iterable[str] | str = (),
+    compact: bool = True, param_descriptions: dict[str, str] | None = None,
+    therapy_queries: Sequence[str] = (), prewarm: bool = True,
+) -> ToolSpec:
+    has_override = bool(engine.kb_slugs) and (exists(enable_kbs) or bool(disable_kbs))
+    active_slugs = engine._normalize_active_slugs(base = engine.active_kbs, enable_kbs = enable_kbs, disable_kbs = disable_kbs) if has_override else engine.active_kbs
+    run_enable_kbs = active_slugs if has_override else None
+    disabled_slugs = tuple(s for s in engine.kb_slugs if s not in set(active_slugs))
+
+    if prewarm and active_slugs and active_slugs != engine._compiled_kbs:
+        engine._get_subset_engine(active_slugs)
+
+    tool_label = label or str(engine.metadata.get('name') or name)
+    query_suffix = f' Supported therapy_query values: {", ".join(therapy_queries)}.' if therapy_queries else ''
+    tool_desc = description or f"Consult {tool_label} (enabled KBs: {', '.join(active_slugs) or 'default'}).{query_suffix}"
+
+    def _consult_expert_system(
+        drugs: list[str] | None = None, home_medications: list[str] | None = None,
+        conditions: list[str] | None = None, measurements: dict[str, Any] | None = None,
+        genes: list[str] | None = None, organisms: list[str] | None = None,
+        age_years: float | None = None, sex: str | None = None,
+        weight_kg: float | None = None, height_cm: float | None = None,
+        baseline_creatinine: float | None = None, therapy_query: str | None = None,
+        include_trace: bool = False, extra_facts: list[str] | None = None,
+    ) -> dict[str, Any]:
+        reactive_facts = [
+            *_prefixed_facts(drugs, 'drug'), *_prefixed_facts(home_medications, 'home_med'),
+            *_prefixed_facts(conditions, 'condition'), *_prefixed_facts(genes, 'gene'),
+            *_prefixed_facts(organisms, 'organism'), *(str(f).strip() for f in (extra_facts or ()) if str(f).strip()),
+        ]
+        profile = {k: float(v) for k, v in (('age_years', age_years), ('weight_kg', weight_kg), ('height_cm', height_cm)) if exists(v) and float(v) > 0}
+        if exists(sex) and (s := SEX_MAP.get(str(sex).strip().lower())):
+            profile['sex'] = s
+        if exists(baseline_creatinine) and float(baseline_creatinine) > 0:
+            profile['baselines'] = dict(serum_creatinine = float(baseline_creatinine))
+
+        q_slug = _clean_fact_slug(str(therapy_query).removeprefix('patient.')) if exists(therapy_query) else ''
+        run_kwargs = dict(
+            patient_profile = profile or None, measurements = _parse_measurements(measurements) or None,
+            reactive_facts = reactive_facts or None,
+            backward_goals = ('therapy.regimen',) if q_slug else None,
+            backward_facts = {f'patient.{q_slug}': True} if q_slug else None,
+        )
+        if exists(run_enable_kbs):
+            run_kwargs['enable_kbs'] = run_enable_kbs
+
+        res = engine.run(**run_kwargs)
+        if not compact:
+            return res
+
+        triage = engine.summarize(res, home_medications = home_medications or (), candidate_drugs = drugs or ())
+        payload = dict(
+            expert_system = name, active_kbs = list(res.get('active_kbs') or active_slugs),
+            overall_status = triage['overall_status'], scores = {s['key']: s['value'] for s in triage['scores']},
+            vetoed_drugs = [c['drug'] for c in triage['hard_vetoes']], cautions = [c['drug'] for c in triage['drug_cautions']],
+            emergent_alerts = [e['alert'] for e in triage['emergent_alerts']], care_gaps = [g['alert'] for g in triage['care_gaps']],
+            primary_culprits = [c['drug'] for c in triage['primary_culprits']],
+        )
+        if eff_disabled := list(res.get('disabled_kbs') or disabled_slugs):
+            payload['disabled_kbs'] = eff_disabled
+        if triage['hard_vetoes']:
+            payload['veto_reasons'] = {c['drug']: [r['hazard'] for r in c['reasons']] for c in triage['hard_vetoes']}
+        if triage['concluded_diagnoses']:
+            payload['concluded_diagnoses'] = [d['id'] for d in triage['concluded_diagnoses']]
+        if isinstance(sb := res.get('safety_backtrack'), dict):
+            payload.update(selected_regimen = sb.get('selected_regimen'), vetoed_regimens = [v['regimen'] for v in (sb.get('vetoed_candidates') or ())])
+        if include_trace:
+            payload['backward_trace'] = engine.backward_trace(res)
+        return payload
+
+    enums = dict(sex = ('male', 'female'), **({'therapy_query': tuple(therapy_queries)} if therapy_queries else {}))
+    return ToolSpec.from_fn(
+        _consult_expert_system, tool_label, name = name, description = tool_desc, enums = enums,
+        param_descriptions = {**EXPERT_TOOL_PARAM_DESCS, **(param_descriptions or {})},
+        item_types = {k: 'string' for k in ('drugs', 'home_medications', 'conditions', 'genes', 'organisms', 'extra_facts')},
+    )
 
 # canonicalization and unit normalization
 

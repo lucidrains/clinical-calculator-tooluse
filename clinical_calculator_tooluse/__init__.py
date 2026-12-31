@@ -811,6 +811,7 @@ from clinical_calculator_tooluse.tools import (
     ToolSpec,
     execute_tool_call,
     format_tool_call,
+    make_expert_system_tool,
     parse_tool_call,
     run_tool_loop,
 )

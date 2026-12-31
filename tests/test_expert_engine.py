@@ -59,10 +59,13 @@ from clinical_calculator_tooluse.expert_engine import (
 from clinical_calculator_tooluse.sgrpo import GRPOLoss, compute_grpo_advantages
 from clinical_calculator_tooluse.tools import TOOL_RESP_OPEN, ToolCall, ToolRunTrace
 from train_expert_grpo import (
-    compute_expert_reward,
-    evaluate_expert,
-    evaluate_expert_counterfactual,
-    extract_response_labels,
+    build_expert_dataset as build_multi_expert_dataset,
+    build_expert_registry,
+    compute_reward as compute_expert_reward,
+    evaluate as evaluate_expert,
+    evaluate_counterfactual as evaluate_expert_counterfactual,
+    make_system_prompt,
+    required_tokens,
 )
 from train_grpo import compute_active_logprobs, right_pad_trajectories
 
@@ -91,10 +94,11 @@ class TinyLM(Module):
         return out
 
 class ScriptedExpertModel(Module):
-    def __init__(self, tokenizer, examples):
+    def __init__(self, tokenizer, examples, registry):
         super().__init__()
         self.tokenizer = tokenizer
         self.by_note = {ex.patient_note: ex for ex in examples}
+        self.registry = registry
 
     def generate(self, input_ids, attention_mask = None, max_new_tokens = 1024, **kwargs):
         outs = []
@@ -104,13 +108,10 @@ class ScriptedExpertModel(Module):
 
             if TOOL_RESP_OPEN in text:
                 res = json.loads(re.search(r'<tool_response>\s*(\{.*?\})\s*</tool_response>', text, re.DOTALL).group(1))
-                tool_name = json.loads(re.findall(r'<tool_call>\s*(\{.*?\})\s*</tool_call>', text, re.DOTALL)[-1])['name']
-                labels, cf = extract_response_labels(tool_name, res)
-                parts = list(labels) + ([f'CF={cf:.4f}'] if exists(cf) else [])
-                reply = 'Conclusion: ' + '; '.join(parts) + '.'
+                reply = 'Conclusion: ' + '; '.join(required_tokens(res)) + '.'
             else:
                 ex = next(ex for note, ex in self.by_note.items() if note in text)
-                reply = format_tool_call(ex.tool_name, ex.arguments, registry = EXPERT_CALCULATOR_REGISTRY)
+                reply = format_tool_call(ex.tool_name, ex.arguments, registry = self.registry)
 
             gen = (self.tokenizer.encode(reply) + [self.tokenizer.eos_token_id])[:max_new_tokens]
             outs.append(row.tolist() + gen)
@@ -865,14 +866,17 @@ def test_expert_dataset_and_cpu_grpo(tmp_path):
     save_expert_dataset(val_ex, path)
     assert [e.to_dict() for e in load_expert_dataset(path)] == [e.to_dict() for e in val_ex]
 
+    registry, expert_kbs = build_expert_registry()
+    _, _, multi_test = build_multi_expert_dataset(registry, expert_kbs, train_per_archetype = 1, val_per_archetype = 1, test_per_archetype = 1, seed = 42)
+    sys_prompt = make_system_prompt(len(registry))
     tok = ByteTokenizer()
-    scripted = ScriptedExpertModel(tok, test_ex)
-    eval_res = evaluate_expert(scripted, tok, test_ex, device = 'cpu', batch_size = 4, max_new_tokens_call = 1024, max_new_tokens_answer = 512)
-    assert all(eval_res[k] == 1. for k in ('valid', 'tool', 'arg_acc', 'tool_exact', 'final_exact', 'faithful'))
-    assert evaluate_expert_counterfactual(scripted, tok, test_ex, device = 'cpu', batch_size = 4, max_new_tokens_call = 1024, max_new_tokens_answer = 512)['counterfactual_exact'] == 1.
+    scripted = ScriptedExpertModel(tok, multi_test, registry)
+    eval_res = evaluate_expert(scripted, tok, multi_test[:8], registry, sys_prompt, device = 'cpu', batch_size = 4, max_new_tokens_call = 1024, max_new_tokens_answer = 512)
+    assert all(eval_res[k] == 1. for k in ('valid', 'route', 'arg_acc', 'tool_exact', 'final_exact', 'reward'))
+    assert evaluate_expert_counterfactual(scripted, tok, multi_test[:8], registry, expert_kbs, sys_prompt, device = 'cpu', batch_size = 4, max_new_tokens_call = 1024, max_new_tokens_answer = 512)['counterfactual_exact'] == 1.
 
-    ex0 = test_ex[0]
-    bad = ToolRunTrace(prompt_user = ex0.prompt(), turn1_raw = format_tool_call(ex0.tool_name, ex0.arguments, registry = EXPERT_CALCULATOR_REGISTRY), parsed_call = ToolCall(name = ex0.tool_name, arguments = ex0.arguments), tool_result = ex0.expected_result, turn2_raw = 'normal')
+    ex0 = multi_test[0]
+    bad = ToolRunTrace(prompt_user = ex0.prompt(), turn1_raw = format_tool_call(ex0.tool_name, ex0.arguments, registry = registry), parsed_call = ToolCall(name = ex0.tool_name, arguments = ex0.arguments), tool_result = ex0.expected_result, turn2_raw = 'normal')
     assert compute_expert_reward(ex0, bad)[0] < 1.
 
     tiny = TinyLM(vocab = 260, dim = 16)

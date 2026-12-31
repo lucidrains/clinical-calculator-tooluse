@@ -3891,6 +3891,23 @@ class ExpertEngine:
         ta = after if ('hard_vetoes' in after and 'metrics' in after) else self.summarize(after)
         return diff_clinical_triage(tb, ta, **kwargs)
 
+    def backward_trace(self, result: dict[str, Any], *, concise: bool = True) -> list[dict[str, Any]]:
+        steps = (result.get('backward') or {}).get('how_trace') or ()
+        if not concise:
+            return list(steps)
+        return [
+            dict(
+                rule_id = s['rule_id'], hop = s.get('hop', 1), target = s['target'],
+                value = s['value'], cf = round(float(s.get('combined_cf', 0.)), 4),
+                premises = [p['key'] for p in (s.get('premises') or ()) if p.get('key')],
+            )
+            for s in steps
+        ]
+
+    def as_tool(self, name: str, **kwargs: Any):
+        from clinical_calculator_tooluse.tools import make_expert_system_tool
+        return make_expert_system_tool(self, name = name, **kwargs)
+
     @classmethod
     def from_dict(
         cls, cfg: dict[str, Any], *, calculators = None, label_attrs: tuple[str, ...] = (),
